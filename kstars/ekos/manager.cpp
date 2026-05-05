@@ -145,23 +145,6 @@ QString starStudioFamilyText(DeviceFamily family)
     return DeviceFamilyLabels.value(family, i18n("Device"));
 }
 
-QString starStudioStatusColor(StarStudioDeviceRow::State state)
-{
-    switch (state)
-    {
-        case StarStudioDeviceRow::State::Connected:
-            return QStringLiteral("#2ec27e");
-        case StarStudioDeviceRow::State::Connecting:
-            return QStringLiteral("#f6d32d");
-        case StarStudioDeviceRow::State::Problem:
-            return QStringLiteral("#e01b24");
-        case StarStudioDeviceRow::State::Expected:
-            return QStringLiteral("#9a9996");
-    }
-
-    return QStringLiteral("#9a9996");
-}
-
 bool starStudioMatchesDriver(const QSharedPointer<ISD::GenericDevice> &device, const QString &driverName)
 {
     if (device == nullptr)
@@ -219,10 +202,13 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
 #endif
     setupUi(this);
     setWindowTitle(i18nc("@title:window", "Star Studio"));
+    setCursor(Qt::ArrowCursor);
+    QTimer::singleShot(0, this, &Manager::clearStarStudioBusyCursor);
     m_workspaceSession = std::make_unique<WorkspaceSession>(this);
     // do not show empty targets
     capturePreview->targetLabel->setVisible(false);
     capturePreview->mountTarget->setVisible(false);
+    capturePreview->captureStatusWidget->setVisible(false);
     capturePreview->shareWorkspaceSession(m_workspaceSession.get());
 
     connect(capturePreview, &CapturePreviewWidget::centerTargetRequested, this, &Manager::centerStarStudioTarget);
@@ -429,7 +415,7 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
         {
             processINDIB->setIcon(QIcon::fromTheme("media-playback-stop"));
             processINDIB->setToolTip(i18n("Stop"));
-            setWindowTitle(i18nc("@title:window", "Star Studio - %1 Profile", m_CurrentProfile->name));
+            setWindowTitle(i18nc("@title:window", "Star Studio - %1 Devices", m_CurrentProfile->name));
             setStarStudioAdvancedVisible(false);
         }
         else if (status == Ekos::Error || status == Ekos::Idle)
@@ -3803,6 +3789,16 @@ void Manager::openStarStudioSkyMap()
     kstars->activateWindow();
 }
 
+void Manager::clearStarStudioBusyCursor()
+{
+    while (QApplication::overrideCursor() != nullptr)
+        QApplication::restoreOverrideCursor();
+
+    setCursor(Qt::ArrowCursor);
+    if (capturePreview != nullptr)
+        capturePreview->setCursor(Qt::ArrowCursor);
+}
+
 void Manager::initializeStarStudioSessionPanel()
 {
     if (m_starStudioSessionPanel != nullptr)
@@ -3832,17 +3828,32 @@ void Manager::initializeStarStudioSessionPanel()
     auto *profileLayout = new QHBoxLayout();
     profileLayout->setContentsMargins(0, 0, 0, 0);
     profileLayout->setSpacing(6);
-    auto *profileLabel = new QLabel(i18n("Profile"), panel);
+    auto *profileLabel = new QLabel(i18n("Saved List"), panel);
     profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
     profileLayout->addWidget(profileLabel);
 
     m_starStudioProfileCB = new QComboBox(panel);
     m_starStudioProfileCB->setObjectName(QStringLiteral("starStudioDeviceProfileCB"));
-    m_starStudioProfileCB->setAccessibleName(i18n("Device Profile"));
+    m_starStudioProfileCB->setAccessibleName(i18n("Saved Device List"));
     m_starStudioProfileCB->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_starStudioProfileCB->setMinimumContentsLength(14);
     profileLayout->addWidget(m_starStudioProfileCB, 1);
     layout->addLayout(profileLayout);
+
+    auto *listButtonLayout = new QHBoxLayout();
+    listButtonLayout->setContentsMargins(0, 0, 0, 0);
+    listButtonLayout->setSpacing(6);
+
+    m_starStudioAddDeviceListB = new QPushButton(i18n("Add Devices..."), panel);
+    m_starStudioAddDeviceListB->setObjectName(QStringLiteral("starStudioAddDeviceListB"));
+    m_starStudioAddDeviceListB->setAccessibleName(i18n("Add Devices to a Saved List"));
+    listButtonLayout->addWidget(m_starStudioAddDeviceListB);
+
+    m_starStudioEditDeviceListB = new QPushButton(i18n("Edit List..."), panel);
+    m_starStudioEditDeviceListB->setObjectName(QStringLiteral("starStudioEditDeviceListB"));
+    m_starStudioEditDeviceListB->setAccessibleName(i18n("Edit Saved Device List"));
+    listButtonLayout->addWidget(m_starStudioEditDeviceListB);
+    layout->addLayout(listButtonLayout);
 
     m_starStudioConnectB = new QPushButton(panel);
     m_starStudioConnectB->setObjectName(QStringLiteral("starStudioConnectDevicesB"));
@@ -3862,12 +3873,12 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceListLayout->setSpacing(4);
     layout->addWidget(m_starStudioDeviceListW);
 
-    auto *diagnosticsTitle = new QLabel(i18n("Diagnostics"), panel);
-    diagnosticsTitle->setObjectName(QStringLiteral("starStudioDeviceDiagnosticsTitleL"));
-    QFont diagnosticsFont = diagnosticsTitle->font();
+    m_starStudioDeviceDiagnosticsTitleL = new QLabel(i18n("Device Details"), panel);
+    m_starStudioDeviceDiagnosticsTitleL->setObjectName(QStringLiteral("starStudioDeviceDiagnosticsTitleL"));
+    QFont diagnosticsFont = m_starStudioDeviceDiagnosticsTitleL->font();
     diagnosticsFont.setBold(true);
-    diagnosticsTitle->setFont(diagnosticsFont);
-    layout->addWidget(diagnosticsTitle);
+    m_starStudioDeviceDiagnosticsTitleL->setFont(diagnosticsFont);
+    layout->addWidget(m_starStudioDeviceDiagnosticsTitleL);
 
     m_starStudioDeviceDetailL = new QLabel(panel);
     m_starStudioDeviceDetailL->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
@@ -3875,9 +3886,10 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceDetailL->setTextFormat(Qt::PlainText);
     layout->addWidget(m_starStudioDeviceDetailL);
 
-    m_starStudioOpenINDIPanelB = new QPushButton(i18n("INDI Control Panel"), panel);
+    m_starStudioOpenINDIPanelB = new QPushButton(i18n("Show Device Details"), panel);
     m_starStudioOpenINDIPanelB->setObjectName(QStringLiteral("starStudioOpenINDIPanelB"));
-    m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Open INDI Control Panel"));
+    m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Show Device Details in Star Studio"));
+    m_starStudioOpenINDIPanelB->setCheckable(true);
     layout->addWidget(m_starStudioOpenINDIPanelB);
 
     m_starStudioWorkflowL = new QLabel(panel);
@@ -3891,9 +3903,11 @@ void Manager::initializeStarStudioSessionPanel()
             profileCombo->setCurrentText(text);
     });
     connect(m_starStudioConnectB, &QPushButton::clicked, this, &Manager::processINDI);
-    connect(m_starStudioOpenINDIPanelB, &QPushButton::clicked, this, []
+    connect(m_starStudioAddDeviceListB, &QPushButton::clicked, this, qOverload<>(&Manager::addProfile));
+    connect(m_starStudioEditDeviceListB, &QPushButton::clicked, this, qOverload<>(&Manager::editProfile));
+    connect(m_starStudioOpenINDIPanelB, &QPushButton::toggled, this, [this]()
     {
-        KStars::Instance()->actionCollection()->action("show_control_panel")->trigger();
+        updateStarStudioDevicePanel();
     });
 
     rightLayout->insertWidget(0, panel);
@@ -3905,7 +3919,7 @@ void Manager::initializeStarStudioSessionPanel()
 void Manager::updateStarStudioSessionPanel()
 {
     if (m_starStudioConnectionStateL == nullptr || m_starStudioConnectB == nullptr || m_starStudioProfileCB == nullptr ||
-            m_starStudioWorkflowL == nullptr)
+            m_starStudioWorkflowL == nullptr || m_starStudioAddDeviceListB == nullptr || m_starStudioEditDeviceListB == nullptr)
         return;
 
     const bool hasProfile = profileCombo->currentIndex() >= 0 && !profileCombo->currentText().isEmpty();
@@ -3915,30 +3929,38 @@ void Manager::updateStarStudioSessionPanel()
     switch (status)
     {
         case Ekos::Success:
-            m_starStudioConnectionStateL->setText(i18n("Devices connected"));
+            m_starStudioConnectionStateL->setText(i18n("Saved device list connected"));
             m_starStudioConnectB->setText(i18n("Disconnect Devices"));
             m_starStudioConnectB->setEnabled(true);
             m_starStudioProfileCB->setEnabled(false);
+            m_starStudioAddDeviceListB->setEnabled(true);
+            m_starStudioEditDeviceListB->setEnabled(false);
             break;
         case Ekos::Pending:
             m_starStudioConnectionStateL->setText(i18n("Connecting devices"));
             m_starStudioConnectB->setText(i18n("Cancel Connection"));
             m_starStudioConnectB->setEnabled(true);
             m_starStudioProfileCB->setEnabled(false);
+            m_starStudioAddDeviceListB->setEnabled(false);
+            m_starStudioEditDeviceListB->setEnabled(false);
             break;
         case Ekos::Error:
             m_starStudioConnectionStateL->setText(i18n("Device connection failed"));
             m_starStudioConnectB->setText(i18n("Retry Device Connection"));
             m_starStudioConnectB->setEnabled(hasProfile);
             m_starStudioProfileCB->setEnabled(true);
+            m_starStudioAddDeviceListB->setEnabled(true);
+            m_starStudioEditDeviceListB->setEnabled(hasProfile);
             break;
         case Ekos::Idle:
             m_starStudioConnectionStateL->setText(hasProfile
-                                                  ? i18n("Choose a device profile, then connect")
-                                                  : i18n("Create a device profile to connect"));
+                                                  ? i18n("Choose saved devices, then connect")
+                                                  : i18n("Add devices to connect"));
             m_starStudioConnectB->setText(i18n("Connect Devices"));
             m_starStudioConnectB->setEnabled(hasProfile);
             m_starStudioProfileCB->setEnabled(true);
+            m_starStudioAddDeviceListB->setEnabled(true);
+            m_starStudioEditDeviceListB->setEnabled(hasProfile);
             break;
     }
 
@@ -3954,8 +3976,9 @@ void Manager::updateStarStudioSessionPanel()
 
 void Manager::updateStarStudioDevicePanel()
 {
-    if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDetailL == nullptr ||
-            m_starStudioDeviceListLayout == nullptr || m_starStudioOpenINDIPanelB == nullptr)
+    if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDiagnosticsTitleL == nullptr ||
+            m_starStudioDeviceDetailL == nullptr || m_starStudioDeviceListLayout == nullptr ||
+            m_starStudioOpenINDIPanelB == nullptr)
         return;
 
     while (QLayoutItem *item = m_starStudioDeviceListLayout->takeAt(0))
@@ -4056,7 +4079,7 @@ void Manager::updateStarStudioDevicePanel()
         row.role = expectedDevice.second;
         row.state = ekosStatus() == Ekos::Error ? StarStudioDeviceRow::State::Problem : StarStudioDeviceRow::State::Expected;
         row.status = ekosStatus() == Ekos::Error ? i18n("Missing") : i18n("Ready to connect");
-        row.detail = i18n("Expected by the selected profile. Check whether this is the device you meant to connect.");
+        row.detail = i18n("Saved in this device list. Check whether this is the device you meant to connect.");
         rows << row;
     }
 
@@ -4081,12 +4104,12 @@ void Manager::updateStarStudioDevicePanel()
     }
 
     if (rows.isEmpty())
-        m_starStudioDeviceSummaryL->setText(i18n("No devices are defined for this profile."));
+        m_starStudioDeviceSummaryL->setText(i18n("No devices are saved in this list."));
     else if (connectingCount > 0)
-        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 connecting · %3 need attention · %4 expected",
+        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 connecting · %3 need attention · %4 saved",
                                             connectedCount, connectingCount, problemCount, expectedCount));
     else
-        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 need attention · %3 expected",
+        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 need attention · %3 saved",
                                             connectedCount, problemCount, expectedCount));
 
     const int maximumRows = 5;
@@ -4107,13 +4130,6 @@ void Manager::updateStarStudioDevicePanel()
         rowLayout->setContentsMargins(8, 6, 8, 6);
         rowLayout->setSpacing(8);
 
-        auto *statusDot = new QLabel(rowFrame);
-        statusDot->setObjectName(QStringLiteral("starStudioDeviceStatusDot"));
-        statusDot->setFixedSize(10, 10);
-        statusDot->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 5px;")
-                                 .arg(starStudioStatusColor(row.state)));
-        rowLayout->addWidget(statusDot, 0, Qt::AlignTop);
-
         auto *textLayout = new QVBoxLayout();
         textLayout->setContentsMargins(0, 0, 0, 0);
         textLayout->setSpacing(1);
@@ -4125,11 +4141,19 @@ void Manager::updateStarStudioDevicePanel()
         nameLabel->setWordWrap(true);
         textLayout->addWidget(nameLabel);
 
-        auto *stateLabel = new QLabel(i18nc("device role and status", "%1 · %2", row.role, row.status), rowFrame);
+        auto *stateLabel = new QLabel(row.role, rowFrame);
         stateLabel->setWordWrap(true);
         textLayout->addWidget(stateLabel);
 
         rowLayout->addLayout(textLayout, 1);
+
+        auto *statusLabel = new QLabel(row.status, rowFrame);
+        statusLabel->setObjectName(QStringLiteral("starStudioDeviceStatusL"));
+        statusLabel->setAlignment(Qt::AlignRight | Qt::AlignTop);
+        statusLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+        rowLayout->addWidget(statusLabel);
+
+        rowFrame->setToolTip(row.detail);
         m_starStudioDeviceListLayout->addWidget(rowFrame);
     }
 
@@ -4153,10 +4177,17 @@ void Manager::updateStarStudioDevicePanel()
     if (details.isEmpty())
         appendDetails(rows, StarStudioDeviceRow::State::Expected);
 
-    m_starStudioDeviceDetailL->setText(details.isEmpty()
-                                       ? i18n("Choose or create a device profile, then connect.")
-                                       : details.join(QLatin1Char('\n')));
-    m_starStudioOpenINDIPanelB->setEnabled(!connectedDevices.isEmpty());
+    const bool hasDetails = !details.isEmpty();
+    const bool hasProblems = problemCount > 0;
+    m_starStudioDeviceDetailL->setText(hasDetails
+                                       ? details.join(QLatin1Char('\n'))
+                                       : i18n("Add devices, save the list, then connect."));
+    m_starStudioDeviceDiagnosticsTitleL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
+    m_starStudioDeviceDetailL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
+    m_starStudioOpenINDIPanelB->setEnabled(hasDetails);
+    m_starStudioOpenINDIPanelB->setText(m_starStudioOpenINDIPanelB->isChecked()
+                                        ? i18n("Hide Device Details")
+                                        : i18n("Show Device Details"));
 }
 
 void Manager::initializeStarStudioEquipmentPanel()

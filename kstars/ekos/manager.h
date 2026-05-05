@@ -581,6 +581,7 @@ class Manager : public QDialog, public Ui::Manager
         void updateStarStudioHeaderForWidth();
         void initializeStarStudioSessionPanel();
         void initializeStarStudioEquipmentPanel();
+        void clearStarStudioBusyCursor();
         void updateStarStudioSessionPanel();
         void updateStarStudioDevicePanel();
         void updateStarStudioEquipmentPanel();
@@ -704,7 +705,10 @@ class Manager : public QDialog, public Ui::Manager
         QComboBox *m_starStudioProfileCB { nullptr };
         QPushButton *m_starStudioConnectB { nullptr };
         QPushButton *m_starStudioOpenINDIPanelB { nullptr };
+        QPushButton *m_starStudioAddDeviceListB { nullptr };
+        QPushButton *m_starStudioEditDeviceListB { nullptr };
         QLabel *m_starStudioConnectionStateL { nullptr };
+        QLabel *m_starStudioDeviceDiagnosticsTitleL { nullptr };
         QLabel *m_starStudioDeviceSummaryL { nullptr };
         QLabel *m_starStudioDeviceDetailL { nullptr };
         QLabel *m_starStudioWorkflowL { nullptr };
