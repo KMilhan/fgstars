@@ -63,7 +63,7 @@ KStars::KStars(bool doSplash, bool clockrun, const QString &startdate, const boo
     if (i18n("Sky") == "السماء")
         qApp->setLayoutDirection(Qt::RightToLeft);
 
-    QString title = liveStacker ? i18nc("@title:window", "KStars Live Stacker") : i18nc("@title:window", "KStars");
+    QString title = liveStacker ? i18nc("@title:window", "Star Studio Live Stacker") : i18nc("@title:window", "Star Map");
     setWindowTitle(title);
 
     // Set thread stack size to 32MB
@@ -79,7 +79,7 @@ KStars::KStars(bool doSplash, bool clockrun, const QString &startdate, const boo
 
     KSUtils::Logging::SyncFilterRules();
 
-    QString welcomeText = (liveStacker) ? "Welcome to KStars Live Stacker" : "Welcome to KStars";
+    QString welcomeText = (liveStacker) ? "Welcome to Star Studio Live Stacker" : "Welcome to Star Studio";
     qCInfo(KSTARS) << welcomeText << KSTARS_VERSION << KSTARS_BUILD_RELEASE;
     qCInfo(KSTARS) << "Build:" << KSTARS_BUILD_TS;
     qCInfo(KSTARS) << "OS:" << QSysInfo::productType();
@@ -788,6 +788,14 @@ void KStars::clearAllViewers()
 
 void KStars::closeEvent(QCloseEvent *event)
 {
+#ifdef HAVE_INDI
+    if (Ekos::Manager::Instance() != nullptr && Ekos::Manager::Instance()->isVisible())
+    {
+        event->ignore();
+        hide();
+        return;
+    }
+#endif
     KStars::Closing = true;
     QWidget::closeEvent(event);
     slotAboutToQuit();

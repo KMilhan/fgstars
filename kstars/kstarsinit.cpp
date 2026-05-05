@@ -1000,6 +1000,8 @@ void KStars::datainitFinished()
             manager->showNormal();
             manager->raise();
             manager->activateWindow();
+            if (KStars::Instance() != nullptr)
+                KStars::Instance()->hide();
         });
     }
 #endif

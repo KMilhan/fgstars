@@ -7,7 +7,7 @@
     <name translate="no">KDE</name>
   </developer>
   <launchable type="desktop-id">org.kde.kstars.desktop</launchable>
-  <name>KStars</name>
+  <name>Star Studio</name>
   <name xml:lang="ar">نجوم‌ك</name>
   <name xml:lang="bg">KStars</name>
   <name xml:lang="bs">KStars</name>
@@ -44,7 +44,7 @@
   <name xml:lang="uk">KStars</name>
   <name xml:lang="zh-CN">KStars</name>
   <name xml:lang="zh-TW">天文_KStars</name>
-  <summary>Desktop Planetarium</summary>
+  <summary>Astrophotography capture studio</summary>
   <summary xml:lang="ar">قبّة سماويّة على سطح المكتب</summary>
   <summary xml:lang="bg">Планетариум за работния плот</summary>
   <summary xml:lang="bs">Stoni planetarij</summary>

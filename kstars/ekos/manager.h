@@ -22,6 +22,7 @@
 
 #include <QDialog>
 #include <QHash>
+#include <QSize>
 #include <QTimer>
 
 #include <memory>
@@ -43,6 +44,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
+class QPushButton;
 class QSpinBox;
 class QWidget;
 
@@ -576,7 +578,9 @@ class Manager : public QDialog, public Ui::Manager
         void openStarStudioSkyMap();
         void setStarStudioAdvancedVisible(bool visible);
         void updateStarStudioHeaderForWidth();
+        void initializeStarStudioSessionPanel();
         void initializeStarStudioEquipmentPanel();
+        void updateStarStudioSessionPanel();
         void updateStarStudioEquipmentPanel();
 
         void loadDrivers();
@@ -693,6 +697,12 @@ class Manager : public QDialog, public Ui::Manager
         std::unique_ptr<SkyObject> m_starStudioTarget;
         double m_workspacePriorityRatio { 0.8 };
         bool m_workspaceRepairQueued { false };
+        QSize m_starStudioCompactSize;
+        QWidget *m_starStudioSessionPanel { nullptr };
+        QComboBox *m_starStudioProfileCB { nullptr };
+        QPushButton *m_starStudioConnectB { nullptr };
+        QLabel *m_starStudioConnectionStateL { nullptr };
+        QLabel *m_starStudioWorkflowL { nullptr };
         QWidget *m_starStudioEquipmentPanel { nullptr };
         QLabel *m_simulatorCameraStateL { nullptr };
         QCheckBox *m_simulatorCoolerCB { nullptr };

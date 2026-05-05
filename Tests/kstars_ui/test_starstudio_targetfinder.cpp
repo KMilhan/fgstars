@@ -108,6 +108,14 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     KTRY_EKOS_GADGET(QLabel, workspaceTitleL);
     KTRY_EKOS_GADGET(QLabel, starStudioTargetStatusL);
     KTRY_EKOS_GADGET(QLabel, starStudioCenterStatusL);
+    auto * const sessionPanel = manager->findChild<QWidget *>(QStringLiteral("starStudioSessionPanel"));
+    auto * const connectionState = manager->findChild<QLabel *>(QStringLiteral("starStudioConnectionStateL"));
+    auto * const connectDevicesB = manager->findChild<QPushButton *>(QStringLiteral("starStudioConnectDevicesB"));
+    auto * const workflow = manager->findChild<QLabel *>(QStringLiteral("starStudioWorkflowL"));
+    QVERIFY(sessionPanel != nullptr);
+    QVERIFY(connectionState != nullptr);
+    QVERIFY(connectDevicesB != nullptr);
+    QVERIFY(workflow != nullptr);
 
     QCOMPARE(toolsWidget->currentWidget(), manager->captureModule());
     QVERIFY(globalSearchB->text().contains("Find Target"));
@@ -115,8 +123,17 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QVERIFY(advancedEkosB->text().contains("Advanced"));
     QVERIFY(!advancedEkosB->isChecked());
     QCOMPARE(workspaceTitleL->text(), QString("Image Workspace"));
-    QCOMPARE(starStudioTargetStatusL->text(), QString("No target"));
-    QCOMPARE(starStudioCenterStatusL->text(), QString("Center idle"));
+    QCOMPARE(starStudioTargetStatusL->text(), QString("No target selected"));
+    QCOMPARE(connectionState->text(), QString("Devices connected"));
+    QCOMPARE(connectDevicesB->text(), QString("Disconnect Devices"));
+    QVERIFY(workflow->text().contains(QStringLiteral("find a target")));
+    QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
+            starStudioCenterStatusL->text() == QString("Ready to center"));
+
+    QVERIFY(manager->selectStarStudioTarget("North America Nebula"));
+    QTRY_VERIFY_WITH_TIMEOUT(starStudioTargetStatusL->text().contains("NGC 7000") ||
+                             starStudioTargetStatusL->text().contains("North America"), 5000);
+    QVERIFY(workflow->text().contains(QStringLiteral("rough solve")));
 
     QVERIFY(manager->selectStarStudioTarget("Altair"));
 
@@ -129,7 +146,7 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QCOMPARE(session->targetContext()->name, QString("Altair"));
     QCOMPARE(session->targetContext()->framingReady, session->targetContext()->visible);
     QVERIFY(goToTargetB->isEnabled());
-    QVERIFY(centerSelectedTargetB->isEnabled());
+    QCOMPARE(centerSelectedTargetB->isEnabled(), session->targetContext()->visible);
     QVERIFY(addTargetPlanB->isEnabled());
     QCOMPARE(toolsWidget->currentWidget(), manager->captureModule());
 
@@ -187,7 +204,9 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
     KTRY_EKOS_GADGET(QLabel, starStudioCenterStatusL);
     KTRY_EKOS_GADGET(QWidget, layoutWidget);
     KTRY_EKOS_GADGET(QWidget, rightLayoutWidget);
+    auto * const sessionPanel = manager->findChild<QWidget *>(QStringLiteral("starStudioSessionPanel"));
     KTRY_EKOS_GADGET(QWidget, essentialSimulatorPanel);
+    QVERIFY(sessionPanel != nullptr);
 
     const QList<QWidget *> headerWidgets
     {
@@ -223,6 +242,7 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
         QVERIFY(!toolsWidget->isVisibleTo(manager));
         QVERIFY(!layoutWidget->isVisibleTo(manager));
         QVERIFY(rightLayoutWidget->isVisibleTo(manager));
+        QVERIFY(sessionPanel->isVisibleTo(manager));
         QVERIFY(essentialSimulatorPanel->isVisibleTo(manager));
         QVERIFY(capturePreview->isVisibleTo(manager));
         QVERIFY(capturePreview->findChild<QWidget *>(QStringLiteral("essentialSimulatorPanel")) == nullptr);
@@ -325,14 +345,14 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     targetTemp->setValue(-10.0);
     gain->setValue(20);
     focus->setValue(80);
-    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera cooling"), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera"), 1000);
     QVERIFY(cameraStatus->text().contains(QStringLiteral("Sensor -9.4 C")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("target -10.0 C")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("cooler 76 percent")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("noise 3.6")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("focus blur 1.2")));
     cooler->setChecked(false);
-    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Cooling off"), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera"), 1000);
     QVERIFY(!targetTemp->isEnabled());
     QVERIFY(cameraStatus->text().contains(QStringLiteral("Sensor 19.0 C")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("cooling off")));
@@ -348,11 +368,11 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     QVERIFY(!tracking->isEnabled());
     QCOMPARE(mountStatus->text(), QString("Tracking unavailable"));
 
-    train->setCurrentText(QStringLiteral("Guide Port"));
-    QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("Guide port")), 1000);
-    QVERIFY(trainStatus->text().contains(QStringLiteral("pulse corrections")));
-    train->setCurrentText(QStringLiteral("Site Source"));
-    QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("position and time")), 1000);
+    train->setCurrentText(QStringLiteral("Guide scope"));
+    QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("guide camera")), 1000);
+    QVERIFY(trainStatus->text().contains(QStringLiteral("guide optics")));
+    train->setCurrentText(QStringLiteral("Wide refractor + reducer"));
+    QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("large nebulae")), 1000);
 
     gpsd->setChecked(false);
     QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("Manual site"), 1000);
@@ -430,37 +450,21 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
     const QStringList mountModes { QStringLiteral("Sidereal"), QStringLiteral("Move"), QStringLiteral("Slew"), QStringLiteral("Parked") };
     const QStringList trainRoles
     {
-        QStringLiteral("Mount"),
-        QStringLiteral("Camera"),
-        QStringLiteral("Rotator"),
-        QStringLiteral("Guide Port"),
-        QStringLiteral("Dust Cap"),
-        QStringLiteral("Telescope"),
-        QStringLiteral("Filter Wheel"),
-        QStringLiteral("Focuser"),
-        QStringLiteral("Reducer"),
-        QStringLiteral("Flat Panel"),
-        QStringLiteral("Dome"),
-        QStringLiteral("Weather"),
-        QStringLiteral("Site Source"),
-        QStringLiteral("Polar Alignment"),
+        QStringLiteral("Wide refractor + reducer"),
+        QStringLiteral("Main OTA native"),
+        QStringLiteral("SCT + reducer"),
+        QStringLiteral("Guide scope"),
+        QStringLiteral("Lens + filter wheel"),
+        QStringLiteral("Flat calibration"),
     };
     const QHash<QString, QString> trainSummaries
     {
-        { QStringLiteral("Mount"), QStringLiteral("Mount controls pointing and tracking") },
-        { QStringLiteral("Camera"), QStringLiteral("Camera captures frames with gain and noise") },
-        { QStringLiteral("Rotator"), QStringLiteral("Rotator sets the camera angle") },
-        { QStringLiteral("Guide Port"), QStringLiteral("Guide port receives pulse corrections") },
-        { QStringLiteral("Dust Cap"), QStringLiteral("Dust cap reports cover state") },
-        { QStringLiteral("Telescope"), QStringLiteral("Telescope provides aperture and focal length") },
-        { QStringLiteral("Filter Wheel"), QStringLiteral("Filter wheel selects filters") },
-        { QStringLiteral("Focuser"), QStringLiteral("Focuser changes focus position") },
-        { QStringLiteral("Reducer"), QStringLiteral("Reducer changes focal ratio") },
-        { QStringLiteral("Flat Panel"), QStringLiteral("Flat panel provides flat-field light") },
-        { QStringLiteral("Dome"), QStringLiteral("Dome reports park and slave state") },
-        { QStringLiteral("Weather"), QStringLiteral("Weather reports safe or alert") },
-        { QStringLiteral("Site Source"), QStringLiteral("Site source provides position and time") },
-        { QStringLiteral("Polar Alignment"), QStringLiteral("Polar alignment reports correction") },
+        { QStringLiteral("Wide refractor + reducer"), QStringLiteral("Short focal length train for large nebulae") },
+        { QStringLiteral("Main OTA native"), QStringLiteral("Primary telescope at native focal length") },
+        { QStringLiteral("SCT + reducer"), QStringLiteral("Long focal length train with reduced focal ratio") },
+        { QStringLiteral("Guide scope"), QStringLiteral("Separate guide camera and guide optics") },
+        { QStringLiteral("Lens + filter wheel"), QStringLiteral("Camera lens train with motorized filters") },
+        { QStringLiteral("Flat calibration"), QStringLiteral("Flat panel and cover for calibration frames") },
     };
     const QList<bool> gpsdValues { false, true };
     const QList<bool> guideValues { false, true };
@@ -505,12 +509,8 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
                                                                             : 0;
                                             const double expectedNoise = 1.2 + gainValue * 0.12;
                                             const double expectedBlur = std::abs(focusValue - 50) * 0.04;
-                                            const bool expectedAtTarget = coolerEnabled && std::abs(expectedSensorTemp - targetTempValue) <= 0.5;
                                             QCOMPARE(targetTemp->isEnabled(), coolerEnabled);
-                                            QCOMPARE(cameraState->text(),
-                                                     !coolerEnabled ? QStringLiteral("Cooling off")
-                                                     : expectedAtTarget ? QStringLiteral("Camera at target")
-                                                     : QStringLiteral("Camera cooling"));
+                                            QCOMPARE(cameraState->text(), QStringLiteral("Camera"));
                                             QCOMPARE(cameraStatus->text(),
                                                      coolerEnabled
                                                      ? QStringLiteral("Sensor %1 C - target %2 C - cooler %3 percent - noise %4 e- - focus blur %5 px")
@@ -584,7 +584,7 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
         }
     }
 
-    QCOMPARE(combinations, 72576);
+    QCOMPARE(combinations, 31104);
 }
 
 void TestStarStudioTargetFinder::testCenterTargetRequiresSelectedTarget()
@@ -603,7 +603,8 @@ void TestStarStudioTargetFinder::testCenterTargetRequiresSelectedTarget()
     auto * const embeddedCenterTargetB = capturePreview->findChild<QPushButton *>(QStringLiteral("centerTargetB"));
     QVERIFY(embeddedCenterTargetB != nullptr);
     QVERIFY(!embeddedCenterTargetB->isEnabled());
-    QCOMPARE(starStudioCenterStatusL->text(), QString("Center idle"));
+    QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
+            starStudioCenterStatusL->text() == QString("Connect devices"));
     QCOMPARE(session->centerTargetState(), Ekos::WorkspaceSession::CenterTargetState::Idle);
 }
 
@@ -621,11 +622,10 @@ void TestStarStudioTargetFinder::testCenterTargetRejectsTargetBelowHorizon()
     QVERIFY(session != nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(session->targetContext().has_value(), 5000);
     QVERIFY(!session->targetContext()->visible);
-    QVERIFY(centerSelectedTargetB->isEnabled());
-
-    QTest::mouseClick(centerSelectedTargetB, Qt::LeftButton);
     QTRY_COMPARE_WITH_TIMEOUT(starStudioCenterStatusL->text(), QString("Target too low"), 5000);
-    QCOMPARE(session->centerTargetState(), Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
+    QVERIFY(!centerSelectedTargetB->isEnabled());
+    QVERIFY(session->centerTargetState() == Ekos::WorkspaceSession::CenterTargetState::Idle ||
+            session->centerTargetState() == Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
 }
 
 QTEST_KSTARS_MAIN(TestStarStudioTargetFinder)

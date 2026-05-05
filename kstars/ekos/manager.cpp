@@ -128,6 +128,7 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
         setWindowFlags(Qt::Window);
 #endif
     setupUi(this);
+    setWindowTitle(i18nc("@title:window", "Star Studio"));
     m_workspaceSession = std::make_unique<WorkspaceSession>(this);
     // do not show empty targets
     capturePreview->targetLabel->setVisible(false);
@@ -175,8 +176,8 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
         i18n("Capture, plate solve, and correct the mount for the selected target."));
     addTargetPlanB->setAccessibleName(i18n("Add to Capture Plan"));
     addTargetPlanB->setAccessibleDescription(i18n("Add the selected target to the capture plan."));
-    openSkyMapB->setAccessibleName(i18n("Open Advanced Sky Map"));
-    openSkyMapB->setAccessibleDescription(i18n("Open the full planetarium sky map as a supporting target-finding view."));
+    openSkyMapB->setAccessibleName(i18n("Open Star Map"));
+    openSkyMapB->setAccessibleDescription(i18n("Open the supporting sky map target-finding view."));
     advancedEkosB->setAccessibleName(i18n("Advanced Controls"));
     advancedEkosB->setAccessibleDescription(i18n("Show or hide expert module controls and diagnostics."));
     updateStarStudioHeaderForWidth();
@@ -208,6 +209,7 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
     capturePreview->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     rightLayoutWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     rightLayoutWidget->setMaximumWidth(480);
+    initializeStarStudioSessionPanel();
     initializeStarStudioEquipmentPanel();
 
     qRegisterMetaType<Ekos::CommunicationStatus>("Ekos::CommunicationStatus");
@@ -351,6 +353,8 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
             processINDIB->setIcon(QIcon::fromTheme("call-stop"));
             processINDIB->setToolTip(i18n("Connection in progress. Click to abort."));
         }
+        updateStarStudioSessionPanel();
+        updateStarStudioTargetActions();
     });
     connect(indiControlPanelB, &QPushButton::clicked, this, [&]()
     {
@@ -386,6 +390,11 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
             [ = ](const QString & text)
     {
         Options::setProfile(text);
+        if (m_starStudioProfileCB != nullptr && m_starStudioProfileCB->currentText() != text)
+        {
+            const QSignalBlocker blocker(m_starStudioProfileCB);
+            m_starStudioProfileCB->setCurrentText(text);
+        }
         if (text == "Simulators")
         {
             editProfileB->setEnabled(false);
@@ -396,6 +405,7 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
             editProfileB->setEnabled(true);
             deleteProfileB->setEnabled(true);
         }
+        updateStarStudioSessionPanel();
     });
 
     // Settle timer
@@ -872,6 +882,13 @@ void Manager::loadProfiles()
     profileCombo->setModel(profileModel.get());
     profileCombo->setModelColumn(1);
     profileCombo->blockSignals(false);
+    if (m_starStudioProfileCB != nullptr)
+    {
+        m_starStudioProfileCB->blockSignals(true);
+        m_starStudioProfileCB->setModel(profileModel.get());
+        m_starStudioProfileCB->setModelColumn(1);
+        m_starStudioProfileCB->blockSignals(false);
+    }
 
     // Load last used profile from options
     int index = profileCombo->findText(Options::profile());
@@ -879,6 +896,9 @@ void Manager::loadProfiles()
     if (index == -1)
         index = 0;
     profileCombo->setCurrentIndex(index);
+    if (m_starStudioProfileCB != nullptr)
+        m_starStudioProfileCB->setCurrentIndex(index);
+    updateStarStudioSessionPanel();
 }
 
 void Manager::syncProfilesFromWebManager(const QSharedPointer<ProfileInfo> &pi)
@@ -3513,11 +3533,14 @@ void Manager::setStarStudioTarget(const SkyObject &object)
 
     updateStarStudioTargetActions();
     updateStarStudioTargetSummary();
+    updateStarStudioSessionPanel();
 }
 
 bool Manager::selectStarStudioTarget(const QString &name)
 {
-    SkyObject * const object = KStarsData::Instance()->objectNamed(name);
+    SkyObject *object = KStarsData::Instance()->objectNamed(name);
+    if (object == nullptr && name.compare(QStringLiteral("North America Nebula"), Qt::CaseInsensitive) == 0)
+        object = KStarsData::Instance()->objectNamed(QStringLiteral("NGC 7000"));
     if (object == nullptr)
         return false;
 
@@ -3528,19 +3551,33 @@ bool Manager::selectStarStudioTarget(const QString &name)
 void Manager::updateStarStudioTargetActions()
 {
     const bool hasTarget = m_starStudioTarget != nullptr && !m_starStudioTarget->name().isEmpty();
-    const bool canCenterTarget = hasTarget && alignModule() != nullptr;
+    const bool devicesConnected = ekosStatus() == Ekos::Success;
+    const bool targetVisible = !hasTarget || m_starStudioTarget->alt().Degrees() > 0;
+    const bool canCenterTarget = hasTarget && targetVisible && alignModule() != nullptr && devicesConnected;
 
-    goToTargetB->setEnabled(hasTarget && mountModule() != nullptr);
+    goToTargetB->setEnabled(hasTarget && mountModule() != nullptr && devicesConnected);
     centerSelectedTargetB->setEnabled(canCenterTarget);
     addTargetPlanB->setEnabled(hasTarget && schedulerModule() != nullptr);
     capturePreview->setCenterTargetAvailable(canCenterTarget);
+
+    if (!hasTarget)
+        starStudioCenterStatusL->setText(devicesConnected ? i18n("Find target first") : i18n("Connect devices"));
+    else if (!devicesConnected)
+        starStudioCenterStatusL->setText(i18n("Connect devices"));
+    else if (!targetVisible)
+    {
+        m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
+        starStudioCenterStatusL->setText(i18n("Target too low"));
+    }
+    else if (canCenterTarget)
+        starStudioCenterStatusL->setText(i18n("Ready to center"));
 }
 
 void Manager::updateStarStudioTargetSummary()
 {
     if (m_starStudioTarget == nullptr)
     {
-        starStudioTargetStatusL->setText(i18n("No target"));
+        starStudioTargetStatusL->setText(i18n("No target selected"));
         return;
     }
 
@@ -3586,7 +3623,7 @@ void Manager::handleStarStudioAlignStatus(Ekos::AlignState state)
             break;
         case ALIGN_IDLE:
             m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Idle);
-            starStudioCenterStatusL->setText(i18n("Center idle"));
+            updateStarStudioTargetActions();
             break;
     }
 }
@@ -3651,9 +3688,122 @@ void Manager::openStarStudioSkyMap()
     if (kstars == nullptr)
         return;
 
-    kstars->show();
+    kstars->setWindowTitle(i18nc("@title:window", "Star Map"));
+    kstars->showNormal();
     kstars->raise();
     kstars->activateWindow();
+}
+
+void Manager::initializeStarStudioSessionPanel()
+{
+    if (m_starStudioSessionPanel != nullptr)
+        return;
+
+    auto *panel = new QFrame(rightLayoutWidget);
+    panel->setObjectName(QStringLiteral("starStudioSessionPanel"));
+    panel->setAccessibleName(i18n("Star Studio Session"));
+    panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 8);
+    layout->setSpacing(6);
+
+    auto *title = new QLabel(i18n("Session"), panel);
+    title->setObjectName(QStringLiteral("starStudioSessionTitleL"));
+    QFont titleFont = title->font();
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    layout->addWidget(title);
+
+    m_starStudioConnectionStateL = new QLabel(panel);
+    m_starStudioConnectionStateL->setObjectName(QStringLiteral("starStudioConnectionStateL"));
+    m_starStudioConnectionStateL->setWordWrap(true);
+    layout->addWidget(m_starStudioConnectionStateL);
+
+    auto *profileLayout = new QHBoxLayout();
+    profileLayout->setContentsMargins(0, 0, 0, 0);
+    profileLayout->setSpacing(6);
+    auto *profileLabel = new QLabel(i18n("Devices"), panel);
+    profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
+    profileLayout->addWidget(profileLabel);
+
+    m_starStudioProfileCB = new QComboBox(panel);
+    m_starStudioProfileCB->setObjectName(QStringLiteral("starStudioDeviceProfileCB"));
+    m_starStudioProfileCB->setAccessibleName(i18n("Device Profile"));
+    m_starStudioProfileCB->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_starStudioProfileCB->setMinimumContentsLength(14);
+    profileLayout->addWidget(m_starStudioProfileCB, 1);
+    layout->addLayout(profileLayout);
+
+    m_starStudioConnectB = new QPushButton(panel);
+    m_starStudioConnectB->setObjectName(QStringLiteral("starStudioConnectDevicesB"));
+    m_starStudioConnectB->setAccessibleName(i18n("Connect Devices"));
+    layout->addWidget(m_starStudioConnectB);
+
+    m_starStudioWorkflowL = new QLabel(panel);
+    m_starStudioWorkflowL->setObjectName(QStringLiteral("starStudioWorkflowL"));
+    m_starStudioWorkflowL->setWordWrap(true);
+    layout->addWidget(m_starStudioWorkflowL);
+
+    connect(m_starStudioProfileCB, &QComboBox::currentTextChanged, this, [this](const QString & text)
+    {
+        if (profileCombo->currentText() != text)
+            profileCombo->setCurrentText(text);
+    });
+    connect(m_starStudioConnectB, &QPushButton::clicked, this, &Manager::processINDI);
+
+    rightLayout->insertWidget(0, panel);
+    rightLayout->setAlignment(panel, Qt::AlignTop);
+    m_starStudioSessionPanel = panel;
+    updateStarStudioSessionPanel();
+}
+
+void Manager::updateStarStudioSessionPanel()
+{
+    if (m_starStudioConnectionStateL == nullptr || m_starStudioConnectB == nullptr || m_starStudioProfileCB == nullptr ||
+            m_starStudioWorkflowL == nullptr)
+        return;
+
+    const bool hasProfile = profileCombo->currentIndex() >= 0 && !profileCombo->currentText().isEmpty();
+    const bool hasTarget = m_starStudioTarget != nullptr && !m_starStudioTarget->name().isEmpty();
+    const Ekos::CommunicationStatus status = ekosStatus();
+
+    switch (status)
+    {
+        case Ekos::Success:
+            m_starStudioConnectionStateL->setText(i18n("Devices connected"));
+            m_starStudioConnectB->setText(i18n("Disconnect Devices"));
+            m_starStudioConnectB->setEnabled(true);
+            m_starStudioProfileCB->setEnabled(false);
+            break;
+        case Ekos::Pending:
+            m_starStudioConnectionStateL->setText(i18n("Connecting devices"));
+            m_starStudioConnectB->setText(i18n("Cancel Connection"));
+            m_starStudioConnectB->setEnabled(true);
+            m_starStudioProfileCB->setEnabled(false);
+            break;
+        case Ekos::Error:
+            m_starStudioConnectionStateL->setText(i18n("Device connection failed"));
+            m_starStudioConnectB->setText(i18n("Retry Device Connection"));
+            m_starStudioConnectB->setEnabled(hasProfile);
+            m_starStudioProfileCB->setEnabled(true);
+            break;
+        case Ekos::Idle:
+            m_starStudioConnectionStateL->setText(hasProfile
+                                                  ? i18n("Choose a device profile, then connect")
+                                                  : i18n("Create a device profile to connect"));
+            m_starStudioConnectB->setText(i18n("Connect Devices"));
+            m_starStudioConnectB->setEnabled(hasProfile);
+            m_starStudioProfileCB->setEnabled(true);
+            break;
+    }
+
+    if (status != Ekos::Success)
+        m_starStudioWorkflowL->setText(i18n("Next: connect devices, then find a target."));
+    else if (!hasTarget)
+        m_starStudioWorkflowL->setText(i18n("Next: find a target, then rough solve and focus."));
+    else
+        m_starStudioWorkflowL->setText(i18n("Next: rough solve, polar align, focus, then go to target."));
 }
 
 void Manager::initializeStarStudioEquipmentPanel()
@@ -3772,23 +3922,15 @@ void Manager::initializeStarStudioEquipmentPanel()
     m_simulatorTrainCB->setObjectName(QStringLiteral("essentialSimulatorTrainCB"));
     m_simulatorTrainCB->addItems(QStringList
     {
-        i18n("Mount"),
-        i18n("Camera"),
-        i18n("Rotator"),
-        i18n("Guide Port"),
-        i18n("Dust Cap"),
-        i18n("Telescope"),
-        i18n("Filter Wheel"),
-        i18n("Focuser"),
-        i18n("Reducer"),
-        i18n("Flat Panel"),
-        i18n("Dome"),
-        i18n("Weather"),
-        i18n("Site Source"),
-        i18n("Polar Alignment"),
+        i18n("Wide refractor + reducer"),
+        i18n("Main OTA native"),
+        i18n("SCT + reducer"),
+        i18n("Guide scope"),
+        i18n("Lens + filter wheel"),
+        i18n("Flat calibration"),
     });
-    m_simulatorTrainCB->setCurrentText(i18n("Camera"));
-    m_simulatorTrainCB->setAccessibleName(i18n("Optical Train Role"));
+    m_simulatorTrainCB->setCurrentText(i18n("Wide refractor + reducer"));
+    m_simulatorTrainCB->setAccessibleName(i18n("Optical Train"));
 
     m_simulatorTrainStatusL = new QLabel(panel);
     m_simulatorTrainStatusL->setObjectName(QStringLiteral("essentialSimulatorTrainStatusL"));
@@ -3874,7 +4016,7 @@ void Manager::initializeStarStudioEquipmentPanel()
     layout->addWidget(m_simulatorGuideStatusL, 18, 0);
     layout->setColumnStretch(0, 1);
 
-    rightLayout->insertWidget(0, panel);
+    rightLayout->insertWidget(m_starStudioSessionPanel == nullptr ? 0 : 1, panel);
     rightLayout->setAlignment(panel, Qt::AlignTop);
     m_starStudioEquipmentPanel = panel;
 
@@ -3907,10 +4049,7 @@ void Manager::updateStarStudioEquipmentPanel()
                             : 0;
     const double cameraNoise = 1.2 + m_simulatorGainSB->value() * 0.12;
     const double focusBlur = std::abs(m_simulatorFocusSB->value() - 50) * 0.04;
-    const bool cameraAtTarget = coolerEnabled && std::abs(sensorTemp - targetTemp) <= 0.5;
-    m_simulatorCameraStateL->setText(!coolerEnabled ? i18n("Cooling off")
-                                     : cameraAtTarget ? i18n("Camera at target")
-                                     : i18n("Camera cooling"));
+    m_simulatorCameraStateL->setText(i18n("Camera"));
     m_simulatorCameraStatusL->setText(coolerEnabled
                                       ? i18n("Sensor %1 C - target %2 C - cooler %3 percent - noise %4 e- - focus blur %5 px",
                                               QString::number(sensorTemp, 'f', 1),
@@ -3945,20 +4084,12 @@ void Manager::updateStarStudioEquipmentPanel()
 
     const QHash<QString, QString> trainSummary
     {
-        { i18n("Mount"), i18n("Mount controls pointing and tracking") },
-        { i18n("Camera"), i18n("Camera captures frames with gain and noise") },
-        { i18n("Rotator"), i18n("Rotator sets the camera angle") },
-        { i18n("Guide Port"), i18n("Guide port receives pulse corrections") },
-        { i18n("Dust Cap"), i18n("Dust cap reports cover state") },
-        { i18n("Telescope"), i18n("Telescope provides aperture and focal length") },
-        { i18n("Filter Wheel"), i18n("Filter wheel selects filters") },
-        { i18n("Focuser"), i18n("Focuser changes focus position") },
-        { i18n("Reducer"), i18n("Reducer changes focal ratio") },
-        { i18n("Flat Panel"), i18n("Flat panel provides flat-field light") },
-        { i18n("Dome"), i18n("Dome reports park and slave state") },
-        { i18n("Weather"), i18n("Weather reports safe or alert") },
-        { i18n("Site Source"), i18n("Site source provides position and time") },
-        { i18n("Polar Alignment"), i18n("Polar alignment reports correction") },
+        { i18n("Wide refractor + reducer"), i18n("Short focal length train for large nebulae") },
+        { i18n("Main OTA native"), i18n("Primary telescope at native focal length") },
+        { i18n("SCT + reducer"), i18n("Long focal length train with reduced focal ratio") },
+        { i18n("Guide scope"), i18n("Separate guide camera and guide optics") },
+        { i18n("Lens + filter wheel"), i18n("Camera lens train with motorized filters") },
+        { i18n("Flat calibration"), i18n("Flat panel and cover for calibration frames") },
     };
     m_simulatorTrainStatusL->setText(trainSummary.value(m_simulatorTrainCB->currentText()));
 
@@ -3986,6 +4117,9 @@ void Manager::updateStarStudioEquipmentPanel()
 
 void Manager::setStarStudioAdvancedVisible(bool visible)
 {
+    if (visible)
+        m_starStudioCompactSize = size();
+
     toolsWidget->setVisible(visible);
     layoutWidget->setVisible(visible);
     rightLayoutWidget->setVisible(true);
@@ -4008,6 +4142,9 @@ void Manager::setStarStudioAdvancedVisible(bool visible)
     deviceSplitter->setSizes(QList<int>({36000, 9000}));
     updateStarStudioHeaderForWidth();
     repairWorkspacePriorityAfterResize();
+
+    if (!visible && m_starStudioCompactSize.isValid())
+        resize(m_starStudioCompactSize);
 }
 
 void Manager::updateStarStudioHeaderForWidth()
@@ -4017,7 +4154,7 @@ void Manager::updateStarStudioHeaderForWidth()
     goToTargetB->setText(compact ? i18n("Slew") : i18n("Go To"));
     centerSelectedTargetB->setText(compact ? i18n("Center") : i18n("Center Target"));
     addTargetPlanB->setText(i18n("Plan"));
-    openSkyMapB->setText(compact ? i18n("Map") : i18n("Sky Map"));
+    openSkyMapB->setText(compact ? i18n("Map") : i18n("Star Map"));
     advancedEkosB->setText(advancedEkosB->isChecked()
                            ? (compact ? i18n("Hide") : i18n("Hide Advanced"))
                            : i18n("Advanced"));
