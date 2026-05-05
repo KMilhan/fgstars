@@ -75,6 +75,8 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayoutItem>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -89,6 +91,94 @@
 
 namespace Ekos
 {
+namespace
+{
+struct StarStudioDeviceRow
+{
+    enum class State
+    {
+        Expected,
+        Connecting,
+        Connected,
+        Problem,
+    };
+
+    QString name;
+    QString role;
+    QString status;
+    QString detail;
+    State state { State::Expected };
+};
+
+QString starStudioDriverInterfaceText(uint32_t driverInterface)
+{
+    QStringList roles;
+
+    if (driverInterface & INDI::BaseDevice::CCD_INTERFACE)
+        roles << i18n("Camera");
+    if (driverInterface & INDI::BaseDevice::TELESCOPE_INTERFACE)
+        roles << i18n("Mount");
+    if (driverInterface & INDI::BaseDevice::FOCUSER_INTERFACE)
+        roles << i18n("Focuser");
+    if (driverInterface & INDI::BaseDevice::FILTER_INTERFACE)
+        roles << i18n("Filter Wheel");
+    if (driverInterface & INDI::BaseDevice::ROTATOR_INTERFACE)
+        roles << i18n("Rotator");
+    if (driverInterface & INDI::BaseDevice::DOME_INTERFACE)
+        roles << i18n("Dome");
+    if (driverInterface & INDI::BaseDevice::WEATHER_INTERFACE)
+        roles << i18n("Weather");
+    if (driverInterface & INDI::BaseDevice::GPS_INTERFACE)
+        roles << i18n("Site");
+    if (driverInterface & INDI::BaseDevice::GUIDER_INTERFACE)
+        roles << i18n("Guider");
+    if (driverInterface & INDI::BaseDevice::DUSTCAP_INTERFACE)
+        roles << i18n("Dust Cap");
+    if (driverInterface & INDI::BaseDevice::LIGHTBOX_INTERFACE)
+        roles << i18n("Light Box");
+
+    return roles.isEmpty() ? i18n("Device") : roles.join(i18nc("device role separator", ", "));
+}
+
+QString starStudioFamilyText(DeviceFamily family)
+{
+    return DeviceFamilyLabels.value(family, i18n("Device"));
+}
+
+QString starStudioStatusColor(StarStudioDeviceRow::State state)
+{
+    switch (state)
+    {
+        case StarStudioDeviceRow::State::Connected:
+            return QStringLiteral("#2ec27e");
+        case StarStudioDeviceRow::State::Connecting:
+            return QStringLiteral("#f6d32d");
+        case StarStudioDeviceRow::State::Problem:
+            return QStringLiteral("#e01b24");
+        case StarStudioDeviceRow::State::Expected:
+            return QStringLiteral("#9a9996");
+    }
+
+    return QStringLiteral("#9a9996");
+}
+
+bool starStudioMatchesDriver(const QSharedPointer<ISD::GenericDevice> &device, const QString &driverName)
+{
+    if (device == nullptr)
+        return false;
+
+    if (device->getDeviceName().compare(driverName, Qt::CaseInsensitive) == 0)
+        return true;
+
+    const auto &driverInfo = device->getDriverInfo();
+    if (driverInfo == nullptr)
+        return false;
+
+    return driverInfo->getName().compare(driverName, Qt::CaseInsensitive) == 0 ||
+           driverInfo->getLabel().compare(driverName, Qt::CaseInsensitive) == 0 ||
+           driverInfo->getUniqueLabel().compare(driverName, Qt::CaseInsensitive) == 0;
+}
+}
 
 Manager *Manager::_Manager = nullptr;
 
@@ -1780,6 +1870,7 @@ void Manager::checkINDITimeout()
 
         appendLogText(message);
         KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
+        updateStarStudioDevicePanel();
         return;
     }
 
@@ -1808,6 +1899,7 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
+            updateStarStudioDevicePanel();
         }
         else
         {
@@ -1816,6 +1908,7 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
+            updateStarStudioDevicePanel();
         }
     }
     else
@@ -1849,6 +1942,7 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
+            updateStarStudioDevicePanel();
         }
         else
         {
@@ -1857,10 +1951,12 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
+            updateStarStudioDevicePanel();
         }
     }
 
     m_ekosStatus = Ekos::Error;
+    updateStarStudioDevicePanel();
 }
 
 bool Manager::isINDIReady()
@@ -2020,6 +2116,8 @@ void Manager::processNewDevice(const QSharedPointer<ISD::GenericDevice> &device)
             Qt::UniqueConnection);
     connect(device.get(), &ISD::GenericDevice::messageUpdated, this, &Ekos::Manager::processMessage, Qt::UniqueConnection);
 
+    updateStarStudioDevicePanel();
+
     if (m_DriverDevicesCount <= 0)
     {
         m_ekosStatus = Ekos::Success;
@@ -2042,6 +2140,8 @@ void Manager::processNewDevice(const QSharedPointer<ISD::GenericDevice> &device)
                 appendLogText(i18n("Remote devices established. Please connect devices."));
         }
     }
+
+    updateStarStudioDevicePanel();
 }
 
 void Manager::deviceConnected()
@@ -2080,6 +2180,8 @@ void Manager::deviceConnected()
             }
         }
     }
+
+    updateStarStudioDevicePanel();
 }
 
 void Manager::deviceDisconnected()
@@ -2125,6 +2227,7 @@ void Manager::deviceDisconnected()
     processINDIB->setEnabled(true);
     extensionCombo->setEnabled(false);
     extensionB->setEnabled(false);
+    updateStarStudioDevicePanel();
 }
 
 void Manager::addMount(ISD::Mount *device)
@@ -2356,6 +2459,7 @@ void Manager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
     }
 
     appendLogText(i18n("%1 is offline.", device->getDeviceName()));
+    updateStarStudioDevicePanel();
 
 
     if (INDIListener::devices().isEmpty())
@@ -2368,6 +2472,7 @@ void Manager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
 void Manager::processDeleteProperty(INDI::Property prop)
 {
     ekosLiveClient.get()->message()->processDeleteProperty(prop);
+    updateStarStudioDevicePanel();
 }
 
 void Manager::processMessage(int id)
@@ -2381,11 +2486,14 @@ void Manager::processMessage(int id)
         return;
 
     ekosLiveClient.get()->message()->processMessage(device, id);
+    updateStarStudioDevicePanel();
 }
 
 void Manager::processUpdateProperty(INDI::Property prop)
 {
     ekosLiveClient.get()->message()->processUpdateProperty(prop);
+    if (prop.isNameMatch("CONNECTION"))
+        updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("CCD_INFO") ||
             prop.isNameMatch("GUIDER_INFO") ||
@@ -2414,6 +2522,7 @@ void Manager::processNewProperty(INDI::Property prop)
     settleTimer.start();
 
     ekosLiveClient.get()->message()->processNewProperty(prop);
+    updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("DEVICE_PORT_SCAN") || prop.isNameMatch("CONNECTION_TYPE"))
     {
@@ -3701,14 +3810,14 @@ void Manager::initializeStarStudioSessionPanel()
 
     auto *panel = new QFrame(rightLayoutWidget);
     panel->setObjectName(QStringLiteral("starStudioSessionPanel"));
-    panel->setAccessibleName(i18n("Star Studio Session"));
+    panel->setAccessibleName(i18n("Star Studio Devices"));
     panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto *layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(0, 0, 0, 8);
+    layout->setContentsMargins(0, 0, 0, 10);
     layout->setSpacing(6);
 
-    auto *title = new QLabel(i18n("Session"), panel);
+    auto *title = new QLabel(i18n("Devices"), panel);
     title->setObjectName(QStringLiteral("starStudioSessionTitleL"));
     QFont titleFont = title->font();
     titleFont.setBold(true);
@@ -3723,7 +3832,7 @@ void Manager::initializeStarStudioSessionPanel()
     auto *profileLayout = new QHBoxLayout();
     profileLayout->setContentsMargins(0, 0, 0, 0);
     profileLayout->setSpacing(6);
-    auto *profileLabel = new QLabel(i18n("Devices"), panel);
+    auto *profileLabel = new QLabel(i18n("Profile"), panel);
     profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
     profileLayout->addWidget(profileLabel);
 
@@ -3740,6 +3849,37 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioConnectB->setAccessibleName(i18n("Connect Devices"));
     layout->addWidget(m_starStudioConnectB);
 
+    m_starStudioDeviceSummaryL = new QLabel(panel);
+    m_starStudioDeviceSummaryL->setObjectName(QStringLiteral("starStudioDeviceSummaryL"));
+    m_starStudioDeviceSummaryL->setWordWrap(true);
+    layout->addWidget(m_starStudioDeviceSummaryL);
+
+    m_starStudioDeviceListW = new QWidget(panel);
+    m_starStudioDeviceListW->setObjectName(QStringLiteral("starStudioDeviceListW"));
+    m_starStudioDeviceListW->setAccessibleName(i18n("INDI Device Status"));
+    m_starStudioDeviceListLayout = new QVBoxLayout(m_starStudioDeviceListW);
+    m_starStudioDeviceListLayout->setContentsMargins(0, 0, 0, 0);
+    m_starStudioDeviceListLayout->setSpacing(4);
+    layout->addWidget(m_starStudioDeviceListW);
+
+    auto *diagnosticsTitle = new QLabel(i18n("Diagnostics"), panel);
+    diagnosticsTitle->setObjectName(QStringLiteral("starStudioDeviceDiagnosticsTitleL"));
+    QFont diagnosticsFont = diagnosticsTitle->font();
+    diagnosticsFont.setBold(true);
+    diagnosticsTitle->setFont(diagnosticsFont);
+    layout->addWidget(diagnosticsTitle);
+
+    m_starStudioDeviceDetailL = new QLabel(panel);
+    m_starStudioDeviceDetailL->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
+    m_starStudioDeviceDetailL->setWordWrap(true);
+    m_starStudioDeviceDetailL->setTextFormat(Qt::PlainText);
+    layout->addWidget(m_starStudioDeviceDetailL);
+
+    m_starStudioOpenINDIPanelB = new QPushButton(i18n("INDI Control Panel"), panel);
+    m_starStudioOpenINDIPanelB->setObjectName(QStringLiteral("starStudioOpenINDIPanelB"));
+    m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Open INDI Control Panel"));
+    layout->addWidget(m_starStudioOpenINDIPanelB);
+
     m_starStudioWorkflowL = new QLabel(panel);
     m_starStudioWorkflowL->setObjectName(QStringLiteral("starStudioWorkflowL"));
     m_starStudioWorkflowL->setWordWrap(true);
@@ -3751,6 +3891,10 @@ void Manager::initializeStarStudioSessionPanel()
             profileCombo->setCurrentText(text);
     });
     connect(m_starStudioConnectB, &QPushButton::clicked, this, &Manager::processINDI);
+    connect(m_starStudioOpenINDIPanelB, &QPushButton::clicked, this, []
+    {
+        KStars::Instance()->actionCollection()->action("show_control_panel")->trigger();
+    });
 
     rightLayout->insertWidget(0, panel);
     rightLayout->setAlignment(panel, Qt::AlignTop);
@@ -3804,6 +3948,215 @@ void Manager::updateStarStudioSessionPanel()
         m_starStudioWorkflowL->setText(i18n("Next: find a target, then rough solve and focus."));
     else
         m_starStudioWorkflowL->setText(i18n("Next: rough solve, polar align, focus, then go to target."));
+
+    updateStarStudioDevicePanel();
+}
+
+void Manager::updateStarStudioDevicePanel()
+{
+    if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDetailL == nullptr ||
+            m_starStudioDeviceListLayout == nullptr || m_starStudioOpenINDIPanelB == nullptr)
+        return;
+
+    while (QLayoutItem *item = m_starStudioDeviceListLayout->takeAt(0))
+    {
+        delete item->widget();
+        delete item;
+    }
+
+    const QString profileName = profileCombo->currentText();
+    QSharedPointer<ProfileInfo> selectedProfile = m_CurrentProfile;
+    if (selectedProfile == nullptr || selectedProfile->name != profileName)
+    {
+        selectedProfile.clear();
+        for (const auto &oneProfile : profiles)
+        {
+            if (oneProfile->name == profileName)
+            {
+                selectedProfile = oneProfile;
+                break;
+            }
+        }
+    }
+
+    QList<QPair<QString, QString>> expectedDevices;
+    if (selectedProfile != nullptr)
+    {
+        for (auto it = selectedProfile->drivers.cbegin(); it != selectedProfile->drivers.cend(); ++it)
+        {
+            for (const QString &driverName : it.value())
+                expectedDevices.append({driverName, starStudioFamilyText(it.key())});
+        }
+    }
+
+    const auto connectedDevices = INDIListener::devices();
+    QList<StarStudioDeviceRow> rows;
+    QSet<QString> matchedDeviceNames;
+
+    const auto deviceRow = [this](const QSharedPointer<ISD::GenericDevice> &device)
+    {
+        StarStudioDeviceRow row;
+        row.name = device->getDeviceName();
+        row.role = starStudioDriverInterfaceText(device->getDriverInterface());
+
+        const IPState connectionState = device->getState("CONNECTION");
+        if (connectionState == IPS_ALERT)
+        {
+            row.state = StarStudioDeviceRow::State::Problem;
+            row.status = i18n("Needs attention");
+            row.detail =
+                i18n("The connection property reported an error. Check power, cable, USB/network mapping, and the selected driver.");
+        }
+        else if (device->isConnected() && device->isReady())
+        {
+            row.state = StarStudioDeviceRow::State::Connected;
+            row.status = i18n("Connected");
+            row.detail = i18n("Driver %1, version %2, %3 properties loaded.",
+                              device->getDriverInfo() != nullptr ? device->getDriverInfo()->getName() : row.name,
+                              device->getDriverVersion().isEmpty() ? i18n("unknown") : device->getDriverVersion(),
+                              device->getProperties().size());
+        }
+        else if (device->isConnected() || connectionState == IPS_BUSY || ekosStatus() == Ekos::Pending)
+        {
+            row.state = StarStudioDeviceRow::State::Connecting;
+            row.status = i18n("Connecting");
+            row.detail = i18n("Waiting for the driver to finish loading properties and become ready.");
+        }
+        else
+        {
+            row.state = StarStudioDeviceRow::State::Problem;
+            row.status = i18n("Disconnected");
+            row.detail = i18n("The device is known to INDI but is not connected. Try reconnecting it or check the device port.");
+        }
+
+        return row;
+    };
+
+    for (const auto &expectedDevice : expectedDevices)
+    {
+        QSharedPointer<ISD::GenericDevice> matchedDevice;
+        for (const auto &device : connectedDevices)
+        {
+            if (starStudioMatchesDriver(device, expectedDevice.first))
+            {
+                matchedDevice = device;
+                break;
+            }
+        }
+
+        if (matchedDevice != nullptr)
+        {
+            rows << deviceRow(matchedDevice);
+            matchedDeviceNames.insert(matchedDevice->getDeviceName());
+            continue;
+        }
+
+        StarStudioDeviceRow row;
+        row.name = expectedDevice.first;
+        row.role = expectedDevice.second;
+        row.state = ekosStatus() == Ekos::Error ? StarStudioDeviceRow::State::Problem : StarStudioDeviceRow::State::Expected;
+        row.status = ekosStatus() == Ekos::Error ? i18n("Missing") : i18n("Ready to connect");
+        row.detail = i18n("Expected by the selected profile. Check whether this is the device you meant to connect.");
+        rows << row;
+    }
+
+    for (const auto &device : connectedDevices)
+    {
+        if (!matchedDeviceNames.contains(device->getDeviceName()))
+            rows << deviceRow(device);
+    }
+
+    const int expectedCount = expectedDevices.count();
+    int connectedCount = 0;
+    int problemCount = 0;
+    int connectingCount = 0;
+    for (const auto &row : rows)
+    {
+        if (row.state == StarStudioDeviceRow::State::Connected)
+            connectedCount++;
+        else if (row.state == StarStudioDeviceRow::State::Problem)
+            problemCount++;
+        else if (row.state == StarStudioDeviceRow::State::Connecting)
+            connectingCount++;
+    }
+
+    if (rows.isEmpty())
+        m_starStudioDeviceSummaryL->setText(i18n("No devices are defined for this profile."));
+    else if (connectingCount > 0)
+        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 connecting · %3 need attention · %4 expected",
+                                            connectedCount, connectingCount, problemCount, expectedCount));
+    else
+        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 need attention · %3 expected",
+                                            connectedCount, problemCount, expectedCount));
+
+    const int maximumRows = 5;
+    for (int rowIndex = 0; rowIndex < rows.count() && rowIndex < maximumRows; ++rowIndex)
+    {
+        const auto &row = rows.at(rowIndex);
+        auto *rowFrame = new QFrame(m_starStudioDeviceListW);
+        rowFrame->setObjectName(QStringLiteral("starStudioDeviceRow"));
+        rowFrame->setFrameShape(QFrame::NoFrame);
+        rowFrame->setStyleSheet(QStringLiteral(
+                                    "QFrame#starStudioDeviceRow {"
+                                    "border: 1px solid palette(mid);"
+                                    "border-radius: 6px;"
+                                    "background: palette(base);"
+                                    "}"));
+
+        auto *rowLayout = new QHBoxLayout(rowFrame);
+        rowLayout->setContentsMargins(8, 6, 8, 6);
+        rowLayout->setSpacing(8);
+
+        auto *statusDot = new QLabel(rowFrame);
+        statusDot->setObjectName(QStringLiteral("starStudioDeviceStatusDot"));
+        statusDot->setFixedSize(10, 10);
+        statusDot->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 5px;")
+                                 .arg(starStudioStatusColor(row.state)));
+        rowLayout->addWidget(statusDot, 0, Qt::AlignTop);
+
+        auto *textLayout = new QVBoxLayout();
+        textLayout->setContentsMargins(0, 0, 0, 0);
+        textLayout->setSpacing(1);
+
+        auto *nameLabel = new QLabel(row.name, rowFrame);
+        QFont nameFont = nameLabel->font();
+        nameFont.setBold(true);
+        nameLabel->setFont(nameFont);
+        nameLabel->setWordWrap(true);
+        textLayout->addWidget(nameLabel);
+
+        auto *stateLabel = new QLabel(i18nc("device role and status", "%1 · %2", row.role, row.status), rowFrame);
+        stateLabel->setWordWrap(true);
+        textLayout->addWidget(stateLabel);
+
+        rowLayout->addLayout(textLayout, 1);
+        m_starStudioDeviceListLayout->addWidget(rowFrame);
+    }
+
+    QStringList details;
+    const auto appendDetails = [&details](const QList<StarStudioDeviceRow> &allRows, StarStudioDeviceRow::State state)
+    {
+        for (const auto &row : allRows)
+        {
+            if (row.state == state)
+                details << i18nc("device diagnostics row", "%1: %2", row.name, row.detail);
+            if (details.count() >= 3)
+                return;
+        }
+    };
+
+    appendDetails(rows, StarStudioDeviceRow::State::Problem);
+    if (details.isEmpty())
+        appendDetails(rows, StarStudioDeviceRow::State::Connecting);
+    if (details.isEmpty())
+        appendDetails(rows, StarStudioDeviceRow::State::Connected);
+    if (details.isEmpty())
+        appendDetails(rows, StarStudioDeviceRow::State::Expected);
+
+    m_starStudioDeviceDetailL->setText(details.isEmpty()
+                                       ? i18n("Choose or create a device profile, then connect.")
+                                       : details.join(QLatin1Char('\n')));
+    m_starStudioOpenINDIPanelB->setEnabled(!connectedDevices.isEmpty());
 }
 
 void Manager::initializeStarStudioEquipmentPanel()
@@ -5017,6 +5370,7 @@ void Manager::setDeviceReady()
 
         // Set the profile for OpticalTrainManager only once after all devices have been processed.
         OpticalTrainManager::Instance()->setProfile(m_CurrentProfile);
+        updateStarStudioDevicePanel();
     }
 }
 

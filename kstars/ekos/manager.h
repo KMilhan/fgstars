@@ -46,6 +46,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QPushButton;
 class QSpinBox;
+class QVBoxLayout;
 class QWidget;
 
 /**
@@ -581,6 +582,7 @@ class Manager : public QDialog, public Ui::Manager
         void initializeStarStudioSessionPanel();
         void initializeStarStudioEquipmentPanel();
         void updateStarStudioSessionPanel();
+        void updateStarStudioDevicePanel();
         void updateStarStudioEquipmentPanel();
 
         void loadDrivers();
@@ -701,8 +703,13 @@ class Manager : public QDialog, public Ui::Manager
         QWidget *m_starStudioSessionPanel { nullptr };
         QComboBox *m_starStudioProfileCB { nullptr };
         QPushButton *m_starStudioConnectB { nullptr };
+        QPushButton *m_starStudioOpenINDIPanelB { nullptr };
         QLabel *m_starStudioConnectionStateL { nullptr };
+        QLabel *m_starStudioDeviceSummaryL { nullptr };
+        QLabel *m_starStudioDeviceDetailL { nullptr };
         QLabel *m_starStudioWorkflowL { nullptr };
+        QWidget *m_starStudioDeviceListW { nullptr };
+        QVBoxLayout *m_starStudioDeviceListLayout { nullptr };
         QWidget *m_starStudioEquipmentPanel { nullptr };
         QLabel *m_simulatorCameraStateL { nullptr };
         QCheckBox *m_simulatorCoolerCB { nullptr };

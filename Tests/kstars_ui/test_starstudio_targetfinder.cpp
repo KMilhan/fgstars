@@ -111,10 +111,18 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     auto * const sessionPanel = manager->findChild<QWidget *>(QStringLiteral("starStudioSessionPanel"));
     auto * const connectionState = manager->findChild<QLabel *>(QStringLiteral("starStudioConnectionStateL"));
     auto * const connectDevicesB = manager->findChild<QPushButton *>(QStringLiteral("starStudioConnectDevicesB"));
+    auto * const deviceSummary = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceSummaryL"));
+    auto * const deviceList = manager->findChild<QWidget *>(QStringLiteral("starStudioDeviceListW"));
+    auto * const deviceDetail = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
+    auto * const openINDIPanelB = manager->findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
     auto * const workflow = manager->findChild<QLabel *>(QStringLiteral("starStudioWorkflowL"));
     QVERIFY(sessionPanel != nullptr);
     QVERIFY(connectionState != nullptr);
     QVERIFY(connectDevicesB != nullptr);
+    QVERIFY(deviceSummary != nullptr);
+    QVERIFY(deviceList != nullptr);
+    QVERIFY(deviceDetail != nullptr);
+    QVERIFY(openINDIPanelB != nullptr);
     QVERIFY(workflow != nullptr);
 
     QCOMPARE(toolsWidget->currentWidget(), manager->captureModule());
@@ -126,6 +134,12 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QCOMPARE(starStudioTargetStatusL->text(), QString("No target selected"));
     QCOMPARE(connectionState->text(), QString("Devices connected"));
     QCOMPARE(connectDevicesB->text(), QString("Disconnect Devices"));
+    QVERIFY(deviceSummary->text().contains(QStringLiteral("connected")));
+    QVERIFY(deviceSummary->text().contains(QStringLiteral("expected")));
+    QVERIFY(deviceList->isVisibleTo(manager));
+    QVERIFY(deviceDetail->text().contains(QStringLiteral("Simulator")));
+    QCOMPARE(QString(openINDIPanelB->text()).remove(QLatin1Char('&')), QString("INDI Control Panel"));
+    QVERIFY(openINDIPanelB->isEnabled());
     QVERIFY(workflow->text().contains(QStringLiteral("find a target")));
     QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
             starStudioCenterStatusL->text() == QString("Ready to center"));
@@ -205,8 +219,16 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
     KTRY_EKOS_GADGET(QWidget, layoutWidget);
     KTRY_EKOS_GADGET(QWidget, rightLayoutWidget);
     auto * const sessionPanel = manager->findChild<QWidget *>(QStringLiteral("starStudioSessionPanel"));
+    auto * const deviceSummary = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceSummaryL"));
+    auto * const deviceList = manager->findChild<QWidget *>(QStringLiteral("starStudioDeviceListW"));
+    auto * const deviceDetail = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
+    auto * const openINDIPanelB = manager->findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
     KTRY_EKOS_GADGET(QWidget, essentialSimulatorPanel);
     QVERIFY(sessionPanel != nullptr);
+    QVERIFY(deviceSummary != nullptr);
+    QVERIFY(deviceList != nullptr);
+    QVERIFY(deviceDetail != nullptr);
+    QVERIFY(openINDIPanelB != nullptr);
 
     const QList<QWidget *> headerWidgets
     {
@@ -243,6 +265,10 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
         QVERIFY(!layoutWidget->isVisibleTo(manager));
         QVERIFY(rightLayoutWidget->isVisibleTo(manager));
         QVERIFY(sessionPanel->isVisibleTo(manager));
+        QVERIFY(deviceSummary->isVisibleTo(manager));
+        QVERIFY(deviceList->isVisibleTo(manager));
+        QVERIFY(deviceDetail->isVisibleTo(manager));
+        QVERIFY(openINDIPanelB->isVisibleTo(manager));
         QVERIFY(essentialSimulatorPanel->isVisibleTo(manager));
         QVERIFY(capturePreview->isVisibleTo(manager));
         QVERIFY(capturePreview->findChild<QWidget *>(QStringLiteral("essentialSimulatorPanel")) == nullptr);
