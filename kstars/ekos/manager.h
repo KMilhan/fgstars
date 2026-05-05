@@ -22,6 +22,7 @@
 
 #include <QDialog>
 #include <QHash>
+#include <QScrollArea>
 #include <QSize>
 #include <QTimer>
 
@@ -696,6 +697,7 @@ class Manager : public QDialog, public Ui::Manager
         QNetworkAccessManager m_networkManager;
         QSet<QString> m_syncedDevices;
         QSet<QString> m_ProfileManagedDevices;
+        QHash<QString, QString> m_starStudioDeviceDefaultValues;
         std::unique_ptr<WorkspaceSession> m_workspaceSession;
         std::unique_ptr<SkyObject> m_starStudioTarget;
         double m_workspacePriorityRatio { 0.8 };
@@ -714,6 +716,9 @@ class Manager : public QDialog, public Ui::Manager
         QLabel *m_starStudioWorkflowL { nullptr };
         QWidget *m_starStudioDeviceListW { nullptr };
         QVBoxLayout *m_starStudioDeviceListLayout { nullptr };
+        QScrollArea *m_starStudioDeviceDetailsSA { nullptr };
+        QWidget *m_starStudioDeviceDetailsW { nullptr };
+        QVBoxLayout *m_starStudioDeviceDetailsLayout { nullptr };
         QWidget *m_starStudioEquipmentPanel { nullptr };
         QLabel *m_simulatorCameraStateL { nullptr };
         QCheckBox *m_simulatorCoolerCB { nullptr };

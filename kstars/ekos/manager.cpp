@@ -66,6 +66,7 @@
 #include <KActionCollection>
 #include <knotification.h>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QFutureWatcher>
 #include <QComboBox>
@@ -76,6 +77,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLayoutItem>
+#include <QLocale>
+#include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -109,6 +112,132 @@ struct StarStudioDeviceRow
     QString detail;
     State state { State::Expected };
 };
+
+struct StarStudioDeviceSettingRow
+{
+    QString deviceName;
+    QString name;
+    QString value;
+    QString defaultValue;
+    QString state;
+    bool changed { false };
+};
+
+QString starStudioSafeLabel(const char *label, const char *fallback)
+{
+    const QString text = QString::fromUtf8(label);
+    return text.isEmpty() ? QString::fromUtf8(fallback) : text;
+}
+
+QString starStudioPropertyKey(const INDI::Property &prop)
+{
+    return QString::fromUtf8(prop.getDeviceName()) + QLatin1Char('/') + QString::fromUtf8(prop.getName());
+}
+
+QString starStudioNumberText(double value)
+{
+    return QLocale().toString(value, 'f', std::abs(value) < 10 ? 2 : 1);
+}
+
+QString starStudioPropertyValueText(const INDI::Property &prop)
+{
+    QStringList values;
+
+    switch (prop.getType())
+    {
+        case INDI_NUMBER:
+            for (const auto &number : *prop.getNumber())
+                values << i18nc("INDI number value", "%1 %2",
+                                starStudioSafeLabel(number.getLabel(), number.getName()),
+                                starStudioNumberText(number.getValue()));
+            break;
+
+        case INDI_TEXT:
+            for (const auto &text : *prop.getText())
+            {
+                const QString value = QString::fromUtf8(text.getText());
+                if (!value.isEmpty())
+                    values << i18nc("INDI text value", "%1 %2",
+                                    starStudioSafeLabel(text.getLabel(), text.getName()), value);
+            }
+            break;
+
+        case INDI_SWITCH:
+            for (const auto &oneSwitch : *prop.getSwitch())
+            {
+                if (oneSwitch.getState() == ISS_ON)
+                    values << starStudioSafeLabel(oneSwitch.getLabel(), oneSwitch.getName());
+            }
+            if (values.isEmpty())
+                values << i18n("Off");
+            break;
+
+        case INDI_LIGHT:
+            for (const auto &light : *prop.getLight())
+                values << i18nc("INDI light value", "%1 %2",
+                                starStudioSafeLabel(light.getLabel(), light.getName()),
+                                QString::fromUtf8(light.getStateAsString()));
+            break;
+
+        case INDI_BLOB:
+            values << i18n("Binary data");
+            break;
+
+        case INDI_UNKNOWN:
+            values << i18n("Unknown");
+            break;
+    }
+
+    if (values.count() <= 2)
+        return values.join(i18nc("INDI value separator", ", "));
+
+    const QStringList visibleValues = values.mid(0, 2);
+    return i18n("%1 and %2 more", visibleValues.join(i18nc("INDI value separator", ", ")), values.count() - 2);
+}
+
+QString starStudioPropertyStateText(IPState state)
+{
+    switch (state)
+    {
+        case IPS_OK:
+            return i18n("Ready");
+        case IPS_BUSY:
+            return i18n("Working");
+        case IPS_ALERT:
+            return i18n("Needs attention");
+        case IPS_IDLE:
+            return i18n("Idle");
+    }
+
+    return i18n("Unknown");
+}
+
+bool starStudioIsPriorityProperty(const INDI::Property &prop)
+{
+    static const QSet<QString> names
+    {
+        QStringLiteral("CCD_TEMPERATURE"),
+        QStringLiteral("CCD_GAIN"),
+        QStringLiteral("CCD_OFFSET"),
+        QStringLiteral("CCD_COOLER"),
+        QStringLiteral("CCD_EXPOSURE"),
+        QStringLiteral("CCD_BINNING"),
+        QStringLiteral("CCD_FRAME"),
+        QStringLiteral("TELESCOPE_TRACK_STATE"),
+        QStringLiteral("TELESCOPE_TRACK_MODE"),
+        QStringLiteral("TELESCOPE_PARK"),
+        QStringLiteral("ON_COORD_SET"),
+        QStringLiteral("ABS_FOCUS_POSITION"),
+        QStringLiteral("FOCUS_SPEED"),
+        QStringLiteral("FOCUS_MOTION"),
+        QStringLiteral("FILTER_SLOT"),
+        QStringLiteral("FILTER_NAME"),
+        QStringLiteral("GUIDER_SETTINGS"),
+        QStringLiteral("GUIDER_EXPOSURE"),
+    };
+
+    return names.contains(QString::fromUtf8(prop.getName()));
+}
 
 QString starStudioDriverInterfaceText(uint32_t driverInterface)
 {
@@ -764,6 +893,13 @@ void Manager::closeEvent(QCloseEvent * event)
 
     if (qgetenv("KDE_FULL_SESSION") != "true")
         Options::setEkosGeometry(QString::fromLatin1(saveGeometry().toBase64()));
+
+    if (qApp->property("starStudioEntrypoint").toBool())
+    {
+        event->accept();
+        qApp->quit();
+        return;
+    }
 
     // 2019-02-14 JM: Close event, for some reason, make all the children disappear
     // when the widget is shown again. Applying a workaround here
@@ -2444,6 +2580,15 @@ void Manager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
         oneController->close();
     }
 
+    const QString defaultPrefix = device->getDeviceName() + QLatin1Char('/');
+    for (auto it = m_starStudioDeviceDefaultValues.begin(); it != m_starStudioDeviceDefaultValues.end();)
+    {
+        if (it.key().startsWith(defaultPrefix))
+            it = m_starStudioDeviceDefaultValues.erase(it);
+        else
+            ++it;
+    }
+
     appendLogText(i18n("%1 is offline.", device->getDeviceName()));
     updateStarStudioDevicePanel();
 
@@ -2478,7 +2623,11 @@ void Manager::processMessage(int id)
 void Manager::processUpdateProperty(INDI::Property prop)
 {
     ekosLiveClient.get()->message()->processUpdateProperty(prop);
-    if (prop.isNameMatch("CONNECTION"))
+    if (prop.isValid() && !m_starStudioDeviceDefaultValues.contains(starStudioPropertyKey(prop)))
+        m_starStudioDeviceDefaultValues.insert(starStudioPropertyKey(prop), starStudioPropertyValueText(prop));
+
+    if (prop.isNameMatch("CONNECTION") ||
+            (m_starStudioOpenINDIPanelB != nullptr && m_starStudioOpenINDIPanelB->isChecked()))
         updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("CCD_INFO") ||
@@ -2508,6 +2657,8 @@ void Manager::processNewProperty(INDI::Property prop)
     settleTimer.start();
 
     ekosLiveClient.get()->message()->processNewProperty(prop);
+    if (prop.isValid() && !m_starStudioDeviceDefaultValues.contains(starStudioPropertyKey(prop)))
+        m_starStudioDeviceDefaultValues.insert(starStudioPropertyKey(prop), starStudioPropertyValueText(prop));
     updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("DEVICE_PORT_SCAN") || prop.isNameMatch("CONNECTION_TYPE"))
@@ -3886,6 +4037,24 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceDetailL->setTextFormat(Qt::PlainText);
     layout->addWidget(m_starStudioDeviceDetailL);
 
+    m_starStudioDeviceDetailsSA = new QScrollArea(panel);
+    m_starStudioDeviceDetailsSA->setObjectName(QStringLiteral("starStudioDeviceDetailsSA"));
+    m_starStudioDeviceDetailsSA->setAccessibleName(i18n("Device Setting Changes"));
+    m_starStudioDeviceDetailsSA->setWidgetResizable(true);
+    m_starStudioDeviceDetailsSA->setFrameShape(QFrame::NoFrame);
+    m_starStudioDeviceDetailsSA->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_starStudioDeviceDetailsSA->setMaximumHeight(280);
+    m_starStudioDeviceDetailsSA->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    m_starStudioDeviceDetailsW = new QWidget(m_starStudioDeviceDetailsSA);
+    m_starStudioDeviceDetailsW->setObjectName(QStringLiteral("starStudioDeviceDetailsW"));
+    m_starStudioDeviceDetailsW->setAccessibleName(i18n("Device Setting Changes"));
+    m_starStudioDeviceDetailsLayout = new QVBoxLayout(m_starStudioDeviceDetailsW);
+    m_starStudioDeviceDetailsLayout->setContentsMargins(0, 0, 0, 0);
+    m_starStudioDeviceDetailsLayout->setSpacing(4);
+    m_starStudioDeviceDetailsSA->setWidget(m_starStudioDeviceDetailsW);
+    layout->addWidget(m_starStudioDeviceDetailsSA);
+
     m_starStudioOpenINDIPanelB = new QPushButton(i18n("Show Device Details"), panel);
     m_starStudioOpenINDIPanelB->setObjectName(QStringLiteral("starStudioOpenINDIPanelB"));
     m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Show Device Details in Star Studio"));
@@ -3978,10 +4147,16 @@ void Manager::updateStarStudioDevicePanel()
 {
     if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDiagnosticsTitleL == nullptr ||
             m_starStudioDeviceDetailL == nullptr || m_starStudioDeviceListLayout == nullptr ||
-            m_starStudioOpenINDIPanelB == nullptr)
+            m_starStudioOpenINDIPanelB == nullptr || m_starStudioDeviceDetailsLayout == nullptr ||
+            m_starStudioDeviceDetailsW == nullptr || m_starStudioDeviceDetailsSA == nullptr)
         return;
 
     while (QLayoutItem *item = m_starStudioDeviceListLayout->takeAt(0))
+    {
+        delete item->widget();
+        delete item;
+    }
+    while (QLayoutItem *item = m_starStudioDeviceDetailsLayout->takeAt(0))
     {
         delete item->widget();
         delete item;
@@ -4157,6 +4332,110 @@ void Manager::updateStarStudioDevicePanel()
         m_starStudioDeviceListLayout->addWidget(rowFrame);
     }
 
+    QList<StarStudioDeviceSettingRow> settingRows;
+    for (const auto &device : connectedDevices)
+    {
+        for (const INDI::Property &prop : device->getProperties())
+        {
+            if (!prop.isValid() || prop.getType() == INDI_BLOB || prop.isNameMatch("CONNECTION"))
+                continue;
+
+            const QString key = starStudioPropertyKey(prop);
+            const QString value = starStudioPropertyValueText(prop);
+            if (!m_starStudioDeviceDefaultValues.contains(key))
+                m_starStudioDeviceDefaultValues.insert(key, value);
+
+            const QString defaultValue = m_starStudioDeviceDefaultValues.value(key);
+            const bool changed = value != defaultValue;
+            const bool priority = starStudioIsPriorityProperty(prop);
+            if (!priority)
+                continue;
+
+            settingRows << StarStudioDeviceSettingRow
+            {
+                device->getDeviceName(),
+                starStudioSafeLabel(prop.getLabel(), prop.getName()),
+                value,
+                defaultValue,
+                starStudioPropertyStateText(prop.getState()),
+                changed,
+            };
+        }
+    }
+
+    std::stable_sort(settingRows.begin(), settingRows.end(),
+                     [](const StarStudioDeviceSettingRow & left, const StarStudioDeviceSettingRow & right)
+    {
+        if (left.changed != right.changed)
+            return left.changed;
+        return left.deviceName.localeAwareCompare(right.deviceName) < 0;
+    });
+
+    const int changedSettingCount = std::count_if(settingRows.cbegin(), settingRows.cend(),
+                                    [](const StarStudioDeviceSettingRow & row)
+    {
+        return row.changed;
+    });
+
+    auto *settingSummary = new QLabel(m_starStudioDeviceDetailsW);
+    settingSummary->setObjectName(QStringLiteral("starStudioDeviceDefaultSummaryL"));
+    settingSummary->setWordWrap(true);
+    settingSummary->setText(changedSettingCount > 0
+                            ? i18np("%1 setting changed from driver default.",
+                                    "%1 settings changed from driver defaults.", changedSettingCount)
+                            : i18n("Visible settings are using driver defaults."));
+    m_starStudioDeviceDetailsLayout->addWidget(settingSummary);
+
+    const int maximumSettings = 3;
+    for (int settingIndex = 0; settingIndex < settingRows.count() && settingIndex < maximumSettings; ++settingIndex)
+    {
+        const auto &setting = settingRows.at(settingIndex);
+        auto *settingFrame = new QFrame(m_starStudioDeviceDetailsW);
+        settingFrame->setObjectName(QStringLiteral("starStudioDeviceSettingRow"));
+        settingFrame->setFrameShape(QFrame::NoFrame);
+        settingFrame->setMinimumHeight(112);
+        settingFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        settingFrame->setStyleSheet(QStringLiteral(
+                                        "QFrame#starStudioDeviceSettingRow {"
+                                        "border: 1px solid palette(mid);"
+                                        "border-radius: 6px;"
+                                        "background: palette(base);"
+                                        "}"));
+
+        auto *settingLayout = new QGridLayout(settingFrame);
+        settingLayout->setContentsMargins(8, 6, 8, 6);
+        settingLayout->setHorizontalSpacing(8);
+        settingLayout->setVerticalSpacing(2);
+
+        auto *nameLabel = new QLabel(i18nc("device setting row title", "%1 · %2", setting.deviceName, setting.name), settingFrame);
+        nameLabel->setWordWrap(true);
+        QFont nameFont = nameLabel->font();
+        nameFont.setBold(true);
+        nameLabel->setFont(nameFont);
+        settingLayout->addWidget(nameLabel, 0, 0, 1, 2);
+
+        auto *valueLabel = new QLabel(setting.value, settingFrame);
+        valueLabel->setWordWrap(true);
+        settingLayout->addWidget(valueLabel, 1, 0, 1, 2);
+
+        auto *defaultLabel = new QLabel(setting.changed
+                                        ? i18nc("device setting default value", "Default: %1", setting.defaultValue)
+                                        : i18n("Driver default"), settingFrame);
+        defaultLabel->setWordWrap(true);
+        settingLayout->addWidget(defaultLabel, 2, 0, 1, 2);
+
+        auto *stateLabel = new QLabel(setting.changed
+                                      ? i18nc("device setting state", "Changed · %1", setting.state)
+                                      : setting.state, settingFrame);
+        stateLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        settingLayout->addWidget(stateLabel, 3, 0, 1, 2);
+
+        settingFrame->setToolTip(setting.changed
+                                 ? i18n("This value is different from the first value reported by the driver in this session.")
+                                 : i18n("This visible setting matches the first value reported by the driver in this session."));
+        m_starStudioDeviceDetailsLayout->addWidget(settingFrame);
+    }
+
     QStringList details;
     const auto appendDetails = [&details](const QList<StarStudioDeviceRow> &allRows, StarStudioDeviceRow::State state)
     {
@@ -4184,6 +4463,7 @@ void Manager::updateStarStudioDevicePanel()
                                        : i18n("Add devices, save the list, then connect."));
     m_starStudioDeviceDiagnosticsTitleL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
     m_starStudioDeviceDetailL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
+    m_starStudioDeviceDetailsSA->setVisible(m_starStudioOpenINDIPanelB->isChecked());
     m_starStudioOpenINDIPanelB->setEnabled(hasDetails);
     m_starStudioOpenINDIPanelB->setText(m_starStudioOpenINDIPanelB->isChecked()
                                         ? i18n("Hide Device Details")

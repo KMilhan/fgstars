@@ -34,6 +34,7 @@
 #include <KToolBar>
 #include <QActionGroup>
 
+#include <QApplication>
 #include <QMenu>
 #include <QStatusBar>
 #include <QTimer>
@@ -992,7 +993,7 @@ void KStars::datainitFinished()
 
 #ifdef HAVE_INDI
     Ekos::Manager::Instance()->initialize();
-    if (!Options::runStartupWizard())
+    if (!Options::runStartupWizard() && qApp->property("starStudioEntrypoint").toBool())
     {
         QTimer::singleShot(0, this, []()
         {

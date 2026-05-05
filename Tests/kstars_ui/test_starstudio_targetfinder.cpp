@@ -118,6 +118,7 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     auto * const deviceSummary = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceSummaryL"));
     auto * const deviceList = manager->findChild<QWidget *>(QStringLiteral("starStudioDeviceListW"));
     auto * const deviceDetail = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
+    auto * const deviceSettings = manager->findChild<QWidget *>(QStringLiteral("starStudioDeviceDetailsW"));
     auto * const openINDIPanelB = manager->findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
     auto * const workflow = manager->findChild<QLabel *>(QStringLiteral("starStudioWorkflowL"));
     QVERIFY(sessionPanel != nullptr);
@@ -129,6 +130,7 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QVERIFY(deviceSummary != nullptr);
     QVERIFY(deviceList != nullptr);
     QVERIFY(deviceDetail != nullptr);
+    QVERIFY(deviceSettings != nullptr);
     QVERIFY(openINDIPanelB != nullptr);
     QVERIFY(workflow != nullptr);
     QVERIFY(QApplication::overrideCursor() == nullptr);
@@ -154,10 +156,15 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QVERIFY(openINDIPanelB->isEnabled());
     QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
     QTRY_VERIFY_WITH_TIMEOUT(deviceDetail->isVisibleTo(manager), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(deviceSettings->isVisibleTo(manager), 1000);
     QVERIFY(deviceDetail->text().contains(QStringLiteral("Simulator")));
+    auto * const settingSummary = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceDefaultSummaryL"));
+    QVERIFY(settingSummary != nullptr);
+    QVERIFY(settingSummary->text().contains(QStringLiteral("default")));
     QCOMPARE(QString(openINDIPanelB->text()).remove(QLatin1Char('&')), QString("Hide Device Details"));
     QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
     QTRY_VERIFY_WITH_TIMEOUT(!deviceDetail->isVisibleTo(manager), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(!deviceSettings->isVisibleTo(manager), 1000);
     QVERIFY(workflow->text().contains(QStringLiteral("find a target")));
     QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
             starStudioCenterStatusL->text() == QString("Ready to center"));
@@ -328,6 +335,15 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
                                        .arg(size.width()).arg(size.height()));
         QVERIFY(manager->grab().save(screenshotPath));
     }
+
+    manager->resize(1280, 860);
+    if (!openINDIPanelB->isChecked())
+        QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(deviceDetail->isVisibleTo(manager), 1000);
+    const QString detailsScreenshotPath = artifacts.filePath(QStringLiteral("star-studio-device-details-1280x860.png"));
+    QVERIFY(manager->grab().save(detailsScreenshotPath));
+    if (openINDIPanelB->isChecked())
+        QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
 }
 
 void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()

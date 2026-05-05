@@ -236,6 +236,7 @@ int main(int argc, char *argv[])
     parser.addOption(QCommandLineOption("date", i18n("Date and time."), "string"));
     parser.addOption(QCommandLineOption("paused", i18n("Start with clock paused.")));
     parser.addOption(QCommandLineOption("live-stacker", i18n("Run Live Stacker standalone mode")));
+    parser.addOption(QCommandLineOption("star-studio", i18n("Run Star Studio as the primary capture workspace.")));
 
     // urls to open
     parser.addPositionalArgument(QStringLiteral("urls"), i18n("FITS file(s) to open."),
@@ -243,6 +244,7 @@ int main(int argc, char *argv[])
 
     parser.process(app);
     aboutData.processCommandLine(&parser);
+    app.setProperty("starStudioEntrypoint", parser.isSet("star-studio"));
 
     if (parser.isSet("live-stacker"))
     {
