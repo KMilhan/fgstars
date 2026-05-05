@@ -148,9 +148,20 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QCOMPARE(profileLabel->text(), QString("Saved List"));
     QCOMPARE(QString(addDeviceListB->text()).remove(QLatin1Char('&')), QString("Add Devices..."));
     QCOMPARE(QString(editDeviceListB->text()).remove(QLatin1Char('&')), QString("Edit List..."));
+    QVERIFY(!connectDevicesB->icon().isNull());
+    QVERIFY(!addDeviceListB->icon().isNull());
+    QVERIFY(!editDeviceListB->icon().isNull());
+    QVERIFY(!openINDIPanelB->icon().isNull());
     QVERIFY(deviceSummary->text().contains(QStringLiteral("connected")));
     QVERIFY(deviceSummary->text().contains(QStringLiteral("saved")));
     QVERIFY(deviceList->isVisibleTo(manager));
+    QVERIFY(manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceIconL")) != nullptr);
+    const auto deviceRows = manager->findChildren<QFrame *>(QStringLiteral("starStudioDeviceRow"));
+    QVERIFY(!deviceRows.isEmpty());
+    QVERIFY(std::any_of(deviceRows.cbegin(), deviceRows.cend(), [manager](const QFrame * row)
+    {
+        return row != nullptr && row->isVisibleTo(manager) && row->height() >= 40;
+    }));
     QVERIFY(!deviceDetail->isVisibleTo(manager));
     QCOMPARE(QString(openINDIPanelB->text()).remove(QLatin1Char('&')), QString("Show Device Details"));
     QVERIFY(openINDIPanelB->isEnabled());

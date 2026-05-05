@@ -714,6 +714,7 @@ class Manager : public QDialog, public Ui::Manager
         QLabel *m_starStudioDeviceSummaryL { nullptr };
         QLabel *m_starStudioDeviceDetailL { nullptr };
         QLabel *m_starStudioWorkflowL { nullptr };
+        QScrollArea *m_starStudioDeviceListSA { nullptr };
         QWidget *m_starStudioDeviceListW { nullptr };
         QVBoxLayout *m_starStudioDeviceListLayout { nullptr };
         QScrollArea *m_starStudioDeviceDetailsSA { nullptr };

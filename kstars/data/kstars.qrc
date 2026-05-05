@@ -26,6 +26,8 @@
         <file>icons/astrometry-optional.svg</file>
         <file>icons/astrometry-recommended.svg</file>
         <file>icons/astrometry-required.svg</file>
+        <file>icons/star-studio-device-symbolic.svg</file>
+        <file>icons/star-studio-setting-symbolic.svg</file>
         <file>indidrivers.xml</file>
         <file>qml/whatisinteresting/CategoryTitle.qml</file>
         <file>qml/whatisinteresting/DetailsItem.qml</file>

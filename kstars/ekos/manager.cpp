@@ -75,6 +75,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLocale>
@@ -110,6 +111,8 @@ struct StarStudioDeviceRow
     QString role;
     QString status;
     QString detail;
+    QIcon icon;
+    QIcon statusIcon;
     State state { State::Expected };
 };
 
@@ -212,6 +215,42 @@ QString starStudioPropertyStateText(IPState state)
     return i18n("Unknown");
 }
 
+QIcon starStudioSymbolicIcon(const QStringList &names, const QString &fallbackResource)
+{
+    for (const QString &name : names)
+    {
+        if (QIcon::hasThemeIcon(name))
+            return QIcon::fromTheme(name);
+    }
+
+    return QIcon(fallbackResource);
+}
+
+QFrame *starStudioContainerFrame(QWidget *parent, const QString &objectName)
+{
+    auto *frame = new QFrame(parent);
+    frame->setObjectName(objectName);
+    frame->setFrameShape(QFrame::NoFrame);
+    frame->setStyleSheet(QStringLiteral(
+                             "QFrame#%1 {"
+                             "border: 1px solid palette(mid);"
+                             "border-radius: 8px;"
+                             "background: palette(base);"
+                             "}").arg(objectName));
+    return frame;
+}
+
+QLabel *starStudioIconLabel(const QIcon &icon, QWidget *parent, const QString &accessibleName)
+{
+    auto *label = new QLabel(parent);
+    label->setObjectName(QStringLiteral("starStudioDeviceIconL"));
+    label->setAccessibleName(accessibleName);
+    label->setFixedSize(20, 20);
+    label->setAlignment(Qt::AlignCenter);
+    label->setPixmap(icon.pixmap(16, 16));
+    return label;
+}
+
 bool starStudioIsPriorityProperty(const INDI::Property &prop)
 {
     static const QSet<QString> names
@@ -267,6 +306,84 @@ QString starStudioDriverInterfaceText(uint32_t driverInterface)
         roles << i18n("Light Box");
 
     return roles.isEmpty() ? i18n("Device") : roles.join(i18nc("device role separator", ", "));
+}
+
+QIcon starStudioInterfaceIcon(uint32_t driverInterface)
+{
+    if (driverInterface & INDI::BaseDevice::CCD_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")}, QStringLiteral(":/categories/camera.svg"));
+    if (driverInterface & INDI::BaseDevice::TELESCOPE_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")}, QStringLiteral(":/categories/mount.svg"));
+    if (driverInterface & INDI::BaseDevice::FOCUSER_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")}, QStringLiteral(":/categories/focuser.svg"));
+    if (driverInterface & INDI::BaseDevice::FILTER_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")}, QStringLiteral(":/categories/filterwheel.svg"));
+    if (driverInterface & INDI::BaseDevice::ROTATOR_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")}, QStringLiteral(":/categories/rotator.svg"));
+    if (driverInterface & INDI::BaseDevice::DOME_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/dome.svg"));
+    if (driverInterface & INDI::BaseDevice::WEATHER_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")}, QStringLiteral(":/categories/weather.svg"));
+    if (driverInterface & INDI::BaseDevice::GPS_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")},
+                                      QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+    if (driverInterface & INDI::BaseDevice::GUIDER_INTERFACE)
+        return starStudioSymbolicIcon({QStringLiteral("camera-video-symbolic")},
+                                      QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+
+    return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
+                                  QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+}
+
+QIcon starStudioFamilyIcon(DeviceFamily family)
+{
+    switch (family)
+    {
+        case KSTARS_CCD:
+            return starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")}, QStringLiteral(":/categories/camera.svg"));
+        case KSTARS_TELESCOPE:
+            return starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")}, QStringLiteral(":/categories/mount.svg"));
+        case KSTARS_FOCUSER:
+            return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")}, QStringLiteral(":/categories/focuser.svg"));
+        case KSTARS_FILTER:
+            return starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")}, QStringLiteral(":/categories/filterwheel.svg"));
+        case KSTARS_ROTATOR:
+            return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")}, QStringLiteral(":/categories/rotator.svg"));
+        case KSTARS_DOME:
+            return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/dome.svg"));
+        case KSTARS_WEATHER:
+            return starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")}, QStringLiteral(":/categories/weather.svg"));
+        case KSTARS_POWER:
+            return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/power.svg"));
+        case KSTARS_ADAPTIVE_OPTICS:
+            return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")},
+                                          QStringLiteral(":/categories/adaptiveoptics.svg"));
+        default:
+            return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+    }
+}
+
+QIcon starStudioDeviceStateIcon(StarStudioDeviceRow::State state)
+{
+    switch (state)
+    {
+        case StarStudioDeviceRow::State::Connected:
+            return starStudioSymbolicIcon({QStringLiteral("network-cellular-connected-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+        case StarStudioDeviceRow::State::Connecting:
+            return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+        case StarStudioDeviceRow::State::Problem:
+            return starStudioSymbolicIcon({QStringLiteral("dialog-warning-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+        case StarStudioDeviceRow::State::Expected:
+            return starStudioSymbolicIcon({QStringLiteral("view-list-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
+    }
+
+    return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
+                                  QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
 }
 
 QString starStudioFamilyText(DeviceFamily family)
@@ -3998,17 +4115,24 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioAddDeviceListB = new QPushButton(i18n("Add Devices..."), panel);
     m_starStudioAddDeviceListB->setObjectName(QStringLiteral("starStudioAddDeviceListB"));
     m_starStudioAddDeviceListB->setAccessibleName(i18n("Add Devices to a Saved List"));
+    m_starStudioAddDeviceListB->setIcon(starStudioSymbolicIcon({QStringLiteral("list-add-symbolic")},
+                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
+    m_starStudioAddDeviceListB->setIconSize(QSize(16, 16));
     listButtonLayout->addWidget(m_starStudioAddDeviceListB);
 
     m_starStudioEditDeviceListB = new QPushButton(i18n("Edit List..."), panel);
     m_starStudioEditDeviceListB->setObjectName(QStringLiteral("starStudioEditDeviceListB"));
     m_starStudioEditDeviceListB->setAccessibleName(i18n("Edit Saved Device List"));
+    m_starStudioEditDeviceListB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-edit-symbolic")},
+                                         QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
+    m_starStudioEditDeviceListB->setIconSize(QSize(16, 16));
     listButtonLayout->addWidget(m_starStudioEditDeviceListB);
     layout->addLayout(listButtonLayout);
 
     m_starStudioConnectB = new QPushButton(panel);
     m_starStudioConnectB->setObjectName(QStringLiteral("starStudioConnectDevicesB"));
     m_starStudioConnectB->setAccessibleName(i18n("Connect Devices"));
+    m_starStudioConnectB->setIconSize(QSize(16, 16));
     layout->addWidget(m_starStudioConnectB);
 
     m_starStudioDeviceSummaryL = new QLabel(panel);
@@ -4016,13 +4140,24 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceSummaryL->setWordWrap(true);
     layout->addWidget(m_starStudioDeviceSummaryL);
 
-    m_starStudioDeviceListW = new QWidget(panel);
+    m_starStudioDeviceListSA = new QScrollArea(panel);
+    m_starStudioDeviceListSA->setObjectName(QStringLiteral("starStudioDeviceListSA"));
+    m_starStudioDeviceListSA->setAccessibleName(i18n("INDI Device Status"));
+    m_starStudioDeviceListSA->setWidgetResizable(true);
+    m_starStudioDeviceListSA->setFrameShape(QFrame::NoFrame);
+    m_starStudioDeviceListSA->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_starStudioDeviceListSA->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_starStudioDeviceListSA->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    m_starStudioDeviceListW = new QWidget(m_starStudioDeviceListSA);
     m_starStudioDeviceListW->setObjectName(QStringLiteral("starStudioDeviceListW"));
     m_starStudioDeviceListW->setAccessibleName(i18n("INDI Device Status"));
+    m_starStudioDeviceListW->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_starStudioDeviceListLayout = new QVBoxLayout(m_starStudioDeviceListW);
     m_starStudioDeviceListLayout->setContentsMargins(0, 0, 0, 0);
     m_starStudioDeviceListLayout->setSpacing(4);
-    layout->addWidget(m_starStudioDeviceListW);
+    m_starStudioDeviceListSA->setWidget(m_starStudioDeviceListW);
+    layout->addWidget(m_starStudioDeviceListSA);
 
     m_starStudioDeviceDiagnosticsTitleL = new QLabel(i18n("Device Details"), panel);
     m_starStudioDeviceDiagnosticsTitleL->setObjectName(QStringLiteral("starStudioDeviceDiagnosticsTitleL"));
@@ -4059,6 +4194,10 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioOpenINDIPanelB->setObjectName(QStringLiteral("starStudioOpenINDIPanelB"));
     m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Show Device Details in Star Studio"));
     m_starStudioOpenINDIPanelB->setCheckable(true);
+    m_starStudioOpenINDIPanelB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic"),
+                                        QStringLiteral("view-list-symbolic")},
+                                        QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
+    m_starStudioOpenINDIPanelB->setIconSize(QSize(16, 16));
     layout->addWidget(m_starStudioOpenINDIPanelB);
 
     m_starStudioWorkflowL = new QLabel(panel);
@@ -4100,6 +4239,9 @@ void Manager::updateStarStudioSessionPanel()
         case Ekos::Success:
             m_starStudioConnectionStateL->setText(i18n("Saved device list connected"));
             m_starStudioConnectB->setText(i18n("Disconnect Devices"));
+            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("media-playback-stop-symbolic"),
+                                          QStringLiteral("process-stop-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
             m_starStudioConnectB->setEnabled(true);
             m_starStudioProfileCB->setEnabled(false);
             m_starStudioAddDeviceListB->setEnabled(true);
@@ -4108,6 +4250,8 @@ void Manager::updateStarStudioSessionPanel()
         case Ekos::Pending:
             m_starStudioConnectionStateL->setText(i18n("Connecting devices"));
             m_starStudioConnectB->setText(i18n("Cancel Connection"));
+            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("process-stop-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
             m_starStudioConnectB->setEnabled(true);
             m_starStudioProfileCB->setEnabled(false);
             m_starStudioAddDeviceListB->setEnabled(false);
@@ -4116,6 +4260,8 @@ void Manager::updateStarStudioSessionPanel()
         case Ekos::Error:
             m_starStudioConnectionStateL->setText(i18n("Device connection failed"));
             m_starStudioConnectB->setText(i18n("Retry Device Connection"));
+            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
             m_starStudioConnectB->setEnabled(hasProfile);
             m_starStudioProfileCB->setEnabled(true);
             m_starStudioAddDeviceListB->setEnabled(true);
@@ -4126,6 +4272,8 @@ void Manager::updateStarStudioSessionPanel()
                                                   ? i18n("Choose saved devices, then connect")
                                                   : i18n("Add devices to connect"));
             m_starStudioConnectB->setText(i18n("Connect Devices"));
+            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("media-playback-start-symbolic")},
+                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
             m_starStudioConnectB->setEnabled(hasProfile);
             m_starStudioProfileCB->setEnabled(true);
             m_starStudioAddDeviceListB->setEnabled(true);
@@ -4147,8 +4295,9 @@ void Manager::updateStarStudioDevicePanel()
 {
     if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDiagnosticsTitleL == nullptr ||
             m_starStudioDeviceDetailL == nullptr || m_starStudioDeviceListLayout == nullptr ||
-            m_starStudioOpenINDIPanelB == nullptr || m_starStudioDeviceDetailsLayout == nullptr ||
-            m_starStudioDeviceDetailsW == nullptr || m_starStudioDeviceDetailsSA == nullptr)
+            m_starStudioDeviceListSA == nullptr || m_starStudioOpenINDIPanelB == nullptr ||
+            m_starStudioDeviceDetailsLayout == nullptr || m_starStudioDeviceDetailsW == nullptr ||
+            m_starStudioDeviceDetailsSA == nullptr)
         return;
 
     while (QLayoutItem *item = m_starStudioDeviceListLayout->takeAt(0))
@@ -4177,13 +4326,13 @@ void Manager::updateStarStudioDevicePanel()
         }
     }
 
-    QList<QPair<QString, QString>> expectedDevices;
+    QList<QPair<QString, DeviceFamily>> expectedDevices;
     if (selectedProfile != nullptr)
     {
         for (auto it = selectedProfile->drivers.cbegin(); it != selectedProfile->drivers.cend(); ++it)
         {
             for (const QString &driverName : it.value())
-                expectedDevices.append({driverName, starStudioFamilyText(it.key())});
+                expectedDevices.append({driverName, it.key()});
         }
     }
 
@@ -4196,6 +4345,7 @@ void Manager::updateStarStudioDevicePanel()
         StarStudioDeviceRow row;
         row.name = device->getDeviceName();
         row.role = starStudioDriverInterfaceText(device->getDriverInterface());
+        row.icon = starStudioInterfaceIcon(device->getDriverInterface());
 
         const IPState connectionState = device->getState("CONNECTION");
         if (connectionState == IPS_ALERT)
@@ -4227,6 +4377,7 @@ void Manager::updateStarStudioDevicePanel()
             row.detail = i18n("The device is known to INDI but is not connected. Try reconnecting it or check the device port.");
         }
 
+        row.statusIcon = starStudioDeviceStateIcon(row.state);
         return row;
     };
 
@@ -4251,10 +4402,12 @@ void Manager::updateStarStudioDevicePanel()
 
         StarStudioDeviceRow row;
         row.name = expectedDevice.first;
-        row.role = expectedDevice.second;
+        row.role = starStudioFamilyText(expectedDevice.second);
+        row.icon = starStudioFamilyIcon(expectedDevice.second);
         row.state = ekosStatus() == Ekos::Error ? StarStudioDeviceRow::State::Problem : StarStudioDeviceRow::State::Expected;
         row.status = ekosStatus() == Ekos::Error ? i18n("Missing") : i18n("Ready to connect");
         row.detail = i18n("Saved in this device list. Check whether this is the device you meant to connect.");
+        row.statusIcon = starStudioDeviceStateIcon(row.state);
         rows << row;
     }
 
@@ -4287,23 +4440,25 @@ void Manager::updateStarStudioDevicePanel()
         m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 need attention · %3 saved",
                                             connectedCount, problemCount, expectedCount));
 
-    const int maximumRows = 5;
-    for (int rowIndex = 0; rowIndex < rows.count() && rowIndex < maximumRows; ++rowIndex)
+    const int maximumRows = m_starStudioOpenINDIPanelB->isChecked() ? 1 : 3;
+    const int visibleRows = std::min<int>(rows.count(), maximumRows);
+    m_starStudioDeviceListSA->setMinimumHeight(visibleRows > 0 ? visibleRows * 68 : 0);
+    m_starStudioDeviceListSA->setMaximumHeight(visibleRows > 0 ? visibleRows * 72 : 0);
+    m_starStudioDeviceListSA->updateGeometry();
+    m_starStudioDeviceListW->setMinimumHeight(visibleRows > 0 ? visibleRows * 68 : 0);
+    m_starStudioDeviceListW->updateGeometry();
+    for (int rowIndex = 0; rowIndex < visibleRows; ++rowIndex)
     {
         const auto &row = rows.at(rowIndex);
-        auto *rowFrame = new QFrame(m_starStudioDeviceListW);
-        rowFrame->setObjectName(QStringLiteral("starStudioDeviceRow"));
-        rowFrame->setFrameShape(QFrame::NoFrame);
-        rowFrame->setStyleSheet(QStringLiteral(
-                                    "QFrame#starStudioDeviceRow {"
-                                    "border: 1px solid palette(mid);"
-                                    "border-radius: 6px;"
-                                    "background: palette(base);"
-                                    "}"));
+        auto *rowFrame = starStudioContainerFrame(m_starStudioDeviceListW, QStringLiteral("starStudioDeviceRow"));
+        rowFrame->setMinimumHeight(56);
+        rowFrame->setMaximumHeight(64);
+        rowFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
         auto *rowLayout = new QHBoxLayout(rowFrame);
         rowLayout->setContentsMargins(8, 6, 8, 6);
         rowLayout->setSpacing(8);
+        rowLayout->addWidget(starStudioIconLabel(row.icon, rowFrame, i18n("Device type")));
 
         auto *textLayout = new QVBoxLayout();
         textLayout->setContentsMargins(0, 0, 0, 0);
@@ -4313,23 +4468,27 @@ void Manager::updateStarStudioDevicePanel()
         QFont nameFont = nameLabel->font();
         nameFont.setBold(true);
         nameLabel->setFont(nameFont);
-        nameLabel->setWordWrap(true);
+        nameLabel->setWordWrap(false);
         textLayout->addWidget(nameLabel);
 
         auto *stateLabel = new QLabel(row.role, rowFrame);
-        stateLabel->setWordWrap(true);
+        stateLabel->setWordWrap(false);
         textLayout->addWidget(stateLabel);
 
         rowLayout->addLayout(textLayout, 1);
+
+        rowLayout->addWidget(starStudioIconLabel(row.statusIcon, rowFrame, i18n("Device status")));
 
         auto *statusLabel = new QLabel(row.status, rowFrame);
         statusLabel->setObjectName(QStringLiteral("starStudioDeviceStatusL"));
         statusLabel->setAlignment(Qt::AlignRight | Qt::AlignTop);
         statusLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+        statusLabel->setVisible(!m_starStudioOpenINDIPanelB->isChecked());
         rowLayout->addWidget(statusLabel);
 
         rowFrame->setToolTip(row.detail);
         m_starStudioDeviceListLayout->addWidget(rowFrame);
+        rowFrame->show();
     }
 
     QList<StarStudioDeviceSettingRow> settingRows;
@@ -4390,17 +4549,9 @@ void Manager::updateStarStudioDevicePanel()
     for (int settingIndex = 0; settingIndex < settingRows.count() && settingIndex < maximumSettings; ++settingIndex)
     {
         const auto &setting = settingRows.at(settingIndex);
-        auto *settingFrame = new QFrame(m_starStudioDeviceDetailsW);
-        settingFrame->setObjectName(QStringLiteral("starStudioDeviceSettingRow"));
-        settingFrame->setFrameShape(QFrame::NoFrame);
+        auto *settingFrame = starStudioContainerFrame(m_starStudioDeviceDetailsW, QStringLiteral("starStudioDeviceSettingRow"));
         settingFrame->setMinimumHeight(112);
         settingFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-        settingFrame->setStyleSheet(QStringLiteral(
-                                        "QFrame#starStudioDeviceSettingRow {"
-                                        "border: 1px solid palette(mid);"
-                                        "border-radius: 6px;"
-                                        "background: palette(base);"
-                                        "}"));
 
         auto *settingLayout = new QGridLayout(settingFrame);
         settingLayout->setContentsMargins(8, 6, 8, 6);
@@ -4408,27 +4559,31 @@ void Manager::updateStarStudioDevicePanel()
         settingLayout->setVerticalSpacing(2);
 
         auto *nameLabel = new QLabel(i18nc("device setting row title", "%1 · %2", setting.deviceName, setting.name), settingFrame);
+        nameLabel->setObjectName(QStringLiteral("starStudioDeviceSettingTitleL"));
         nameLabel->setWordWrap(true);
         QFont nameFont = nameLabel->font();
         nameFont.setBold(true);
         nameLabel->setFont(nameFont);
-        settingLayout->addWidget(nameLabel, 0, 0, 1, 2);
+        settingLayout->addWidget(starStudioIconLabel(starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
+                                 QStringLiteral(":/icons/star-studio-setting-symbolic.svg")), settingFrame,
+                                 i18n("Device setting")), 0, 0, 1, 1);
+        settingLayout->addWidget(nameLabel, 0, 1, 1, 1);
 
         auto *valueLabel = new QLabel(setting.value, settingFrame);
         valueLabel->setWordWrap(true);
-        settingLayout->addWidget(valueLabel, 1, 0, 1, 2);
+        settingLayout->addWidget(valueLabel, 1, 1, 1, 1);
 
         auto *defaultLabel = new QLabel(setting.changed
                                         ? i18nc("device setting default value", "Default: %1", setting.defaultValue)
                                         : i18n("Driver default"), settingFrame);
         defaultLabel->setWordWrap(true);
-        settingLayout->addWidget(defaultLabel, 2, 0, 1, 2);
+        settingLayout->addWidget(defaultLabel, 2, 1, 1, 1);
 
         auto *stateLabel = new QLabel(setting.changed
                                       ? i18nc("device setting state", "Changed · %1", setting.state)
                                       : setting.state, settingFrame);
         stateLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        settingLayout->addWidget(stateLabel, 3, 0, 1, 2);
+        settingLayout->addWidget(stateLabel, 3, 1, 1, 1);
 
         settingFrame->setToolTip(setting.changed
                                  ? i18n("This value is different from the first value reported by the driver in this session.")
