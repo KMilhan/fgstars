@@ -111,6 +111,9 @@ struct StarStudioDeviceRow
     QString role;
     QString status;
     QString detail;
+    QString driverName;
+    QString driverVersion;
+    int propertyCount { 0 };
     QIcon icon;
     QIcon statusIcon;
     State state { State::Expected };
@@ -4166,11 +4169,24 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceDiagnosticsTitleL->setFont(diagnosticsFont);
     layout->addWidget(m_starStudioDeviceDiagnosticsTitleL);
 
-    m_starStudioDeviceDetailL = new QLabel(panel);
+    m_starStudioDeviceDiagnosticsFrame = starStudioContainerFrame(panel, QStringLiteral("starStudioDeviceDiagnosticsFrame"));
+    m_starStudioDeviceDiagnosticsFrame->setMinimumHeight(104);
+    auto *diagnosticsLayout = new QHBoxLayout(m_starStudioDeviceDiagnosticsFrame);
+    diagnosticsLayout->setContentsMargins(8, 6, 8, 6);
+    diagnosticsLayout->setSpacing(8);
+    diagnosticsLayout->setAlignment(Qt::AlignTop);
+    diagnosticsLayout->addWidget(starStudioIconLabel(starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")},
+                                 QStringLiteral(":/icons/star-studio-setting-symbolic.svg")),
+                                 m_starStudioDeviceDiagnosticsFrame, i18n("Device diagnostics")));
+
+    m_starStudioDeviceDetailL = new QLabel(m_starStudioDeviceDiagnosticsFrame);
     m_starStudioDeviceDetailL->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
     m_starStudioDeviceDetailL->setWordWrap(true);
     m_starStudioDeviceDetailL->setTextFormat(Qt::PlainText);
-    layout->addWidget(m_starStudioDeviceDetailL);
+    m_starStudioDeviceDetailL->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_starStudioDeviceDetailL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+    diagnosticsLayout->addWidget(m_starStudioDeviceDetailL, 1);
+    layout->addWidget(m_starStudioDeviceDiagnosticsFrame);
 
     m_starStudioDeviceDetailsSA = new QScrollArea(panel);
     m_starStudioDeviceDetailsSA->setObjectName(QStringLiteral("starStudioDeviceDetailsSA"));
@@ -4178,7 +4194,7 @@ void Manager::initializeStarStudioSessionPanel()
     m_starStudioDeviceDetailsSA->setWidgetResizable(true);
     m_starStudioDeviceDetailsSA->setFrameShape(QFrame::NoFrame);
     m_starStudioDeviceDetailsSA->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_starStudioDeviceDetailsSA->setMaximumHeight(280);
+    m_starStudioDeviceDetailsSA->setMaximumHeight(420);
     m_starStudioDeviceDetailsSA->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     m_starStudioDeviceDetailsW = new QWidget(m_starStudioDeviceDetailsSA);
@@ -4294,7 +4310,8 @@ void Manager::updateStarStudioSessionPanel()
 void Manager::updateStarStudioDevicePanel()
 {
     if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDiagnosticsTitleL == nullptr ||
-            m_starStudioDeviceDetailL == nullptr || m_starStudioDeviceListLayout == nullptr ||
+            m_starStudioDeviceDiagnosticsFrame == nullptr || m_starStudioDeviceDetailL == nullptr ||
+            m_starStudioDeviceListLayout == nullptr ||
             m_starStudioDeviceListSA == nullptr || m_starStudioOpenINDIPanelB == nullptr ||
             m_starStudioDeviceDetailsLayout == nullptr || m_starStudioDeviceDetailsW == nullptr ||
             m_starStudioDeviceDetailsSA == nullptr)
@@ -4359,10 +4376,11 @@ void Manager::updateStarStudioDevicePanel()
         {
             row.state = StarStudioDeviceRow::State::Connected;
             row.status = i18n("Connected");
+            row.driverName = device->getDriverInfo() != nullptr ? device->getDriverInfo()->getName() : row.name;
+            row.driverVersion = device->getDriverVersion().isEmpty() ? i18n("unknown") : device->getDriverVersion();
+            row.propertyCount = device->getProperties().size();
             row.detail = i18n("Driver %1, version %2, %3 properties loaded.",
-                              device->getDriverInfo() != nullptr ? device->getDriverInfo()->getName() : row.name,
-                              device->getDriverVersion().isEmpty() ? i18n("unknown") : device->getDriverVersion(),
-                              device->getProperties().size());
+                              row.driverName, row.driverVersion, row.propertyCount);
         }
         else if (device->isConnected() || connectionState == IPS_BUSY || ekosStatus() == Ekos::Pending)
         {
@@ -4442,6 +4460,8 @@ void Manager::updateStarStudioDevicePanel()
 
     const int maximumRows = m_starStudioOpenINDIPanelB->isChecked() ? 1 : 3;
     const int visibleRows = std::min<int>(rows.count(), maximumRows);
+    m_starStudioDeviceListSA->setVerticalScrollBarPolicy(m_starStudioOpenINDIPanelB->isChecked() ? Qt::ScrollBarAlwaysOff
+            : Qt::ScrollBarAsNeeded);
     m_starStudioDeviceListSA->setMinimumHeight(visibleRows > 0 ? visibleRows * 68 : 0);
     m_starStudioDeviceListSA->setMaximumHeight(visibleRows > 0 ? visibleRows * 72 : 0);
     m_starStudioDeviceListSA->updateGeometry();
@@ -4536,88 +4556,59 @@ void Manager::updateStarStudioDevicePanel()
         return row.changed;
     });
 
-    auto *settingSummary = new QLabel(m_starStudioDeviceDetailsW);
-    settingSummary->setObjectName(QStringLiteral("starStudioDeviceDefaultSummaryL"));
-    settingSummary->setWordWrap(true);
-    settingSummary->setText(changedSettingCount > 0
-                            ? i18np("%1 setting changed from driver default.",
-                                    "%1 settings changed from driver defaults.", changedSettingCount)
-                            : i18n("Visible settings are using driver defaults."));
-    m_starStudioDeviceDetailsLayout->addWidget(settingSummary);
-
-    const int maximumSettings = 3;
-    for (int settingIndex = 0; settingIndex < settingRows.count() && settingIndex < maximumSettings; ++settingIndex)
-    {
-        const auto &setting = settingRows.at(settingIndex);
-        auto *settingFrame = starStudioContainerFrame(m_starStudioDeviceDetailsW, QStringLiteral("starStudioDeviceSettingRow"));
-        settingFrame->setMinimumHeight(112);
-        settingFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-
-        auto *settingLayout = new QGridLayout(settingFrame);
-        settingLayout->setContentsMargins(8, 6, 8, 6);
-        settingLayout->setHorizontalSpacing(8);
-        settingLayout->setVerticalSpacing(2);
-
-        auto *nameLabel = new QLabel(i18nc("device setting row title", "%1 · %2", setting.deviceName, setting.name), settingFrame);
-        nameLabel->setObjectName(QStringLiteral("starStudioDeviceSettingTitleL"));
-        nameLabel->setWordWrap(true);
-        QFont nameFont = nameLabel->font();
-        nameFont.setBold(true);
-        nameLabel->setFont(nameFont);
-        settingLayout->addWidget(starStudioIconLabel(starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
-                                 QStringLiteral(":/icons/star-studio-setting-symbolic.svg")), settingFrame,
-                                 i18n("Device setting")), 0, 0, 1, 1);
-        settingLayout->addWidget(nameLabel, 0, 1, 1, 1);
-
-        auto *valueLabel = new QLabel(setting.value, settingFrame);
-        valueLabel->setWordWrap(true);
-        settingLayout->addWidget(valueLabel, 1, 1, 1, 1);
-
-        auto *defaultLabel = new QLabel(setting.changed
-                                        ? i18nc("device setting default value", "Default: %1", setting.defaultValue)
-                                        : i18n("Driver default"), settingFrame);
-        defaultLabel->setWordWrap(true);
-        settingLayout->addWidget(defaultLabel, 2, 1, 1, 1);
-
-        auto *stateLabel = new QLabel(setting.changed
-                                      ? i18nc("device setting state", "Changed · %1", setting.state)
-                                      : setting.state, settingFrame);
-        stateLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        settingLayout->addWidget(stateLabel, 3, 1, 1, 1);
-
-        settingFrame->setToolTip(setting.changed
-                                 ? i18n("This value is different from the first value reported by the driver in this session.")
-                                 : i18n("This visible setting matches the first value reported by the driver in this session."));
-        m_starStudioDeviceDetailsLayout->addWidget(settingFrame);
-    }
-
-    QStringList details;
-    const auto appendDetails = [&details](const QList<StarStudioDeviceRow> &allRows, StarStudioDeviceRow::State state)
+    QList<StarStudioDeviceRow> diagnosticRows;
+    const auto appendDiagnostics = [&diagnosticRows](const QList<StarStudioDeviceRow> &allRows,
+                                   StarStudioDeviceRow::State state)
     {
         for (const auto &row : allRows)
         {
             if (row.state == state)
-                details << i18nc("device diagnostics row", "%1: %2", row.name, row.detail);
-            if (details.count() >= 3)
+                diagnosticRows << row;
+            if (diagnosticRows.count() >= 3)
                 return;
         }
     };
 
-    appendDetails(rows, StarStudioDeviceRow::State::Problem);
-    if (details.isEmpty())
-        appendDetails(rows, StarStudioDeviceRow::State::Connecting);
-    if (details.isEmpty())
-        appendDetails(rows, StarStudioDeviceRow::State::Connected);
-    if (details.isEmpty())
-        appendDetails(rows, StarStudioDeviceRow::State::Expected);
+    appendDiagnostics(rows, StarStudioDeviceRow::State::Problem);
+    if (diagnosticRows.isEmpty())
+        appendDiagnostics(rows, StarStudioDeviceRow::State::Connecting);
+    if (diagnosticRows.isEmpty())
+        appendDiagnostics(rows, StarStudioDeviceRow::State::Connected);
+    if (diagnosticRows.isEmpty())
+        appendDiagnostics(rows, StarStudioDeviceRow::State::Expected);
 
-    const bool hasDetails = !details.isEmpty();
+    const bool hasDetails = !diagnosticRows.isEmpty();
+
+    auto *settingSummary = new QLabel(m_starStudioDeviceDetailsW);
+    settingSummary->setObjectName(QStringLiteral("starStudioDeviceDefaultSummaryL"));
+    settingSummary->setWordWrap(true);
+    const auto changedSetting = std::find_if(settingRows.cbegin(), settingRows.cend(),
+                                [](const StarStudioDeviceSettingRow & row)
+    {
+        return row.changed;
+    });
+    settingSummary->setText(changedSetting != settingRows.cend()
+                            ? i18n("%1 changed from driver default: %2, default %3.",
+                                   changedSetting->name, changedSetting->value, changedSetting->defaultValue)
+                            : i18n("Visible settings are using driver defaults."));
+    m_starStudioDeviceDetailsLayout->addWidget(settingSummary);
+
+    QStringList details;
+    for (const auto &row : diagnosticRows)
+        details << i18nc("device diagnostics row", "%1: %2", row.name, row.status);
+
     const bool hasProblems = problemCount > 0;
     m_starStudioDeviceDetailL->setText(hasDetails
                                        ? details.join(QLatin1Char('\n'))
                                        : i18n("Add devices, save the list, then connect."));
     m_starStudioDeviceDiagnosticsTitleL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
+    m_starStudioDeviceDiagnosticsFrame->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
     m_starStudioDeviceDetailL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
+    m_starStudioDeviceDetailsSA->setMinimumHeight(m_starStudioOpenINDIPanelB->isChecked()
+            ? changedSettingCount > 0 ? 72 : 44
+            : 0);
+    m_starStudioDeviceDetailsSA->setMaximumHeight(m_starStudioOpenINDIPanelB->isChecked() ? 420 : 0);
+    m_starStudioDeviceDetailsSA->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_starStudioDeviceDetailsSA->setVisible(m_starStudioOpenINDIPanelB->isChecked());
     m_starStudioOpenINDIPanelB->setEnabled(hasDetails);
     m_starStudioOpenINDIPanelB->setText(m_starStudioOpenINDIPanelB->isChecked()
@@ -4638,10 +4629,10 @@ void Manager::initializeStarStudioEquipmentPanel()
     panel->setAccessibleDescription(i18n("Session equipment controls for the image workspace."));
 
     auto *outerLayout = new QVBoxLayout(panel);
-    outerLayout->setContentsMargins(8, 6, 8, 6);
+    outerLayout->setContentsMargins(0, 6, 0, 6);
     outerLayout->setSpacing(6);
 
-    auto *title = new QLabel(i18n("Equipment"), panel);
+    auto *title = new QLabel(i18n("Session Setup"), panel);
     title->setObjectName(QStringLiteral("essentialSimulatorTitleL"));
     QFont titleFont = title->font();
     titleFont.setBold(true);
@@ -4649,11 +4640,30 @@ void Manager::initializeStarStudioEquipmentPanel()
     title->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     outerLayout->addWidget(title);
 
-    auto *layout = new QGridLayout();
+    auto *summaryLayout = new QVBoxLayout();
+    summaryLayout->setContentsMargins(0, 0, 0, 0);
+    summaryLayout->setSpacing(4);
+    outerLayout->addLayout(summaryLayout);
+
+    m_simulatorControlsB = new QPushButton(i18n("Adjust Simulator"), panel);
+    m_simulatorControlsB->setObjectName(QStringLiteral("essentialSimulatorControlsB"));
+    m_simulatorControlsB->setAccessibleName(i18n("Adjust Simulator Settings"));
+    m_simulatorControlsB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-edit-symbolic")},
+                                  QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
+    m_simulatorControlsB->setIconSize(QSize(16, 16));
+    m_simulatorControlsB->setCheckable(true);
+    outerLayout->addWidget(m_simulatorControlsB);
+
+    m_simulatorControlsW = new QWidget(panel);
+    m_simulatorControlsW->setObjectName(QStringLiteral("essentialSimulatorControlsW"));
+    m_simulatorControlsW->setAccessibleName(i18n("Simulator Settings"));
+    m_simulatorControlsW->setVisible(false);
+    outerLayout->addWidget(m_simulatorControlsW);
+
+    auto *layout = new QGridLayout(m_simulatorControlsW);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setHorizontalSpacing(0);
     layout->setVerticalSpacing(6);
-    outerLayout->addLayout(layout);
 
     const auto sectionLabel = [panel](const QString & text, const QString & objectName)
     {
@@ -4682,9 +4692,39 @@ void Manager::initializeStarStudioEquipmentPanel()
         return label;
     };
 
+    const auto summaryRow = [panel](const QIcon & icon, QLabel * titleLabel, QLabel * subtitleLabel, const QString & objectName)
+    {
+        auto *frame = starStudioContainerFrame(panel, objectName);
+        frame->setMinimumHeight(64);
+        frame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+        auto *rowLayout = new QHBoxLayout(frame);
+        rowLayout->setContentsMargins(8, 6, 8, 6);
+        rowLayout->setSpacing(8);
+        rowLayout->addWidget(starStudioIconLabel(icon, frame, titleLabel->text()));
+
+        auto *textLayout = new QVBoxLayout();
+        textLayout->setContentsMargins(0, 0, 0, 0);
+        textLayout->setSpacing(1);
+
+        QFont titleFont = titleLabel->font();
+        titleFont.setBold(true);
+        titleLabel->setFont(titleFont);
+        titleLabel->setWordWrap(false);
+        titleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        textLayout->addWidget(titleLabel);
+
+        subtitleLabel->setWordWrap(true);
+        subtitleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        textLayout->addWidget(subtitleLabel);
+
+        rowLayout->addLayout(textLayout, 1);
+        return frame;
+    };
+
     m_simulatorCameraStateL = stateLabel(QStringLiteral("essentialSimulatorCameraStateL"));
 
-    m_simulatorCoolerCB = new QCheckBox(i18n("Cool camera"), panel);
+    m_simulatorCoolerCB = new QCheckBox(i18n("Cool sensor"), panel);
     m_simulatorCoolerCB->setObjectName(QStringLiteral("essentialSimulatorCoolerCB"));
     m_simulatorCoolerCB->setChecked(true);
     m_simulatorCoolerCB->setToolTip(i18n("Cool the simulated camera sensor toward the target temperature."));
@@ -4729,7 +4769,7 @@ void Manager::initializeStarStudioEquipmentPanel()
 
     m_simulatorMountModeCB = new QComboBox(panel);
     m_simulatorMountModeCB->setObjectName(QStringLiteral("essentialSimulatorMountModeCB"));
-    m_simulatorMountModeCB->addItems(QStringList { i18n("Sidereal"), i18n("Move"), i18n("Slew"), i18n("Parked") });
+    m_simulatorMountModeCB->addItems(QStringList { i18n("Sidereal"), i18n("Manual Move"), i18n("Go To"), i18n("Parked") });
     m_simulatorMountModeCB->setAccessibleName(i18n("Mount Mode"));
 
     m_simulatorMountStatusL = new QLabel(panel);
@@ -4749,7 +4789,7 @@ void Manager::initializeStarStudioEquipmentPanel()
         i18n("Flat calibration"),
     });
     m_simulatorTrainCB->setCurrentText(i18n("Wide refractor + reducer"));
-    m_simulatorTrainCB->setAccessibleName(i18n("Optical Train"));
+    m_simulatorTrainCB->setAccessibleName(i18n("Imaging Optics"));
 
     m_simulatorTrainStatusL = new QLabel(panel);
     m_simulatorTrainStatusL->setObjectName(QStringLiteral("essentialSimulatorTrainStatusL"));
@@ -4770,7 +4810,7 @@ void Manager::initializeStarStudioEquipmentPanel()
 
     m_simulatorGuideStateL = stateLabel(QStringLiteral("essentialSimulatorGuideStateL"));
 
-    m_simulatorGuideCB = new QCheckBox(i18n("Use guiding input"), panel);
+    m_simulatorGuideCB = new QCheckBox(i18n("Use guide corrections"), panel);
     m_simulatorGuideCB->setObjectName(QStringLiteral("essentialSimulatorGuideCB"));
     m_simulatorGuideCB->setChecked(true);
     m_simulatorGuideCB->setToolTip(i18n("Use simulated external guiding corrections."));
@@ -4786,7 +4826,7 @@ void Manager::initializeStarStudioEquipmentPanel()
     m_simulatorGuideStatusL->setWordWrap(true);
     m_simulatorGuideStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    auto *cameraControls = new QWidget(panel);
+    auto *cameraControls = new QWidget(m_simulatorControlsW);
     auto *cameraControlsLayout = new QGridLayout(cameraControls);
     cameraControlsLayout->setContentsMargins(0, 0, 0, 0);
     cameraControlsLayout->setHorizontalSpacing(6);
@@ -4800,39 +4840,53 @@ void Manager::initializeStarStudioEquipmentPanel()
     cameraControlsLayout->addWidget(fieldLabel(i18n("Focus"), QStringLiteral("essentialSimulatorFocusLabelL")), 1, 2);
     cameraControlsLayout->addWidget(m_simulatorFocusSB, 1, 3);
 
-    auto *mountControls = new QWidget(panel);
+    auto *mountControls = new QWidget(m_simulatorControlsW);
     auto *mountControlsLayout = new QHBoxLayout(mountControls);
     mountControlsLayout->setContentsMargins(0, 0, 0, 0);
     mountControlsLayout->setSpacing(6);
     mountControlsLayout->addWidget(m_simulatorTrackingCB);
     mountControlsLayout->addWidget(m_simulatorMountModeCB, 1);
 
-    auto *guideControls = new QWidget(panel);
+    auto *guideControls = new QWidget(m_simulatorControlsW);
     auto *guideControlsLayout = new QHBoxLayout(guideControls);
     guideControlsLayout->setContentsMargins(0, 0, 0, 0);
     guideControlsLayout->setSpacing(6);
     guideControlsLayout->addWidget(m_simulatorGuideCB);
     guideControlsLayout->addWidget(m_simulatorGuideModeCB, 1);
 
+    auto *trainTitleL = sectionLabel(i18n("Imaging Optics"), QStringLiteral("essentialSimulatorTrainSectionL"));
+
+    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")},
+                                        QStringLiteral(":/categories/camera.svg")),
+                                        m_simulatorCameraStateL, m_simulatorCameraStatusL,
+                                        QStringLiteral("essentialSimulatorCameraRow")));
+    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")},
+                                        QStringLiteral(":/categories/mount.svg")),
+                                        m_simulatorMountStateL, m_simulatorMountStatusL,
+                                        QStringLiteral("essentialSimulatorMountRow")));
+    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")},
+                                        QStringLiteral(":/categories/filterwheel.svg")),
+                                        trainTitleL, m_simulatorTrainStatusL,
+                                        QStringLiteral("essentialSimulatorTrainRow")));
+    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")},
+                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")),
+                                        m_simulatorSiteStateL, m_simulatorGpsdStatusL,
+                                        QStringLiteral("essentialSimulatorSiteRow")));
+    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("camera-video-symbolic")},
+                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")),
+                                        m_simulatorGuideStateL, m_simulatorGuideStatusL,
+                                        QStringLiteral("essentialSimulatorGuideRow")));
+
     layout->addWidget(sectionLabel(i18n("Camera"), QStringLiteral("essentialSimulatorCameraSectionL")), 0, 0);
-    layout->addWidget(m_simulatorCameraStateL, 1, 0);
     layout->addWidget(cameraControls, 2, 0);
-    layout->addWidget(m_simulatorCameraStatusL, 3, 0);
     layout->addWidget(sectionLabel(i18n("Mount"), QStringLiteral("essentialSimulatorMountSectionL")), 4, 0);
-    layout->addWidget(m_simulatorMountStateL, 5, 0);
     layout->addWidget(mountControls, 6, 0);
-    layout->addWidget(m_simulatorMountStatusL, 7, 0);
-    layout->addWidget(sectionLabel(i18n("Optical train"), QStringLiteral("essentialSimulatorTrainSectionL")), 8, 0);
+    layout->addWidget(sectionLabel(i18n("Imaging Optics"), QStringLiteral("essentialSimulatorTrainControlsSectionL")), 8, 0);
     layout->addWidget(m_simulatorTrainCB, 9, 0);
-    layout->addWidget(m_simulatorTrainStatusL, 10, 0);
     layout->addWidget(sectionLabel(i18n("Site"), QStringLiteral("essentialSimulatorSiteSectionL")), 11, 0);
-    layout->addWidget(m_simulatorSiteStateL, 12, 0);
     layout->addWidget(m_simulatorGpsdCB, 13, 0);
-    layout->addWidget(m_simulatorGpsdStatusL, 14, 0);
     layout->addWidget(sectionLabel(i18n("Guiding"), QStringLiteral("essentialSimulatorGuideSectionL")), 15, 0);
-    layout->addWidget(m_simulatorGuideStateL, 16, 0);
     layout->addWidget(guideControls, 17, 0);
-    layout->addWidget(m_simulatorGuideStatusL, 18, 0);
     layout->setColumnStretch(0, 1);
 
     rightLayout->insertWidget(m_starStudioSessionPanel == nullptr ? 0 : 1, panel);
@@ -4853,6 +4907,7 @@ void Manager::initializeStarStudioEquipmentPanel()
     connect(m_simulatorGpsdCB, &QCheckBox::toggled, this, refresh);
     connect(m_simulatorGuideCB, &QCheckBox::toggled, this, refresh);
     connect(m_simulatorGuideModeCB, &QComboBox::currentTextChanged, this, refresh);
+    connect(m_simulatorControlsB, &QPushButton::toggled, m_simulatorControlsW, &QWidget::setVisible);
     updateStarStudioEquipmentPanel();
 }
 
@@ -4863,21 +4918,19 @@ void Manager::updateStarStudioEquipmentPanel()
     m_simulatorCameraTargetTempSB->setEnabled(coolerEnabled);
     const double sensorTemp = coolerEnabled ? targetTemp + 0.2 + m_simulatorGainSB->value() * 0.02
                               : 18.0 + m_simulatorGainSB->value() * 0.05;
-    const int coolerPower = coolerEnabled
-                            ? std::clamp(static_cast<int>(std::lround((18.0 - targetTemp) * 2.0 + m_simulatorGainSB->value())), 0, 100)
-                            : 0;
     const double cameraNoise = 1.2 + m_simulatorGainSB->value() * 0.12;
     const double focusBlur = std::abs(m_simulatorFocusSB->value() - 50) * 0.04;
-    m_simulatorCameraStateL->setText(i18n("Camera"));
+    m_simulatorCameraStateL->setText(coolerEnabled ? i18n("Camera Cooling") : i18n("Camera Warm"));
     m_simulatorCameraStatusL->setText(coolerEnabled
-                                      ? i18n("Sensor %1 C - target %2 C - cooler %3 percent - noise %4 e- - focus blur %5 px",
+                                      ? i18n("Live %1 C - target %2 C - gain %3 - noise %4 e- - focus blur %5 px",
                                               QString::number(sensorTemp, 'f', 1),
                                               QString::number(targetTemp, 'f', 1),
-                                              QString::number(coolerPower),
+                                              QString::number(m_simulatorGainSB->value()),
                                               QString::number(cameraNoise, 'f', 1),
                                               QString::number(focusBlur, 'f', 1))
-                                      : i18n("Sensor %1 C - cooling off - noise %2 e- - focus blur %3 px",
+                                      : i18n("Live %1 C - cooling off - gain %2 - noise %3 e- - focus blur %4 px",
                                               QString::number(sensorTemp, 'f', 1),
+                                              QString::number(m_simulatorGainSB->value()),
                                               QString::number(cameraNoise, 'f', 1),
                                               QString::number(focusBlur, 'f', 1)));
 
@@ -4887,17 +4940,17 @@ void Manager::updateStarStudioEquipmentPanel()
     if (mountMode == i18n("Parked"))
     {
         m_simulatorMountStateL->setText(i18n("Parked"));
-        m_simulatorMountStatusL->setText(i18n("Tracking unavailable"));
+        m_simulatorMountStatusL->setText(i18n("Tracking paused while parked"));
     }
     else
     {
         const double drift = tracking && mountMode == i18n("Sidereal") ? 0.2 : 8.0;
         m_simulatorMountStateL->setText(!tracking ? i18n("Tracking off")
-                                        : mountMode == i18n("Slew") ? i18n("Slewing")
-                                        : mountMode == i18n("Move") ? i18n("Moving")
+                                        : mountMode == i18n("Go To") ? i18n("Going to target")
+                                        : mountMode == i18n("Manual Move") ? i18n("Manual motion")
                                         : i18n("Tracking"));
-        m_simulatorMountStatusL->setText(i18n("%1 - unparked - drift %2 arcsec/min",
-                                              tracking ? mountMode : i18n("Manual"),
+        m_simulatorMountStatusL->setText(i18n("Unparked - %1 - drift %2 arcsec/min",
+                                              tracking ? mountMode : i18n("tracking off"),
                                               QString::number(drift, 'f', 1)));
     }
 
@@ -4912,16 +4965,16 @@ void Manager::updateStarStudioEquipmentPanel()
     };
     m_simulatorTrainStatusL->setText(trainSummary.value(m_simulatorTrainCB->currentText()));
 
-    m_simulatorSiteStateL->setText(m_simulatorGpsdCB->isChecked() ? i18n("GPSD fix") : i18n("Manual site"));
+    m_simulatorSiteStateL->setText(m_simulatorGpsdCB->isChecked() ? i18n("Site from GPS") : i18n("Site entered manually"));
     m_simulatorGpsdStatusL->setText(m_simulatorGpsdCB->isChecked()
-                                    ? i18n("Resolved site - 35.7N 139.7E")
-                                    : i18n("Manual coordinates - 35.7N 139.7E"));
+                                    ? i18n("Live location - 35.7N 139.7E")
+                                    : i18n("User setting - 35.7N 139.7E"));
 
     if (!m_simulatorGuideCB->isChecked())
     {
         m_simulatorGuideModeCB->setEnabled(false);
-        m_simulatorGuideStateL->setText(i18n("Idle"));
-        m_simulatorGuideStatusL->setText(i18n("No guiding input"));
+        m_simulatorGuideStateL->setText(i18n("Guiding Off"));
+        m_simulatorGuideStatusL->setText(i18n("No guide corrections"));
         return;
     }
 
@@ -4930,8 +4983,8 @@ void Manager::updateStarStudioEquipmentPanel()
     const double rms = guideMode == i18n("Guiding") ? 0.38 : guideMode == i18n("Dither") ? 0.72 : 1.10;
     m_simulatorGuideStateL->setText(guideMode == i18n("Dither") ? i18n("Dithering")
                                     : guideMode == i18n("Looping") ? i18n("Looping")
-                                    : i18n("Active"));
-    m_simulatorGuideStatusL->setText(i18n("%1 - RMS %2 px", guideMode, QString::number(rms, 'f', 2)));
+                                    : i18n("Guiding"));
+    m_simulatorGuideStatusL->setText(i18n("External input - %1 - RMS %2 px", guideMode, QString::number(rms, 'f', 2)));
 }
 
 void Manager::setStarStudioAdvancedVisible(bool visible)

@@ -709,8 +709,10 @@ class Manager : public QDialog, public Ui::Manager
         QPushButton *m_starStudioOpenINDIPanelB { nullptr };
         QPushButton *m_starStudioAddDeviceListB { nullptr };
         QPushButton *m_starStudioEditDeviceListB { nullptr };
+        QPushButton *m_simulatorControlsB { nullptr };
         QLabel *m_starStudioConnectionStateL { nullptr };
         QLabel *m_starStudioDeviceDiagnosticsTitleL { nullptr };
+        QFrame *m_starStudioDeviceDiagnosticsFrame { nullptr };
         QLabel *m_starStudioDeviceSummaryL { nullptr };
         QLabel *m_starStudioDeviceDetailL { nullptr };
         QLabel *m_starStudioWorkflowL { nullptr };
@@ -721,6 +723,7 @@ class Manager : public QDialog, public Ui::Manager
         QWidget *m_starStudioDeviceDetailsW { nullptr };
         QVBoxLayout *m_starStudioDeviceDetailsLayout { nullptr };
         QWidget *m_starStudioEquipmentPanel { nullptr };
+        QWidget *m_simulatorControlsW { nullptr };
         QLabel *m_simulatorCameraStateL { nullptr };
         QCheckBox *m_simulatorCoolerCB { nullptr };
         QDoubleSpinBox *m_simulatorCameraTargetTempSB { nullptr };

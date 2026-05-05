@@ -385,6 +385,8 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     auto * const guide = manager->findChild<QCheckBox *>(QStringLiteral("essentialSimulatorGuideCB"));
     auto * const guideMode = manager->findChild<QComboBox *>(QStringLiteral("essentialSimulatorGuideModeCB"));
     auto * const guideStatus = manager->findChild<QLabel *>(QStringLiteral("essentialSimulatorGuideStatusL"));
+    auto * const simulatorControlsB = manager->findChild<QPushButton *>(QStringLiteral("essentialSimulatorControlsB"));
+    auto * const simulatorControlsW = manager->findChild<QWidget *>(QStringLiteral("essentialSimulatorControlsW"));
 
     QVERIFY(panel != nullptr);
     QVERIFY(title != nullptr);
@@ -407,39 +409,50 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     QVERIFY(guide != nullptr);
     QVERIFY(guideMode != nullptr);
     QVERIFY(guideStatus != nullptr);
+    QVERIFY(simulatorControlsB != nullptr);
+    QVERIFY(simulatorControlsW != nullptr);
     QVERIFY(panel->isVisibleTo(manager));
     QVERIFY(capturePreview->findChild<QWidget *>(QStringLiteral("essentialSimulatorPanel")) == nullptr);
     QCOMPARE(panel->accessibleName(), QString("Star Studio Equipment"));
-    QCOMPARE(title->text(), QString("Equipment"));
+    QCOMPARE(title->text(), QString("Session Setup"));
+    QCOMPARE(simulatorControlsB->text(), QString("Adjust Simulator"));
+    QVERIFY(!simulatorControlsW->isVisibleTo(manager));
+    QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorCameraRow")) != nullptr);
+    QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorMountRow")) != nullptr);
+    QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorTrainRow")) != nullptr);
+    QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorSiteRow")) != nullptr);
+    QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorGuideRow")) != nullptr);
     QVERIFY(!gpsd->text().contains(QStringLiteral("GPSD")));
     QVERIFY(!guide->text().contains(QStringLiteral("PHD2")));
+    QVERIFY(!trainStatus->text().contains(QStringLiteral("Optical Train")));
 
     cooler->setChecked(true);
     targetTemp->setValue(-10.0);
     gain->setValue(20);
     focus->setValue(80);
-    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera"), 1000);
-    QVERIFY(cameraStatus->text().contains(QStringLiteral("Sensor -9.4 C")));
+    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera Cooling"), 1000);
+    QVERIFY(cameraStatus->text().contains(QStringLiteral("Live -9.4 C")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("target -10.0 C")));
-    QVERIFY(cameraStatus->text().contains(QStringLiteral("cooler 76 percent")));
+    QVERIFY(cameraStatus->text().contains(QStringLiteral("gain 20")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("noise 3.6")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("focus blur 1.2")));
     cooler->setChecked(false);
-    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera"), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(cameraState->text(), QString("Camera Warm"), 1000);
     QVERIFY(!targetTemp->isEnabled());
-    QVERIFY(cameraStatus->text().contains(QStringLiteral("Sensor 19.0 C")));
+    QVERIFY(cameraStatus->text().contains(QStringLiteral("Live 19.0 C")));
     QVERIFY(cameraStatus->text().contains(QStringLiteral("cooling off")));
+    QVERIFY(cameraStatus->text().contains(QStringLiteral("gain 20")));
 
     tracking->setChecked(false);
-    mountMode->setCurrentText(QStringLiteral("Move"));
+    mountMode->setCurrentText(QStringLiteral("Manual Move"));
     QTRY_COMPARE_WITH_TIMEOUT(mountState->text(), QString("Tracking off"), 1000);
     QVERIFY(tracking->isEnabled());
-    QVERIFY(mountStatus->text().contains(QStringLiteral("Manual")));
+    QVERIFY(mountStatus->text().contains(QStringLiteral("tracking off")));
     QVERIFY(mountStatus->text().contains(QStringLiteral("8.0")));
     mountMode->setCurrentText(QStringLiteral("Parked"));
     QTRY_COMPARE_WITH_TIMEOUT(mountState->text(), QString("Parked"), 1000);
     QVERIFY(!tracking->isEnabled());
-    QCOMPARE(mountStatus->text(), QString("Tracking unavailable"));
+    QCOMPARE(mountStatus->text(), QString("Tracking paused while parked"));
 
     train->setCurrentText(QStringLiteral("Guide scope"));
     QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("guide camera")), 1000);
@@ -448,22 +461,23 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("large nebulae")), 1000);
 
     gpsd->setChecked(false);
-    QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("Manual site"), 1000);
-    QTRY_VERIFY_WITH_TIMEOUT(gpsdStatus->text().contains(QStringLiteral("Manual coordinates")), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("Site entered manually"), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(gpsdStatus->text().contains(QStringLiteral("User setting")), 1000);
     gpsd->setChecked(true);
-    QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("GPSD fix"), 1000);
-    QTRY_VERIFY_WITH_TIMEOUT(gpsdStatus->text().contains(QStringLiteral("Resolved site")), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("Site from GPS"), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(gpsdStatus->text().contains(QStringLiteral("Live location")), 1000);
 
     guide->setChecked(true);
     QVERIFY(guideMode->isEnabled());
     guideMode->setCurrentText(QStringLiteral("Dither"));
     QTRY_COMPARE_WITH_TIMEOUT(guideState->text(), QString("Dithering"), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(guideStatus->text().contains(QStringLiteral("External input")), 1000);
     QTRY_VERIFY_WITH_TIMEOUT(guideStatus->text().contains(QStringLiteral("Dither")), 1000);
     QVERIFY(guideStatus->text().contains(QStringLiteral("0.72")));
     guide->setChecked(false);
-    QTRY_COMPARE_WITH_TIMEOUT(guideState->text(), QString("Idle"), 1000);
+    QTRY_COMPARE_WITH_TIMEOUT(guideState->text(), QString("Guiding Off"), 1000);
     QVERIFY(!guideMode->isEnabled());
-    QCOMPARE(guideStatus->text(), QString("No guiding input"));
+    QCOMPARE(guideStatus->text(), QString("No guide corrections"));
 
     QDir artifacts(QStringLiteral(".artifacts/star-studio-essential-simulator"));
     QVERIFY(artifacts.mkpath(QStringLiteral(".")));
@@ -520,7 +534,7 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
     const QList<double> targetTemps { -10.0, 0.0, 10.0 };
     const QList<int> focusValues { 0, 50, 100 };
     const QList<bool> trackingValues { false, true };
-    const QStringList mountModes { QStringLiteral("Sidereal"), QStringLiteral("Move"), QStringLiteral("Slew"), QStringLiteral("Parked") };
+    const QStringList mountModes { QStringLiteral("Sidereal"), QStringLiteral("Manual Move"), QStringLiteral("Go To"), QStringLiteral("Parked") };
     const QStringList trainRoles
     {
         QStringLiteral("Wide refractor + reducer"),
@@ -577,23 +591,21 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
 
                                             const double expectedSensorTemp = coolerEnabled ? targetTempValue + 0.2 + gainValue * 0.02
                                                                               : 18.0 + gainValue * 0.05;
-                                            const int expectedCoolerPower = coolerEnabled
-                                                                            ? std::clamp(static_cast<int>(std::lround((18.0 - targetTempValue) * 2.0 + gainValue)), 0, 100)
-                                                                            : 0;
                                             const double expectedNoise = 1.2 + gainValue * 0.12;
                                             const double expectedBlur = std::abs(focusValue - 50) * 0.04;
                                             QCOMPARE(targetTemp->isEnabled(), coolerEnabled);
-                                            QCOMPARE(cameraState->text(), QStringLiteral("Camera"));
+                                            QCOMPARE(cameraState->text(), coolerEnabled ? QStringLiteral("Camera Cooling") : QStringLiteral("Camera Warm"));
                                             QCOMPARE(cameraStatus->text(),
                                                      coolerEnabled
-                                                     ? QStringLiteral("Sensor %1 C - target %2 C - cooler %3 percent - noise %4 e- - focus blur %5 px")
+                                                     ? QStringLiteral("Live %1 C - target %2 C - gain %3 - noise %4 e- - focus blur %5 px")
                                                      .arg(QString::number(expectedSensorTemp, 'f', 1),
                                                           QString::number(targetTempValue, 'f', 1),
-                                                          QString::number(expectedCoolerPower),
+                                                          QString::number(gainValue),
                                                           QString::number(expectedNoise, 'f', 1),
                                                           QString::number(expectedBlur, 'f', 1))
-                                                     : QStringLiteral("Sensor %1 C - cooling off - noise %2 e- - focus blur %3 px")
+                                                     : QStringLiteral("Live %1 C - cooling off - gain %2 - noise %3 e- - focus blur %4 px")
                                                      .arg(QString::number(expectedSensorTemp, 'f', 1),
+                                                          QString::number(gainValue),
                                                           QString::number(expectedNoise, 'f', 1),
                                                           QString::number(expectedBlur, 'f', 1)));
 
@@ -601,7 +613,7 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
                                             {
                                                 QVERIFY(!tracking->isEnabled());
                                                 QCOMPARE(mountState->text(), QStringLiteral("Parked"));
-                                                QCOMPARE(mountStatus->text(), QStringLiteral("Tracking unavailable"));
+                                                QCOMPARE(mountStatus->text(), QStringLiteral("Tracking paused while parked"));
                                             }
                                             else
                                             {
@@ -609,20 +621,20 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
                                                 const double expectedDrift = trackingEnabled && mountModeName == QStringLiteral("Sidereal") ? 0.2 : 8.0;
                                                 QCOMPARE(mountState->text(),
                                                          !trackingEnabled ? QStringLiteral("Tracking off")
-                                                         : mountModeName == QStringLiteral("Slew") ? QStringLiteral("Slewing")
-                                                         : mountModeName == QStringLiteral("Move") ? QStringLiteral("Moving")
+                                                         : mountModeName == QStringLiteral("Go To") ? QStringLiteral("Going to target")
+                                                         : mountModeName == QStringLiteral("Manual Move") ? QStringLiteral("Manual motion")
                                                          : QStringLiteral("Tracking"));
                                                 QCOMPARE(mountStatus->text(),
-                                                         QStringLiteral("%1 - unparked - drift %2 arcsec/min")
-                                                         .arg(trackingEnabled ? mountModeName : QStringLiteral("Manual"),
+                                                         QStringLiteral("Unparked - %1 - drift %2 arcsec/min")
+                                                         .arg(trackingEnabled ? mountModeName : QStringLiteral("tracking off"),
                                                               QString::number(expectedDrift, 'f', 1)));
                                             }
 
                                             QCOMPARE(trainStatus->text(), trainSummaries.value(trainRole));
-                                            QCOMPARE(siteState->text(), gpsdEnabled ? QStringLiteral("GPSD fix") : QStringLiteral("Manual site"));
+                                            QCOMPARE(siteState->text(), gpsdEnabled ? QStringLiteral("Site from GPS") : QStringLiteral("Site entered manually"));
                                             QCOMPARE(gpsdStatus->text(),
-                                                     gpsdEnabled ? QStringLiteral("Resolved site - 35.7N 139.7E")
-                                                     : QStringLiteral("Manual coordinates - 35.7N 139.7E"));
+                                                     gpsdEnabled ? QStringLiteral("Live location - 35.7N 139.7E")
+                                                     : QStringLiteral("User setting - 35.7N 139.7E"));
 
                                             if (guideEnabled)
                                             {
@@ -633,16 +645,16 @@ void TestStarStudioTargetFinder::testEssentialSimulatorAllCombinations()
                                                 QCOMPARE(guideState->text(),
                                                          guideModeName == QStringLiteral("Dither") ? QStringLiteral("Dithering")
                                                          : guideModeName == QStringLiteral("Looping") ? QStringLiteral("Looping")
-                                                         : QStringLiteral("Active"));
+                                                         : QStringLiteral("Guiding"));
                                                 QCOMPARE(guideStatus->text(),
-                                                         QStringLiteral("%1 - RMS %2 px")
+                                                         QStringLiteral("External input - %1 - RMS %2 px")
                                                          .arg(guideModeName, QString::number(expectedRms, 'f', 2)));
                                             }
                                             else
                                             {
                                                 QVERIFY(!guideMode->isEnabled());
-                                                QCOMPARE(guideState->text(), QStringLiteral("Idle"));
-                                                QCOMPARE(guideStatus->text(), QStringLiteral("No guiding input"));
+                                                QCOMPARE(guideState->text(), QStringLiteral("Guiding Off"));
+                                                QCOMPARE(guideStatus->text(), QStringLiteral("No guide corrections"));
                                             }
 
                                             ++combinations;
