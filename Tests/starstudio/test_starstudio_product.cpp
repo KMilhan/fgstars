@@ -161,7 +161,7 @@ void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
     QVERIFY(bundleRoot.isValid());
 
     auto bundleDir = QDir(bundleRoot.path());
-    QVERIFY(bundleDir.mkpath(QStringLiteral("share/kstars")));
+    QVERIFY(bundleDir.mkpath(QFileInfo(StarStudio::cityDatabaseRelativePath()).path()));
 
     QFile citydb(bundleDir.filePath(StarStudio::cityDatabaseRelativePath()));
     QVERIFY(citydb.open(QIODevice::WriteOnly));

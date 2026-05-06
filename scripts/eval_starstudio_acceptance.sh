@@ -15,6 +15,10 @@ if [[ -d "${REPO_ROOT}/zig-out/plugins" ]]; then
     export QT_PLUGIN_PATH="${REPO_ROOT}/zig-out/plugins${QT_PLUGIN_PATH:+:${QT_PLUGIN_PATH}}"
 fi
 
+if [[ -d "${REPO_ROOT}/zig-out/lib/fonts" ]]; then
+    export QT_QPA_FONTDIR="${REPO_ROOT}/zig-out/lib/fonts"
+fi
+
 cmake --build "${BUILD_DIR}" --target test_starstudio_product test_starstudio_smoke test_starstudio_targetfinder starstudio -- -j"$(nproc)"
 
 run_acceptance() {

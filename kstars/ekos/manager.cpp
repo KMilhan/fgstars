@@ -5022,7 +5022,7 @@ void Manager::setStarStudioAdvancedVisible(bool visible)
 void Manager::updateStarStudioHeaderForWidth()
 {
     const bool compact = width() < 1100;
-    globalSearchB->setText(i18n("Find Target"));
+    globalSearchB->setText(compact ? i18n("Find") : i18n("Find Target"));
     goToTargetB->setText(compact ? i18n("Slew") : i18n("Go To"));
     centerSelectedTargetB->setText(compact ? i18n("Center") : i18n("Center Target"));
     addTargetPlanB->setText(i18n("Plan"));
