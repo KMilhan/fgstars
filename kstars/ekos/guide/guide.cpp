@@ -44,10 +44,10 @@
 
 #include <random>
 
-#define CAPTURE_TIMEOUT_THRESHOLD 30000
-
 namespace Ekos
 {
+constexpr int GUIDE_CAPTURE_TIMEOUT_THRESHOLD_MS = 30000;
+
 Guide::Guide() : QWidget()
 {
     // #0 Prelude
@@ -860,7 +860,7 @@ bool Guide::captureOneFrame()
     m_GuideView->setProperty("suspended", operationStack.contains(GUIDE_DARK));
 
     // Timeout is exposure duration + timeout threshold in seconds
-    captureTimeout.start(finalExposure * 1000 + CAPTURE_TIMEOUT_THRESHOLD);
+    captureTimeout.start(finalExposure * 1000 + GUIDE_CAPTURE_TIMEOUT_THRESHOLD_MS);
 
     targetChip->capture(finalExposure);
 
@@ -1084,7 +1084,7 @@ void Guide::processCaptureTimeout()
         connect(m_Camera, &ISD::Camera::propertyUpdated, this, &Ekos::Guide::updateProperty, Qt::UniqueConnection);
         connect(m_Camera, &ISD::Camera::newExposureValue, this, &Ekos::Guide::checkExposureValue, Qt::UniqueConnection);
         targetChip->capture(guideExposure->value());
-        captureTimeout.start(guideExposure->value() * 1000 + CAPTURE_TIMEOUT_THRESHOLD);
+        captureTimeout.start(guideExposure->value() * 1000 + GUIDE_CAPTURE_TIMEOUT_THRESHOLD_MS);
     };
 
     m_CaptureTimeoutCounter++;

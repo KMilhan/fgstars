@@ -41,6 +41,12 @@ required Qt 6, KDE Frameworks, astronomy, and test packages inside each job:
 Run these checks from the repository root before changing CI topology:
 
 ```bash
+make check
+```
+
+The equivalent script-level commands are:
+
+```bash
 bash scripts/eval_ci_topology.sh
 python3 scripts/ci_matrix.py --format stable-regex
 python3 scripts/ci_merge_junit.py --self-check

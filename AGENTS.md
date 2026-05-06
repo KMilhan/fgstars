@@ -2,6 +2,7 @@ Use $(nproc) when compiling
 Run UI tests non-headless mode, as headless mode is currently unstable
 For Star Studio UI/UX work, use docs/specs/star-studio-gnome-hig-philosophy.md as the product design source of truth and docs/specs/star-studio-implementation-blueprint.md as the implementation-order source of truth
 Treat all compiler warnings as errors
+When C++26 and Qt6 expose a compiler warning in touched code, fix the code or the type/include boundary that caused it; do not add broad warning suppressions or downgrade the language standard
 For this repository, all commits must use gitmoji prefixes regardless of upstream conventions
 For this repository, work directly on master by default and push completed changes to origin/master immediately unless the user explicitly asks for a different branch workflow
 Prefer C++26 language and standard library features in new or touched C++ code whenever they materially reduce code size, state duplication, or incidental complexity

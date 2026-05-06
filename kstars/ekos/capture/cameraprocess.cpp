@@ -880,7 +880,7 @@ void CameraProcess::captureStarted(CaptureResult rc)
             state()->setCaptureState(CAPTURE_CAPTURING);
             state()->getCaptureTimeout().start(static_cast<int>(activeJob()->getCoreProperty(
                                                    SequenceJob::SJ_Exposure).toDouble()) * 1000 +
-                                               CAPTURE_TIMEOUT_THRESHOLD);
+                                               CAPTURE_TIMEOUT_THRESHOLD_MS);
             // calculate remaining capture time for the current job
             state()->imageCountDown().setHMS(0, 0, 0);
             double ms_left = std::ceil(activeJob()->getExposeLeft() * 1000.0);
@@ -2179,7 +2179,7 @@ void CameraProcess::processCaptureTimeout()
             targetChip->abortExposure();
             const double exptime = activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble();
             targetChip->capture(exptime);
-            state()->getCaptureTimeout().start(static_cast<int>((exptime) * 1000 + CAPTURE_TIMEOUT_THRESHOLD));
+            state()->getCaptureTimeout().start(static_cast<int>((exptime) * 1000 + CAPTURE_TIMEOUT_THRESHOLD_MS));
         }
         // Don't allow this to happen all night. We will repeat checking (most likely for activeCamera()
         // another 200s = 40 * 5s, but after that abort capture.

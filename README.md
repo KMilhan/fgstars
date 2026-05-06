@@ -55,17 +55,23 @@ distribution package names.
 Typical local build:
 
 ```bash
-cmake -S . -B cmake-build-debug -GNinja \
-  -DCMAKE_BUILD_TYPE=Debug \
-  -DFIX_WARNINGS=ON \
-  -DBUILD_TESTING=ON
-cmake --build cmake-build-debug --target starstudio -- -j"$(nproc)"
+make build
 ```
 
 Run the app from the build tree:
 
 ```bash
-cmake-build-debug/bin/starstudio
+make run
+```
+
+The `Makefile` is the developer entry point for common tasks:
+
+```bash
+make test
+make test-ui
+make format
+make check
+make install
 ```
 
 ## Testing
@@ -73,7 +79,7 @@ cmake-build-debug/bin/starstudio
 For Star Studio product work, use the Star Studio acceptance gate:
 
 ```bash
-BUILD_DIR=cmake-build-debug scripts/eval_starstudio_acceptance.sh
+make test-ui
 ```
 
 The gate runs Qt UI tests on an `xcb` display. By default it uses an isolated
@@ -107,11 +113,16 @@ third-party assets, and data files with their own SPDX identifiers.
 C++ sources use the repository AStyle configuration:
 
 ```bash
-bash tools/run_astyle.sh
+make format
 ```
 
 Warnings are treated as errors in CI and should be treated the same way during
 local development.
+
+Star Studio is built as C++26 over Qt 6. When a newer compiler reports a warning
+in touched code, treat it as a correctness issue and update the code rather than
+disabling the warning. Compatibility shims for Qt or standard-library transition
+gaps must be narrow, documented in code, and kept out of product logic.
 
 ## Documentation
 

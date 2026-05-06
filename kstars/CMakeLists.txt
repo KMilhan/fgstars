@@ -1342,6 +1342,9 @@ IF (NOT ANDROID)
         indi/collimationOptions.ui
         fitsviewer/fitsstackwebcast.h
     )
+    target_compile_options(KStarsLib PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_SOURCE_DIR}/utils/qt_moc_complete_types.h>"
+    )
 
     if (BUILD_PYKSTARS)
       set_target_properties(KStarsLib PROPERTIES POSITION_INDEPENDENT_CODE ON)

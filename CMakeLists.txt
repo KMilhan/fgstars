@@ -14,6 +14,13 @@ set (CMAKE_CXX_STANDARD 26)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_CXX_EXTENSIONS OFF)
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:CXX>:-include>
+        $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_SOURCE_DIR}/utils/qt_cxx26_saturation_compat.h>
+    )
+endif()
+
 set(QT_MIN_VERSION 6.6.0)
 set(KF6_MIN_VERSION 6.6.0)
 set(QT_MAJOR_VERSION 6)
