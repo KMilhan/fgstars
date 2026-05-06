@@ -370,7 +370,40 @@ endif()
 
 if(BUILD_TESTING)
     # Find liberfa, which we check our computation against
-    find_package(ERFA)
+    option(KSTARS_USE_VENDORED_ERFA
+           "Build ERFA from third_party/erfa instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_ERFA AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/erfa/src/erfa.h")
+        get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+        foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+            if(KSTARS_CACHE_VARIABLE MATCHES "^(ERFA($|_)|PC_ERFA|pkgcfg_lib_PC_ERFA|FIND_PACKAGE_MESSAGE_DETAILS_ERFA)")
+                unset(${KSTARS_CACHE_VARIABLE} CACHE)
+            endif()
+        endforeach()
+        file(GLOB KSTARS_VENDORED_ERFA_SOURCES CONFIGURE_DEPENDS
+             "${CMAKE_SOURCE_DIR}/third_party/erfa/src/*.c")
+        list(REMOVE_ITEM KSTARS_VENDORED_ERFA_SOURCES
+             "${CMAKE_SOURCE_DIR}/third_party/erfa/src/t_erfa_c.c"
+             "${CMAKE_SOURCE_DIR}/third_party/erfa/src/t_erfa_c_extra.c")
+        add_library(kstars_vendored_erfa STATIC ${KSTARS_VENDORED_ERFA_SOURCES})
+        target_include_directories(kstars_vendored_erfa PUBLIC
+            "${CMAKE_SOURCE_DIR}/third_party/erfa/src")
+        target_compile_definitions(kstars_vendored_erfa PUBLIC
+            PACKAGE_VERSION="2.0.1"
+            PACKAGE_VERSION_MAJOR=2
+            PACKAGE_VERSION_MINOR=0
+            PACKAGE_VERSION_MICRO=1
+            SOFA_VERSION="20231011")
+        if(UNIX)
+            target_link_libraries(kstars_vendored_erfa PUBLIC m)
+        endif()
+        add_library(ERFA::ERFA ALIAS kstars_vendored_erfa)
+        set(ERFA_FOUND TRUE)
+        set(ERFA_VERSION "2.0.1")
+        set(ERFA_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/third_party/erfa/src")
+        set(ERFA_LIBRARIES ERFA::ERFA)
+    else()
+        find_package(ERFA)
+    endif()
     MACRO_BOOL_TO_01(ERFA_FOUND HAVE_LIBERFA)
     set_package_properties(ERFA PROPERTIES TYPE OPTIONAL PURPOSE "BSD-compatible version of SOFA, used to test core computations of KStars (only needed by tests)")
 endif ()

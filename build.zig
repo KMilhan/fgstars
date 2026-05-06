@@ -88,6 +88,20 @@ pub fn build(b: *std.Build) void {
     const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
     indi_runtime_step.dependOn(&indi_runtime_cmd.step);
 
+    const dependency_surface_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
+        .{build_dir},
+    ) });
+    dependency_surface_cmd.step.dependOn(&configure_cmd.step);
+
+    const astro_deps_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --build \"{s}\" --target kstars_vendored_erfa -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
+        .{ build_dir, build_dir },
+    ) });
+    astro_deps_cmd.step.dependOn(&configure_cmd.step);
+    const astro_deps_step = b.step("astro-deps", "Build and verify vendored astronomy/image dependency inputs");
+    astro_deps_step.dependOn(&astro_deps_cmd.step);
+
     const format_step = b.step("format", "Format C++ sources with the repository AStyle config");
     format_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh" }).step);
 
@@ -96,6 +110,7 @@ pub fn build(b: *std.Build) void {
 
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
+    check_step.dependOn(&dependency_surface_cmd.step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_ci_topology.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_qt6_only.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{

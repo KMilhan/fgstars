@@ -493,13 +493,50 @@ processing libraries.
 - `zig build` can build these libraries from repository-owned source inputs.
 - `zig build check` reports no accidental system resolution for vendored
   libraries unless explicitly requested.
+- The first slice vendors ERFA for test-time astrometry checks without
+  resolving `liberfa` from the host.
 
 **Gate:**
 
 ```bash
 zig build
+zig build astro-deps
 zig build check
 ldd zig-out/bin/starstudio
+```
+
+#### SSB-09A: Vendor ERFA Test Dependency
+
+**Purpose:** Prove the vendored dependency pattern on the smallest astronomy
+library before moving larger runtime dependencies such as CFITSIO, WCSLIB,
+libnova, StellarSolver, LibRaw, LibXISF, or OpenCV.
+
+**Depends on:** SSB-08.
+
+**Primary changes:**
+
+- Add ERFA source under `third_party/erfa` using `git subtree`.
+- Add ERFA to `third_party/starstudio-dependencies.json`.
+- Build `kstars_vendored_erfa` from repository-owned source during
+  `BUILD_TESTING`.
+- Keep `Tests/skyobjects/test_starobject` on the vendored `ERFA::ERFA` target.
+- Add a dependency-surface evaluator that fails when ERFA resolves from
+  `/usr/include` or `/usr/lib`.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds `libkstars_vendored_erfa.a`.
+- `TestStarobject` links against `libkstars_vendored_erfa.a`.
+- `tools/eval_vendored_dependency_surface.sh` reports no system ERFA cache or
+  Ninja references.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target test_starobject -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R TestStarobject --output-on-failure
+zig build check
 ```
 
 ### SSB-10: Vendor Minimal Qt Source Inputs
@@ -679,3 +716,4 @@ Append completed commits here as tickets land.
 | SSB-06 | this commit | Added Qt-backed Star Studio runtime asset manager and first-launch catalog guard |
 | SSB-07 | this commit | Split capture, device, and site state into Star Studio-owned core libraries |
 | SSB-08 | this commit | Added a Zig vendored INDI runtime gate and moved test driver metadata to the runtime prefix |
+| SSB-09A | this commit | Vendored ERFA as the first astronomy dependency slice and added a system-resolution guard |

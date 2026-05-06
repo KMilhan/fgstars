@@ -10,10 +10,10 @@ The authoritative execution plan is
 /goal Make Star Studio self-sufficient according to
 docs/specs/star-studio-self-sufficient-build-plan.md.
 
-Carry this as a long-running agentic implementation task, not as a one-turn
-analysis. Work ticket by ticket from the plan, keep the product runnable after
-each completed ticket, and update the plan as the code reveals better next
-steps.
+Carry this as a super-long-running agentic implementation task, not as a
+one-turn analysis. Work ticket by ticket from the plan, split large tickets
+into verifiable slices when needed, keep the product runnable after each
+completed slice, and update the plan as the code reveals better next steps.
 
 The final target is a fresh-checkout build where `zig build` produces a
 portable Star Studio runtime under `zig-out/`, with `zig-out/bin/starstudio`
@@ -21,6 +21,9 @@ launching without KDE Frameworks, missing KStars data dialogs, system INDI
 runtime requirements, or system Qt plugin assumptions. Qt remains the UI
 toolkit, but Qt source inputs and runtime plugins must become repository-owned
 before the goal is complete.
+
+Do not mark this goal complete until every completion-checklist item below is
+proven by local gates and the final commit is pushed to `origin/master`.
 ```
 
 ## Operating Rules
@@ -52,6 +55,18 @@ For each ticket or slice:
 6. Update the plan progress log when a ticket lands.
 7. Commit and push the completed change.
 8. Leave the next actionable ticket clear in the plan before stopping.
+
+## Resume Protocol
+
+When the task resumes after interruption or compaction:
+
+1. Read `git status --short --branch`.
+2. Read the current ticket in
+   `docs/specs/star-studio-self-sufficient-build-plan.md`.
+3. Check the latest progress-log row and the latest pushed commit.
+4. Verify any dirty or unpushed slice before extending it.
+5. Continue from the next incomplete ticket or slice instead of restarting the
+   plan.
 
 ## Milestone Order
 

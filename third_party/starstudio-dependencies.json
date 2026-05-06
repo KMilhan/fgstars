@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "dependencies": [
+    {
+      "name": "erfa",
+      "status": "vendored",
+      "upstreamUrl": "https://github.com/liberfa/erfa.git",
+      "sourceRevision": "v2.0.1 / 9915ba38c9365f8b0738269b8c2ac1fdd5f8dee3",
+      "archiveChecksum": null,
+      "licenseSummary": "BSD-3-Clause style; see third_party/erfa/LICENSE",
+      "localPatchesDir": null,
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/erfa https://github.com/liberfa/erfa.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
+    }
+  ]
+}
