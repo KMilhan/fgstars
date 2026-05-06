@@ -51,6 +51,8 @@ check_file "third_party/patches/opencv/README.md" "opencv_local_patches"
 check_file "third_party/libev/LICENSE" "libev_license"
 check_file "third_party/libev/ev.h" "libev_header"
 check_file "third_party/patches/libev/README.md" "libev_local_patches"
+check_file "third_party/fftw/COPYING" "fftw3_license"
+check_file "third_party/fftw/api/fftw3.h" "fftw3_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -121,6 +123,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_libev_config=on\n'
     else
         printf 'vendored_libev_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_FFTW3:BOOL=ON$' "$cache"; then
+        printf 'vendored_fftw3_config=on\n'
+    else
+        printf 'vendored_fftw3_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -213,6 +222,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_libev_cache_refs=0\n'
     fi
+
+    if rg -q '^(FFTW3($|_)|FIND_PACKAGE_MESSAGE_DETAILS_FFTW3).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_fftw3_cache_refs_begin\n' >&2
+        rg -n '^(FFTW3($|_)|FIND_PACKAGE_MESSAGE_DETAILS_FFTW3).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_fftw3_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_fftw3_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -300,6 +318,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libev\.a|kstars_vendored_libev|
     printf 'vendored_libev_build_target=present\n'
 else
     printf 'vendored_libev_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libfftw3\.a|kstars_vendored_fftw3|third_party/fftw' "${build_dir}/build.ninja"; then
+    printf 'vendored_fftw3_build_target=present\n'
+else
+    printf 'vendored_fftw3_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -391,6 +416,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/ev\.h|/usr/(lib|li
     fail=1
 else
     printf 'system_libev_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "${build_dir}/build.ninja"; then
+    printf 'system_fftw3_ninja_refs_begin\n' >&2
+    rg -n '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_fftw3_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_fftw3_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

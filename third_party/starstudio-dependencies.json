@@ -122,6 +122,18 @@
       "verificationCommand": "zig build indi-runtime"
     },
     {
+      "name": "fftw",
+      "status": "vendored",
+      "upstreamUrl": "https://www.fftw.org/fftw-3.3.11.tar.gz",
+      "sourceRevision": "3.3.11",
+      "archiveChecksum": "sha256:5630c24cdeb33b131612f7eb4b1a9934234754f9f388ff8617458d0be6f239a1",
+      "licenseSummary": "GPL-2.0-or-later; see third_party/fftw/COPYING and third_party/fftw/COPYRIGHT",
+      "localPatchesDir": null,
+      "zigBuildEntryPoint": "zig build indi-runtime",
+      "updateCommand": "curl -L -o /tmp/fftw-<version>.tar.gz https://www.fftw.org/fftw-<version>.tar.gz; rm -rf third_party/fftw; mkdir -p third_party/fftw; tar -xzf /tmp/fftw-<version>.tar.gz -C third_party/fftw --strip-components=1",
+      "verificationCommand": "zig build indi-runtime"
+    },
+    {
       "name": "qtbase",
       "status": "source-pinned",
       "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtbase-everywhere-src-6.11.0.tar.xz",

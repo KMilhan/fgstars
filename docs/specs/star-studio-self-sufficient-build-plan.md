@@ -1148,6 +1148,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.14` by pointing the bundled INDI simulator runtime at the
   repository-owned Qt prefix's static bundled libjpeg. The release audit now
   fails if libjpeg returns as a host runtime dependency.
+- Land `SSB-12.15` by adding FFTW 3.3.11 under `third_party/fftw` and linking
+  the INDI simulator runtime to its static PIC `libfftw3.a`. Keep DSP-enabled
+  simulators intact; fail audits if host libfftw3 returns.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1307,4 +1310,5 @@ Append completed commits here as tickets land.
 | SSB-12.11 | 948841b | Vendored static libev for the INDI server runtime |
 | SSB-12.12 | 13b48c0 | Removed curl from the shared INDI simulator runtime surface |
 | SSB-12.13 | 0e3a912 | Disabled QtCore zstd support in the repository-owned Qt prefix |
-| SSB-12.14 | this commit | Reused the repository-owned Qt bundled libjpeg for the INDI runtime |
+| SSB-12.14 | 20a87a4 | Reused the repository-owned Qt bundled libjpeg for the INDI runtime |
+| SSB-12.15 | this commit | Added a vendored static FFTW3 build for the INDI runtime |

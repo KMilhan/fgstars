@@ -29,7 +29,7 @@ required_libs=(
     libindilx200.so
 )
 
-forbidden_runtime_lib_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libev|libcurl|libjpeg|libtheora|libtheoradec|libtheoraenc|libogg)'
+forbidden_runtime_lib_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libev|libcurl|libjpeg|libfftw3|libtheora|libtheoradec|libtheoraenc|libogg)'
 
 fail=0
 

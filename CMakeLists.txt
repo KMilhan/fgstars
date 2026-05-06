@@ -358,6 +358,59 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
         set(KSTARS_VENDORED_LIBEV_LIBRARY "")
     endif()
 
+    option(KSTARS_USE_VENDORED_FFTW3
+           "Build FFTW3 from third_party/fftw instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_FFTW3 AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/fftw/configure")
+        ProcessorCount(KSTARS_VENDORED_FFTW3_JOBS)
+        if(NOT KSTARS_VENDORED_FFTW3_JOBS OR KSTARS_VENDORED_FFTW3_JOBS EQUAL 0)
+            set(KSTARS_VENDORED_FFTW3_JOBS 1)
+        endif()
+
+        find_program(KSTARS_VENDORED_FFTW3_MAKE_PROGRAM NAMES make gmake REQUIRED)
+        set(KSTARS_VENDORED_FFTW3_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/fftw")
+        set(KSTARS_VENDORED_FFTW3_BINARY_DIR "${CMAKE_BINARY_DIR}/third_party/fftw-build")
+        set(KSTARS_VENDORED_FFTW3_PREFIX "${CMAKE_BINARY_DIR}/third_party/fftw-prefix")
+        set(KSTARS_VENDORED_FFTW3_INCLUDE_DIR "${KSTARS_VENDORED_FFTW3_PREFIX}/include")
+        set(KSTARS_VENDORED_FFTW3_LIBRARY "${KSTARS_VENDORED_FFTW3_PREFIX}/lib/libfftw3.a")
+        file(MAKE_DIRECTORY
+            "${KSTARS_VENDORED_FFTW3_INCLUDE_DIR}"
+            "${KSTARS_VENDORED_FFTW3_PREFIX}/lib")
+        ExternalProject_Add(kstars_vendored_fftw3_project
+            SOURCE_DIR "${KSTARS_VENDORED_FFTW3_SOURCE_DIR}"
+            BINARY_DIR "${KSTARS_VENDORED_FFTW3_BINARY_DIR}"
+            INSTALL_DIR "${KSTARS_VENDORED_FFTW3_PREFIX}"
+            UPDATE_COMMAND ""
+            PATCH_COMMAND ""
+            CONFIGURE_COMMAND
+                ${CMAKE_COMMAND} -E env
+                "CC=${CMAKE_C_COMPILER}"
+                "CFLAGS=-fPIC"
+                "${KSTARS_VENDORED_FFTW3_SOURCE_DIR}/configure"
+                    "--prefix=${KSTARS_VENDORED_FFTW3_PREFIX}"
+                    "--disable-shared"
+                    "--enable-static"
+                    "--disable-dependency-tracking"
+                    "--disable-fortran"
+                    "--disable-mpi"
+                    "--disable-openmp"
+                    "--disable-threads"
+            BUILD_COMMAND
+                ${CMAKE_COMMAND} -E env
+                "CC=${CMAKE_C_COMPILER}"
+                "CFLAGS=-fPIC -Werror"
+                ${KSTARS_VENDORED_FFTW3_MAKE_PROGRAM}
+                    -j${KSTARS_VENDORED_FFTW3_JOBS}
+            INSTALL_COMMAND
+                ${CMAKE_COMMAND} -E env
+                "CC=${CMAKE_C_COMPILER}"
+                ${KSTARS_VENDORED_FFTW3_MAKE_PROGRAM} install
+            BUILD_BYPRODUCTS "${KSTARS_VENDORED_FFTW3_LIBRARY}")
+        add_custom_target(kstars_vendored_fftw3 DEPENDS kstars_vendored_fftw3_project)
+    else()
+        set(KSTARS_VENDORED_FFTW3_INCLUDE_DIR "")
+        set(KSTARS_VENDORED_FFTW3_LIBRARY "")
+    endif()
+
     set(KSTARS_VENDORED_INDI_BINARY_DIR "${CMAKE_BINARY_DIR}/submodules/indi-runtime")
     set(KSTARS_VENDORED_INDI_PREFIX "${KSTARS_VENDORED_INDI_BINARY_DIR}/install")
     set(KSTARS_VENDORED_INDI_SERVER "${KSTARS_VENDORED_INDI_PREFIX}/bin/indiserver")
@@ -388,6 +441,8 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             -DLibXISF_LIBRARY=${CMAKE_BINARY_DIR}/lib/libXISF.a
             -DJPEG_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/.zig-cache/qt-prefix/include/QtJpeg
             -DJPEG_LIBRARY=${CMAKE_SOURCE_DIR}/.zig-cache/qt-prefix/lib/libQt6BundledLibjpeg.a
+            -DFFTW3_INCLUDE_DIR=${KSTARS_VENDORED_FFTW3_INCLUDE_DIR}
+            -DFFTW3_LIBRARIES=${KSTARS_VENDORED_FFTW3_LIBRARY}
             -DLIBEV_INCLUDE_DIR=${KSTARS_VENDORED_LIBEV_INCLUDE_DIR}
             -DLIBEV_LIBRARY=${KSTARS_VENDORED_LIBEV_LIBRARY}
             -DINDI_BUILD_SERVER=ON
@@ -1036,6 +1091,7 @@ if(TARGET kstars_indi_test_runtime)
             kstars_vendored_nova
             kstars_vendored_gsl
             kstars_vendored_libev
+            kstars_vendored_fftw3
             XISF)
         if(TARGET ${KSTARS_VENDORED_INDI_DEPENDENCY})
             add_dependencies(kstars_indi_test_runtime ${KSTARS_VENDORED_INDI_DEPENDENCY})

@@ -13,6 +13,10 @@ include_directories(stream)
 find_package(FFTW3 REQUIRED)
 find_package(UDEV)
 
+if(FFTW3_INCLUDE_DIR)
+    include_directories(${FFTW3_INCLUDE_DIR})
+endif()
+
 list(APPEND ${PROJECT_NAME}_LIBS
     indicore
     indidevice
