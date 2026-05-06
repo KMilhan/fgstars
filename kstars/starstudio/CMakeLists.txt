@@ -19,12 +19,19 @@ add_library(starstudio_settings STATIC
 target_include_directories(starstudio_settings PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(starstudio_settings PUBLIC Qt::Core starstudio_translation)
 
+add_library(starstudio_feedback STATIC
+    feedback.cpp
+    feedback.h
+)
+target_include_directories(starstudio_feedback PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_feedback PUBLIC Qt::Widgets starstudio_runtime starstudio_translation)
+
 add_library(starstudio_ui STATIC
     workspace.cpp
     workspace.h
 )
 target_include_directories(starstudio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_settings starstudio_translation)
+target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_feedback starstudio_settings starstudio_translation)
 
 add_library(starstudio_shell STATIC
     shellwindow.cpp

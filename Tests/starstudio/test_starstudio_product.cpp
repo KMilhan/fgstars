@@ -4,6 +4,7 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
+#include "starstudio/feedback.h"
 #include "starstudio/runtime.h"
 #include "starstudio/settings.h"
 #include "starstudio/shellwindow.h"
@@ -14,9 +15,12 @@
 #include <QFile>
 #include <QFrame>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <memory>
 
 class TestStarStudioProduct : public QObject
 {
@@ -26,6 +30,7 @@ class TestStarStudioProduct : public QObject
         void appliesRuntimeIdentity();
         void keepsVisibleTextOnQtTranslationBoundary();
         void settingsPersistAcrossTwoLaunches();
+        void feedbackUsesStarStudioLanguage();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void exposesDeviceConnectionSurface();
@@ -71,6 +76,31 @@ void TestStarStudioProduct::settingsPersistAcrossTwoLaunches()
     QCOMPARE(restoredPreference.name, customName);
     QCOMPARE(restoredPreference.source, StarStudio::SettingSource::User);
     QVERIFY(StarStudio::deviceDiagnosticsText(restoredPreference).contains(QStringLiteral("changed from driver default")));
+}
+
+void TestStarStudioProduct::feedbackUsesStarStudioLanguage()
+{
+    const StarStudio::RuntimeDataStatus missingData =
+    {
+        .cityDatabasePath = QStringLiteral("/tmp/missing/share/kstars/citydb.sqlite"),
+        .cityDatabasePresent = false,
+    };
+    const auto dataMessage = StarStudio::missingRuntimeDataMessage(missingData);
+    QVERIFY(dataMessage.title.contains(QStringLiteral("Star Studio")));
+    QVERIFY(dataMessage.nextStep.contains(QStringLiteral("bundle")));
+    QVERIFY(!dataMessage.body.contains(QStringLiteral("KStars setup")));
+
+    const auto deviceMessage = StarStudio::deviceConnectionMessage(
+                                   QStringLiteral("Camera"),
+                                   QStringLiteral("driver did not answer"));
+    QVERIFY(deviceMessage.title.contains(QStringLiteral("Device connection")));
+    QVERIFY(deviceMessage.nextStep.contains(QStringLiteral("saved device list")));
+    QVERIFY(!StarStudio::inlineFeedbackText(deviceMessage).contains(QStringLiteral("KNotification")));
+
+    auto *dialog = StarStudio::createFeedbackDialog(nullptr, deviceMessage);
+    std::unique_ptr<QMessageBox> dialogGuard(dialog);
+    QCOMPARE(dialog->objectName(), QStringLiteral("starStudioFeedbackDialog"));
+    QVERIFY(dialog->informativeText().contains(QStringLiteral("Next step")));
 }
 
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
@@ -126,6 +156,10 @@ void TestStarStudioProduct::exposesDeviceConnectionSurface()
     auto *detail = window.findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
     QVERIFY(detail != nullptr);
     QVERIFY(detail->text().contains(QStringLiteral("driver default")));
+
+    auto *feedback = window.findChild<QLabel *>(QStringLiteral("starStudioInlineFeedbackL"));
+    QVERIFY(feedback != nullptr);
+    QVERIFY(feedback->text().contains(QStringLiteral("Next step")));
 
     const auto labels = window.findChildren<QLabel *>();
     QStringList visibleText;

@@ -372,7 +372,9 @@ KDE widgets.
 
 ```bash
 zig build
+zig build native-scout
 zig build check-kde-free
+xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir .zig-cache/cmake-debug -R '^(TestStarStudioProductBoundary|StarStudioFeedback)$' --output-on-failure
 zig build test-ui
 ```
 
@@ -668,3 +670,4 @@ Append completed commits here as tickets land.
 | SSB-02A | this commit | Extracted Star Studio-owned runtime, UI, and shell product boundary libraries |
 | SSB-03 | this commit | Added Qt-backed Star Studio translation boundary and verifier coverage |
 | SSB-04 | this commit | Added QSettings-backed Star Studio settings model and diagnostics coverage |
+| SSB-05 | this commit | Added Qt-backed Star Studio feedback dialog and inline notification boundary |

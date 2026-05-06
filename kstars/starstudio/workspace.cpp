@@ -6,6 +6,7 @@
 
 #include "workspace.h"
 
+#include "feedback.h"
 #include "settings.h"
 #include "translation.h"
 
@@ -118,6 +119,11 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     auto *detailLabel = panelLabel(deviceDiagnosticsText(devicePreference));
     detailLabel->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
 
+    auto *feedbackLabel = panelLabel(inlineFeedbackText(deviceConnectionMessage(
+                                         StarStudio::userText("Camera"),
+                                         StarStudio::userText("not connected yet"))));
+    feedbackLabel->setObjectName(QStringLiteral("starStudioInlineFeedbackL"));
+
     sessionLayout->addWidget(equipmentLabel);
     sessionLayout->addWidget(summaryLabel);
     sessionLayout->addWidget(connectButton);
@@ -125,6 +131,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     sessionLayout->addWidget(editButton);
     sessionLayout->addWidget(deviceListWidget);
     sessionLayout->addWidget(detailLabel);
+    sessionLayout->addWidget(feedbackLabel);
     sessionLayout->addStretch(1);
 
     rootLayout->addWidget(workspace, 1);
