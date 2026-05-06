@@ -989,6 +989,8 @@ build outputs for the Star Studio product target.
   `.zig-cache/qt-src` with checksum and license-directory checks.
 - Land `SSB-10D.2` by building an opt-in `qtbase` prefix from the cached
   sources before wiring the default Star Studio configure to it.
+- Land `SSB-10D.3` by compiling and launching Star Studio product-boundary code
+  against that prefix, with host Qt libraries treated as a smoke failure.
 - Build the minimal Qt module set from repository-owned Qt source inputs with
   warnings treated as errors where the upstream build system supports it.
 - Point Star Studio configure at the repository-owned Qt prefix.
@@ -1003,6 +1005,8 @@ build outputs for the Star Studio product target.
   archives without network access.
 - `zig build qt-prefix` produces `.zig-cache/qt-prefix/lib/cmake/Qt6` and the
   required QtCore, QtGui, QtWidgets, XCB platform, and SQLite driver outputs.
+- `zig build qt-prefix-smoke` links Star Studio product-boundary code to
+  `.zig-cache/qt-prefix/lib/libQt6*.so`, not `/usr/lib/libQt6*.so`.
 - `zig build qt-runtime-surface` reports `product_host_qt_library_remains` and
   `product_test_host_qt_library_remains` separately from legacy UI tests.
 - `zig build` can build Star Studio against the repository-owned Qt prefix.
@@ -1016,6 +1020,7 @@ build outputs for the Star Studio product target.
 zig build qt-archive-cache
 zig build qt-source-tree
 zig build qt-prefix
+zig build qt-prefix-smoke
 zig build qt-runtime-surface
 ```
 
@@ -1181,4 +1186,5 @@ Append completed commits here as tickets land.
 | SSB-10C | 026f057ff1 | Bundled transitional Qt runtime plugins under `zig-out/plugins` and added a strict plugin gate |
 | SSB-10D.0 | c012259b37 | Cached repository-owned Qt source archives and split product host-Qt debt from legacy test debt |
 | SSB-10D.1 | 42da78bd1f | Added a cache-only Qt source extraction gate for repository-owned archives |
-| SSB-10D.2 | this commit | Added an opt-in qtbase prefix build from repository-owned source archives |
+| SSB-10D.2 | 2c20bd017a | Added an opt-in qtbase prefix build from repository-owned source archives |
+| SSB-10D.3 | this commit | Added a Star Studio product smoke build against the repository-owned Qt prefix |
