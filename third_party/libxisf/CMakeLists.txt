@@ -17,6 +17,13 @@ option(USE_BUNDLED_LIBS "Use bundled LZ4 PugiXML and Zlib. You can still exclude
 cmake_dependent_option(USE_BUNDLED_LZ4 "Use bundled LZ4" ON "USE_BUNDLED_LIBS" OFF)
 cmake_dependent_option(USE_BUNDLED_PUGIXML "Use bundled PugiXML" ON "USE_BUNDLED_LIBS" OFF)
 cmake_dependent_option(USE_BUNDLED_ZLIB "Use bundled Zlib" ON "USE_BUNDLED_LIBS" OFF)
+option(LIBXISF_USE_ZSTD "Enable optional Zstandard compression support" ON)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(LIBXISF_BUILD_TESTING_DEFAULT ON)
+else()
+    set(LIBXISF_BUILD_TESTING_DEFAULT OFF)
+endif()
+option(LIBXISF_BUILD_TESTING "Build LibXISF tests" ${LIBXISF_BUILD_TESTING_DEFAULT})
 
 find_package(PkgConfig)
 
@@ -94,11 +101,13 @@ endif(USE_BUNDLED_LIBS)
 
 set_target_properties(XISF PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
 
-pkg_check_modules(ZSTD libzstd IMPORTED_TARGET)
-if(ZSTD_FOUND)
-    target_compile_definitions(XISF PRIVATE HAVE_ZSTD)
-    target_link_libraries(XISF PUBLIC PkgConfig::ZSTD)
-endif(ZSTD_FOUND)
+if(LIBXISF_USE_ZSTD)
+    pkg_check_modules(ZSTD libzstd IMPORTED_TARGET)
+    if(ZSTD_FOUND)
+        target_compile_definitions(XISF PRIVATE HAVE_ZSTD)
+        target_link_libraries(XISF PUBLIC PkgConfig::ZSTD)
+    endif(ZSTD_FOUND)
+endif()
 
 if(BUILD_SHARED_LIBS)
     target_compile_definitions(XISF PRIVATE LIBXISF_LIBRARY)
@@ -124,14 +133,16 @@ configure_file(libxisf.pc.in libxisf.pc @ONLY)
 
 #testing
 
-enable_testing()
+if(LIBXISF_BUILD_TESTING)
+    enable_testing()
 
-add_executable(LibXISFTest
-    test/main.cpp
-    test/benchmark.cpp)
+    add_executable(LibXISFTest
+        test/main.cpp
+        test/benchmark.cpp)
 
-target_link_libraries(LibXISFTest XISF)
+    target_link_libraries(LibXISFTest XISF)
 
-add_test(NAME LibXISFTest        COMMAND LibXISFTest)
-add_test(NAME LibXISFTestRead    COMMAND LibXISFTest "${CMAKE_CURRENT_LIST_DIR}/test/test.xisf")
-add_test(NAME LibXISFTestReadLZ4 COMMAND LibXISFTest "${CMAKE_CURRENT_LIST_DIR}/test/test_lz4.xisf")
+    add_test(NAME LibXISFTest        COMMAND LibXISFTest)
+    add_test(NAME LibXISFTestRead    COMMAND LibXISFTest "${CMAKE_CURRENT_LIST_DIR}/test/test.xisf")
+    add_test(NAME LibXISFTestReadLZ4 COMMAND LibXISFTest "${CMAKE_CURRENT_LIST_DIR}/test/test_lz4.xisf")
+endif()

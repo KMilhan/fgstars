@@ -996,3 +996,4 @@ Append completed commits here as tickets land.
 | SSB-09B | this commit | Vendored libnova behind the existing NOVA CMake variable contract |
 | SSB-09C | this commit | Vendored CFITSIO behind the existing CFITSIO CMake variable contract |
 | SSB-09D | 2a71113bba | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
+| SSB-09E | this commit | Vendored LibXISF behind the existing LibXISF CMake target and variable contract |

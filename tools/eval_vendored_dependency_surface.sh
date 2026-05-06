@@ -33,6 +33,8 @@ check_file "third_party/cfitsio/licenses/License.txt" "cfitsio_license"
 check_file "third_party/cfitsio/fitsio.h" "cfitsio_header"
 check_file "third_party/wcslib/COPYING.LESSER" "wcslib_lgpl_license"
 check_file "third_party/wcslib/C/wcs.h" "wcslib_header"
+check_file "third_party/libxisf/LICENSE" "libxisf_license"
+check_file "third_party/libxisf/libxisf.h" "libxisf_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -61,6 +63,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_wcslib_config=on\n'
     else
         printf 'vendored_wcslib_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_LIBXISF:BOOL=ON$' "$cache"; then
+        printf 'vendored_libxisf_config=on\n'
+    else
+        printf 'vendored_libxisf_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -99,6 +108,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_wcslib_cache_refs=0\n'
     fi
+
+    if rg -q '^(LibXISF($|_)|PC_LibXISF|pkgcfg_lib_PC_LibXISF|FIND_PACKAGE_MESSAGE_DETAILS_LibXISF).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_libxisf_cache_refs_begin\n' >&2
+        rg -n '^(LibXISF($|_)|PC_LibXISF|pkgcfg_lib_PC_LibXISF|FIND_PACKAGE_MESSAGE_DETAILS_LibXISF).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_libxisf_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_libxisf_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -129,6 +147,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libwcs\.a|kstars_vendored_wcsli
     printf 'vendored_wcslib_build_target=present\n'
 else
     printf 'vendored_wcslib_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libXISF\.a|kstars_vendored_libxisf|third_party/libxisf' "${build_dir}/build.ninja"; then
+    printf 'vendored_libxisf_build_target=present\n'
+else
+    printf 'vendored_libxisf_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -166,6 +191,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libwcs\.so|/us
     fail=1
 else
     printf 'system_wcslib_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "${build_dir}/build.ninja"; then
+    printf 'system_libxisf_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_libxisf_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_libxisf_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

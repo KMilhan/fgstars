@@ -164,9 +164,9 @@ image-processing libraries from the system:
 - `libzstd.so.1`
 
 The configure cache still resolves several core source inputs from `/usr`,
-including INDI client libraries, LibRaw, LibXISF, OpenCV, StellarSolver, GSL,
-CURL, ZLIB, and Qt/KDE package directories. ERFA, libnova, CFITSIO, and WCSLIB
-now have repository-owned source inputs under `third_party/` for their
+including INDI client libraries, LibRaw, OpenCV, StellarSolver, GSL, CURL,
+ZLIB, and Qt/KDE package directories. ERFA, libnova, CFITSIO, WCSLIB, and
+LibXISF now have repository-owned source inputs under `third_party/` for their
 validated build paths.
 
 The runtime `ldd` surface can still show StellarSolver-owned astronomy stack

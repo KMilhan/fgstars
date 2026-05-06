@@ -48,6 +48,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "curl -L -o /tmp/wcslib-<version>.tar.bz2 https://www.atnf.csiro.au/computing/software/wcs/wcslib-releases/wcslib-<version>.tar.bz2; rm -rf third_party/wcslib; mkdir -p third_party/wcslib; tar -xjf /tmp/wcslib-<version>.tar.bz2 -C third_party/wcslib --strip-components=1; rm -rf third_party/wcslib/html third_party/wcslib/wcslib.pdf; find third_party/wcslib -type d -name RCS -prune -exec rm -rf {} +",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "libxisf",
+      "status": "vendored",
+      "upstreamUrl": "https://gitea.nouspiro.space/nou/libXISF.git",
+      "sourceRevision": "v0.2.13 / bfba76a39d2651719228841503b3a84cc5820362",
+      "archiveChecksum": null,
+      "licenseSummary": "GPL-3.0-or-later; see third_party/libxisf/LICENSE",
+      "localPatchesDir": "third_party/patches/libxisf",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/libxisf https://gitea.nouspiro.space/nou/libXISF.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }

@@ -54,6 +54,9 @@ public:
         std::memcpy(data(), ptr, size);
     }
     ByteArray(const ByteArray &d);
+    ByteArray(ByteArray &&d) noexcept = default;
+    ByteArray& operator=(const ByteArray &d) = default;
+    ByteArray& operator=(ByteArray &&d) noexcept = default;
     char& operator[](size_t i);
     const char& operator[](size_t i) const;
     char* data() { return &_data->at(0); }
@@ -408,7 +411,7 @@ public:
     Error() = default;
     explicit Error(const char *msg) : Error(std::string(msg)) {}
     explicit Error(const std::string &msg) : std::exception(), _msg(msg) {}
-    const char* what() const noexcept { return _msg.c_str(); }
+    const char* what() const noexcept override { return _msg.c_str(); }
 };
 
 class LIBXISF_EXPORT XISFModify
