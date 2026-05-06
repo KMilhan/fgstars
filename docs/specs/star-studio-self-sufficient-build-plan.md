@@ -1326,4 +1326,4 @@ Append completed commits here as tickets land.
 | SSB-12.15 | 5d4d7ac | Added a vendored static FFTW3 build for the INDI runtime |
 | SSB-12.16 | 7cfb719 | Reused repository-owned zlib sources for a static INDI runtime link |
 | SSB-12.17 | 7ffdec1 | Disabled QtCore liburing support in the repository-owned Qt prefix |
-| SSB-12.18 | this commit | Omitted XCB OpenGL integration plugins from the default portable bundle |
+| SSB-12.18 | 3574985 | Omitted XCB OpenGL integration plugins from the default portable bundle |
