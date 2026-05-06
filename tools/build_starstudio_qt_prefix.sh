@@ -13,6 +13,32 @@ qtsvg_source="${source_root}/qtsvg"
 qtbase_build="${build_root}/qtbase"
 qtsvg_build="${build_root}/qtsvg"
 absolute_prefix=$(realpath -m "$prefix")
+configure_stamp="${qtbase_build}/starstudio-configure-args.txt"
+
+qtbase_configure_args=(
+    -prefix "$absolute_prefix"
+    -release
+    -shared
+    -opensource
+    -confirm-license
+    -nomake examples
+    -nomake tests
+    -warnings-are-errors
+    -ccache
+    -qt-doubleconversion
+    -qt-freetype
+    -qt-harfbuzz
+    -qt-libjpeg
+    -qt-libpng
+    -qt-pcre
+    -qt-sqlite
+    -qt-zlib
+    --
+    -DQT_BUILD_EXAMPLES=OFF
+    -DQT_BUILD_TESTS=OFF
+    -DFEATURE_cups=OFF
+    -DFEATURE_gtk3=OFF
+)
 
 if [[ ! -x "${qtbase_source}/configure" ]]; then
     printf 'missing_qtbase_configure=%s\n' "${qtbase_source}/configure" >&2
@@ -33,23 +59,20 @@ printf 'qt_prefix_dir=%s\n' "$absolute_prefix"
 
 mkdir -p "$qtbase_build"
 
+desired_configure_args=$(printf '%s\n' "${qtbase_configure_args[@]}")
+if [[ -f "${qtbase_build}/CMakeCache.txt" ]] \
+   && [[ ! -f "$configure_stamp" || "$(cat "$configure_stamp")" != "$desired_configure_args" ]]; then
+    printf 'qt_prefix_reconfigure=configure_args_changed\n'
+    rm -rf "$qtbase_build" "$qtsvg_build" "$absolute_prefix"
+    mkdir -p "$qtbase_build"
+fi
+
 if [[ ! -f "${qtbase_build}/CMakeCache.txt" ]]; then
     (
         cd "$qtbase_build"
-        "${REPO_ROOT}/${qtbase_source}/configure" \
-            -prefix "$absolute_prefix" \
-            -release \
-            -shared \
-            -opensource \
-            -confirm-license \
-            -nomake examples \
-            -nomake tests \
-            -warnings-are-errors \
-            -ccache \
-            -- \
-            -DQT_BUILD_EXAMPLES=OFF \
-            -DQT_BUILD_TESTS=OFF
+        "${REPO_ROOT}/${qtbase_source}/configure" "${qtbase_configure_args[@]}"
     )
+    printf '%s\n' "${qtbase_configure_args[@]}" > "$configure_stamp"
 fi
 
 cmake --build "$qtbase_build" --parallel "$(nproc)"

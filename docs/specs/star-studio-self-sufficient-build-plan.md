@@ -1111,6 +1111,16 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.4` by keeping the GTK3 Qt platform theme plugin out of the
   default portable bundle, because it brings a large host GTK stack into an
   otherwise Qt-owned Star Studio runtime.
+- Land `SSB-12.5` by configuring the repository-owned Qt prefix to prefer Qt's
+  bundled zlib, DoubleConversion, FreeType, HarfBuzz, libjpeg, libpng, PCRE2,
+  and SQLite implementations, disabling CUPS and GTK3 at configure time, and
+  reconfiguring the prefix automatically when the Star Studio configure
+  contract changes.
+- Add a follow-up release gate that fails if Qt's `config.summary` regresses to
+  system zlib, DoubleConversion, FreeType, HarfBuzz, libjpeg, libpng, PCRE2, or
+  SQLite. GCC 16 currently still reports warnings while building upstream Qt
+  sources even with `-warnings-are-errors`; track that as external-source
+  warning debt before claiming the whole self-sufficient build goal complete.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1259,5 +1269,6 @@ Append completed commits here as tickets land.
 | SSB-12.0 | 5a8d6b57cc | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
 | SSB-12.1 | be51a041de | Bundled the vendored INDI simulator runtime into the portable release layout |
 | SSB-12.2 | 33a127a84 | Pointed the bundled INDI runtime at repo-owned astronomy/image archives and added system-link regression gates |
-| SSB-12.3 | this commit | Added a release-wide ELF dependency surface audit for the portable bundle |
-| SSB-12.4 | this commit | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |
+| SSB-12.3 | 7e87946824 | Added a release-wide ELF dependency surface audit for the portable bundle |
+| SSB-12.4 | 7e87946824 | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |
+| SSB-12.5 | this commit | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
