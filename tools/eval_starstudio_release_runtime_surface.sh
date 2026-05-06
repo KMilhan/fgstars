@@ -9,6 +9,7 @@ bundle_root_abs=$(realpath -m "$bundle_root")
 fail=0
 
 forbidden_core_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libtheora|libtheoradec|libtheoraenc|libogg)'
+forbidden_desktop_runtime_regex='^(libglib-2[.]0|libgobject-2[.]0|libgthread-2[.]0|libgudev-1[.]0|libpcre2-8|libicu|libb2|libmd4c)'
 
 declare -A system_libraries=()
 declare -A bundled_libraries=()
@@ -86,7 +87,10 @@ for path in "${elf_paths[@]}"; do
 
         if [[ "$canonical_path" == /usr/lib/* || "$canonical_path" == /usr/lib64/* ]]; then
             system_libraries["$parsed_name $canonical_path"]=1
-            if [[ "$parsed_name" == libKF6* || "$parsed_name" == libQt6* || "$parsed_name" =~ $forbidden_core_regex ]]; then
+            if [[ "$parsed_name" == libKF6* ||
+                  "$parsed_name" == libQt6* ||
+                  "$parsed_name" =~ $forbidden_core_regex ||
+                  "$parsed_name" =~ $forbidden_desktop_runtime_regex ]]; then
                 printf 'release_forbidden_system_link=%s %s %s\n' "$path" "$parsed_name" "$canonical_path" >&2
                 fail=1
             fi

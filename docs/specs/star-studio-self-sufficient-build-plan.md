@@ -1132,6 +1132,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.9` by keeping optional platform input context plugins out of the
   default portable bundle. They may be added later by an explicit desktop
   integration profile, but they should not expand the baseline runtime surface.
+- Land `SSB-12.10` by promoting the removed host desktop support stack to a
+  release audit failure. GLib, GObject, GThread, GUDev, PCRE2, ICU, libb2, and
+  libmd4c must not quietly re-enter the default portable bundle.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1286,4 +1289,5 @@ Append completed commits here as tickets land.
 | SSB-12.6 | 53a4cf30a | Added a release gate for Qt prefix `config.summary` bundled-library regressions |
 | SSB-12.7 | f5f37f1b | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |
 | SSB-12.8 | 301c2f6b | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
-| SSB-12.9 | this commit | Omitted optional platform input context plugins from the default portable desktop bundle |
+| SSB-12.9 | 3e812dbd | Omitted optional platform input context plugins from the default portable desktop bundle |
+| SSB-12.10 | this commit | Failed the release audit if removed host desktop support libraries re-enter the bundle |
