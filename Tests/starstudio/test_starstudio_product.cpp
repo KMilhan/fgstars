@@ -6,6 +6,9 @@
 
 #include "starstudio/feedback.h"
 #include "starstudio/assets.h"
+#include "starstudio/astro.h"
+#include "starstudio/capture.h"
+#include "starstudio/devices.h"
 #include "starstudio/runtime.h"
 #include "starstudio/settings.h"
 #include "starstudio/shellwindow.h"
@@ -35,6 +38,7 @@ class TestStarStudioProduct : public QObject
         void settingsPersistAcrossTwoLaunches();
         void feedbackUsesStarStudioLanguage();
         void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
+        void coreModelsStayStarStudioOwned();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void exposesDeviceConnectionSurface();
@@ -134,6 +138,23 @@ void TestStarStudioProduct::catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch(
     QCOMPARE(manifestDocument.object().value(QStringLiteral("optionalDownloadAvailable")).toBool(), false);
 }
 
+void TestStarStudioProduct::coreModelsStayStarStudioOwned()
+{
+    const auto captureState = StarStudio::defaultCaptureWorkspaceState();
+    QCOMPARE(captureState.title, QStringLiteral("Image Workspace"));
+    QCOMPARE(captureState.placeholderText, QStringLiteral("No image loaded"));
+    QVERIFY(captureState.minimumWidth >= 720);
+
+    const auto devices = StarStudio::defaultDeviceStatuses();
+    QCOMPARE(devices.size(), 3);
+    QCOMPARE(devices.first().displayName, QStringLiteral("Camera"));
+    QVERIFY(devices.last().stateText.contains(QStringLiteral("User setting")));
+
+    const auto site = StarStudio::defaultSiteStatus();
+    QCOMPARE(site.source, StarStudio::SiteSource::UserSetting);
+    QVERIFY(StarStudio::siteStatusText(site).contains(QStringLiteral("Site:")));
+}
+
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
 {
     QTemporaryDir bundleRoot;
@@ -187,6 +208,10 @@ void TestStarStudioProduct::exposesDeviceConnectionSurface()
     auto *detail = window.findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
     QVERIFY(detail != nullptr);
     QVERIFY(detail->text().contains(QStringLiteral("driver default")));
+
+    auto *site = window.findChild<QLabel *>(QStringLiteral("starStudioSiteStatusL"));
+    QVERIFY(site != nullptr);
+    QVERIFY(site->text().contains(QStringLiteral("User setting")));
 
     auto *feedback = window.findChild<QLabel *>(QStringLiteral("starStudioInlineFeedbackL"));
     QVERIFY(feedback != nullptr);

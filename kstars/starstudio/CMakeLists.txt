@@ -12,6 +12,27 @@ add_library(starstudio_runtime STATIC
 target_include_directories(starstudio_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(starstudio_runtime PUBLIC Qt::Core starstudio_translation)
 
+add_library(starstudio_astro STATIC
+    astro.cpp
+    astro.h
+)
+target_include_directories(starstudio_astro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_astro PUBLIC Qt::Core starstudio_translation)
+
+add_library(starstudio_capture STATIC
+    capture.cpp
+    capture.h
+)
+target_include_directories(starstudio_capture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_capture PUBLIC Qt::Core starstudio_translation)
+
+add_library(starstudio_devices STATIC
+    devices.cpp
+    devices.h
+)
+target_include_directories(starstudio_devices PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_devices PUBLIC Qt::Core starstudio_astro starstudio_translation)
+
 add_library(starstudio_settings STATIC
     settings.cpp
     settings.h
@@ -38,7 +59,7 @@ add_library(starstudio_ui STATIC
     workspace.h
 )
 target_include_directories(starstudio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_assets starstudio_feedback starstudio_settings starstudio_translation)
+target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_assets starstudio_astro starstudio_capture starstudio_devices starstudio_feedback starstudio_settings starstudio_translation)
 
 add_library(starstudio_shell STATIC
     shellwindow.cpp

@@ -7,6 +7,9 @@
 #include "workspace.h"
 
 #include "assets.h"
+#include "astro.h"
+#include "capture.h"
+#include "devices.h"
 #include "feedback.h"
 #include "settings.h"
 #include "translation.h"
@@ -59,25 +62,26 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     rootLayout->setContentsMargins(18, 18, 18, 18);
     rootLayout->setSpacing(18);
 
+    const auto captureState = defaultCaptureWorkspaceState();
+
     auto *workspace = new QFrame;
     workspace->setObjectName(QStringLiteral("starStudioImageWorkspace"));
     workspace->setFrameShape(QFrame::StyledPanel);
-    workspace->setMinimumSize(720, 480);
+    workspace->setMinimumSize(captureState.minimumWidth, 480);
 
     auto *workspaceLayout = new QVBoxLayout(workspace);
     workspaceLayout->setContentsMargins(18, 18, 18, 18);
     workspaceLayout->setSpacing(12);
 
-    auto *workspaceTitle = new QLabel(StarStudio::userText("Image Workspace"));
+    auto *workspaceTitle = new QLabel(captureState.title);
     workspaceTitle->setObjectName(QStringLiteral("workspaceTitleL"));
-    workspaceTitle->setAccessibleName(StarStudio::userText("Image Workspace"));
-    workspaceTitle->setAccessibleDescription(
-        StarStudio::userText("Primary workspace for capture preview and frame inspection."));
+    workspaceTitle->setAccessibleName(captureState.title);
+    workspaceTitle->setAccessibleDescription(captureState.accessibleDescription);
 
-    auto *preview = new QLabel(StarStudio::userText("No image loaded"));
+    auto *preview = new QLabel(captureState.placeholderText);
     preview->setObjectName(QStringLiteral("starStudioImagePreviewPlaceholder"));
     preview->setAlignment(Qt::AlignCenter);
-    preview->setMinimumHeight(360);
+    preview->setMinimumHeight(captureState.previewMinimumHeight);
     preview->setFrameShape(QFrame::StyledPanel);
 
     workspaceLayout->addWidget(workspaceTitle);
@@ -113,12 +117,16 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     auto *deviceLayout = new QVBoxLayout(deviceListWidget);
     deviceLayout->setContentsMargins(0, 0, 0, 0);
     deviceLayout->setSpacing(8);
-    deviceLayout->addWidget(deviceRow(StarStudio::userText("Camera"), StarStudio::userText("Not connected")));
-    deviceLayout->addWidget(deviceRow(StarStudio::userText("Mount"), StarStudio::userText("Not connected")));
-    deviceLayout->addWidget(deviceRow(StarStudio::userText("GPS"), StarStudio::userText("Not connected")));
+    for (const auto &device : defaultDeviceStatuses())
+    {
+        deviceLayout->addWidget(deviceRow(device.displayName, device.stateText));
+    }
 
     auto *detailLabel = panelLabel(deviceDiagnosticsText(devicePreference));
     detailLabel->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
+
+    auto *siteLabel = panelLabel(siteStatusText(defaultSiteStatus()));
+    siteLabel->setObjectName(QStringLiteral("starStudioSiteStatusL"));
 
     auto *feedbackLabel = panelLabel(inlineFeedbackText(deviceConnectionMessage(
                                          StarStudio::userText("Camera"),
@@ -136,6 +144,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     sessionLayout->addWidget(editButton);
     sessionLayout->addWidget(deviceListWidget);
     sessionLayout->addWidget(detailLabel);
+    sessionLayout->addWidget(siteLabel);
     sessionLayout->addWidget(feedbackLabel);
     sessionLayout->addWidget(assetLabel);
     sessionLayout->addStretch(1);
