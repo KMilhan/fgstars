@@ -9,7 +9,7 @@ bundle_root_abs=$(realpath -m "$bundle_root")
 fail=0
 
 forbidden_core_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libev|libcurl|libjpeg|libfftw3|libz[.]so|libtheora|libtheoradec|libtheoraenc|libogg)'
-forbidden_desktop_runtime_regex='^(libglib-2[.]0|libgobject-2[.]0|libgthread-2[.]0|libgudev-1[.]0|libpcre2-8|libicu|libb2|libmd4c|libzstd|liburing)'
+forbidden_desktop_runtime_regex='^(libglib-2[.]0|libgobject-2[.]0|libgthread-2[.]0|libgudev-1[.]0|libpcre2-8|libicu|libb2|libmd4c|libzstd|liburing|libxcb-glx)'
 
 declare -A system_libraries=()
 declare -A bundled_libraries=()

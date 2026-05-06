@@ -58,13 +58,13 @@ required_plugins=(
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
     sqldrivers/libqsqlite.so
-    xcbglintegrations/libqxcb-egl-integration.so
-    xcbglintegrations/libqxcb-glx-integration.so
 )
 
 omitted_optional_plugins=(
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
+    xcbglintegrations/libqxcb-egl-integration.so
+    xcbglintegrations/libqxcb-glx-integration.so
 )
 
 excluded_plugins=(

@@ -1157,6 +1157,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.17` by disabling QtCore liburing support in the repository-owned
   Qt prefix. The default product shell does not need liburing-specific file I/O,
   and the release audit now fails if host liburing returns.
+- Land `SSB-12.18` by omitting Qt's XCB OpenGL integration plugins from the
+  default portable bundle. The Star Studio shell is QWidget/raster-first, and
+  the release audit now fails if the GLX-only `libxcb-glx` runtime returns.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1322,4 +1325,5 @@ Append completed commits here as tickets land.
 | SSB-12.14 | 20a87a4 | Reused the repository-owned Qt bundled libjpeg for the INDI runtime |
 | SSB-12.15 | 5d4d7ac | Added a vendored static FFTW3 build for the INDI runtime |
 | SSB-12.16 | 7cfb719 | Reused repository-owned zlib sources for a static INDI runtime link |
-| SSB-12.17 | this commit | Disabled QtCore liburing support in the repository-owned Qt prefix |
+| SSB-12.17 | 7ffdec1 | Disabled QtCore liburing support in the repository-owned Qt prefix |
+| SSB-12.18 | this commit | Omitted XCB OpenGL integration plugins from the default portable bundle |

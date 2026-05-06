@@ -80,13 +80,13 @@ required_product_plugins=(
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
     sqldrivers/libqsqlite.so
-    xcbglintegrations/libqxcb-egl-integration.so
-    xcbglintegrations/libqxcb-glx-integration.so
 )
 
 optional_bundle_candidates=(
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
+    xcbglintegrations/libqxcb-egl-integration.so
+    xcbglintegrations/libqxcb-glx-integration.so
 )
 
 excluded_bundle_candidates=(
