@@ -1116,11 +1116,12 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   and SQLite implementations, disabling CUPS and GTK3 at configure time, and
   reconfiguring the prefix automatically when the Star Studio configure
   contract changes.
-- Add a follow-up release gate that fails if Qt's `config.summary` regresses to
-  system zlib, DoubleConversion, FreeType, HarfBuzz, libjpeg, libpng, PCRE2, or
-  SQLite. GCC 16 currently still reports warnings while building upstream Qt
-  sources even with `-warnings-are-errors`; track that as external-source
-  warning debt before claiming the whole self-sufficient build goal complete.
+- Land `SSB-12.6` by adding a `qt-prefix-config` release gate that fails if
+  Qt's `config.summary` regresses to system zlib, DoubleConversion, FreeType,
+  HarfBuzz, libjpeg, libpng, PCRE2, SQLite, CUPS, or GTK3. GCC 16 currently
+  still reports warnings while building upstream Qt sources even with
+  `-warnings-are-errors`; track that as external-source warning debt before
+  claiming the whole self-sufficient build goal complete.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1271,4 +1272,5 @@ Append completed commits here as tickets land.
 | SSB-12.2 | 33a127a84 | Pointed the bundled INDI runtime at repo-owned astronomy/image archives and added system-link regression gates |
 | SSB-12.3 | 7e87946824 | Added a release-wide ELF dependency surface audit for the portable bundle |
 | SSB-12.4 | 7e87946824 | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |
-| SSB-12.5 | this commit | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
+| SSB-12.5 | 3f2316a5a | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
+| SSB-12.6 | this commit | Added a release gate for Qt prefix `config.summary` bundled-library regressions |

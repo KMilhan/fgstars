@@ -128,6 +128,10 @@ pub fn build(b: *std.Build) void {
     qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
+    const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });
+    qt_prefix_config_cmd.step.dependOn(&qt_prefix_cmd.step);
+    const qt_prefix_config_step = b.step("qt-prefix-config", "Verify the repository-owned Qt prefix avoids host image/text/runtime libraries");
+    qt_prefix_config_step.dependOn(&qt_prefix_config_cmd.step);
     const qt_prefix_plugin_copy_cmd = b.addSystemCommand(&.{
         "bash", "-lc",
         "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/copy_starstudio_qt_plugins.sh zig-out/plugins",
@@ -279,6 +283,7 @@ pub fn build(b: *std.Build) void {
     const release_step = b.step("release", "Build and verify the portable Star Studio bundle under zig-out");
     release_step.dependOn(&zig_native_product_audit_cmd.step);
     release_step.dependOn(&runtime_contract_cmd.step);
+    release_step.dependOn(&qt_prefix_config_cmd.step);
     release_step.dependOn(&qt_runtime_surface_cmd.step);
     release_step.dependOn(&indi_runtime_bundle_cmd.step);
     release_step.dependOn(&release_runtime_surface_cmd.step);
