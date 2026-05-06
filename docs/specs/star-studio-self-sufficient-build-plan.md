@@ -965,6 +965,14 @@ Qt binaries with repository-owned Qt build outputs.
 - A strict Qt runtime plugin step passes after bundling is introduced.
 - Non-headless UI tests still pass using the bundled plugin layout.
 
+**Gate:**
+
+```bash
+zig build
+zig build qt-runtime-bundle
+zig build test-ui
+```
+
 #### SSB-10D: Build Minimal Qt From Repository-Owned Sources
 
 **Purpose:** Replace host Qt development packages with repository-owned Qt
@@ -1145,4 +1153,5 @@ Append completed commits here as tickets land.
 | SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |
 | SSB-09I | 139e71d4a8 | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
 | SSB-10A | 3562117bae | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
-| SSB-10B | this commit | Added pinned Qt source archive records and patch-note gates |
+| SSB-10B | c567ecceb0 | Added pinned Qt source archive records and patch-note gates |
+| SSB-10C | this commit | Bundled transitional Qt runtime plugins under `zig-out/plugins` and added a strict plugin gate |

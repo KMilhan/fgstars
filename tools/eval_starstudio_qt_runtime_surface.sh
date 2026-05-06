@@ -49,21 +49,21 @@ required_runtime_libs=(
 
 required_product_plugins=(
     platforms/libqxcb.so
+    platforms/libqwayland.so
     imageformats/libqgif.so
     imageformats/libqico.so
     imageformats/libqjpeg.so
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
+    sqldrivers/libqsqlite.so
     xcbglintegrations/libqxcb-egl-integration.so
     xcbglintegrations/libqxcb-glx-integration.so
 )
 
 optional_bundle_candidates=(
-    platforms/libqwayland.so
     platformthemes/libqgtk3.so
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
-    sqldrivers/libqsqlite.so
 )
 
 print_qt_libraries_for_binary() {

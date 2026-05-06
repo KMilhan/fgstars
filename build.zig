@@ -39,12 +39,17 @@ pub fn build(b: *std.Build) void {
     });
     b.getInstallStep().dependOn(&installed_runtime_data.step);
 
+    const qt_plugin_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_plugins.sh", "zig-out/plugins" });
+    qt_plugin_bundle_cmd.step.dependOn(&installed_binary.step);
+    qt_plugin_bundle_cmd.step.dependOn(&installed_runtime_data.step);
+
     const configure_step = b.step("configure", "Configure the legacy CMake backend");
     configure_step.dependOn(&configure_cmd.step);
 
     const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
     build_step.dependOn(&installed_binary.step);
     build_step.dependOn(&installed_runtime_data.step);
+    build_step.dependOn(&qt_plugin_bundle_cmd.step);
     b.default_step = build_step;
 
     const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
@@ -55,9 +60,10 @@ pub fn build(b: *std.Build) void {
     const legacy_install_step = b.step("legacy-install", "Run the legacy CMake install backend");
     legacy_install_step.dependOn(&install_cmd.step);
 
-    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("\"{s}/starstudio\"", .{b.exe_dir}) });
+    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("QT_PLUGIN_PATH=\"zig-out/plugins${{QT_PLUGIN_PATH:+:${{QT_PLUGIN_PATH}}}}\" \"{s}/starstudio\"", .{b.exe_dir}) });
     run_cmd.step.dependOn(&installed_binary.step);
     run_cmd.step.dependOn(&installed_runtime_data.step);
+    run_cmd.step.dependOn(&qt_plugin_bundle_cmd.step);
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
@@ -141,6 +147,11 @@ pub fn build(b: *std.Build) void {
     qt_runtime_surface_cmd.step.dependOn(&installed_runtime_data.step);
     const qt_runtime_surface_step = b.step("qt-runtime-surface", "Report the current Star Studio Qt runtime and plugin surface");
     qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
+
+    const qt_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh", "--fail-on-missing-bundle" });
+    qt_runtime_bundle_cmd.step.dependOn(&qt_plugin_bundle_cmd.step);
+    const qt_runtime_bundle_step = b.step("qt-runtime-bundle", "Verify the bundled Star Studio Qt runtime plugins");
+    qt_runtime_bundle_step.dependOn(&qt_runtime_bundle_cmd.step);
 
     const kde_free_step = b.step("check-kde-free", "Fail if the current Star Studio target surface uses KDE Frameworks");
     kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh", "--fail-on-violation" }).step);
