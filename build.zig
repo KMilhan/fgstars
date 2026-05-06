@@ -95,7 +95,7 @@ pub fn build(b: *std.Build) void {
     dependency_surface_cmd.step.dependOn(&configure_cmd.step);
 
     const astro_deps_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --build \"{s}\" --target kstars_vendored_erfa kstars_vendored_nova kstars_vendored_cfitsio kstars_vendored_wcslib kstars_vendored_libxisf kstars_vendored_libraw kstars_vendored_stellarsolver kstars_vendored_opencv -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
+        "cmake --build \"{s}\" --target kstars_vendored_erfa kstars_vendored_nova kstars_vendored_cfitsio kstars_vendored_wcslib kstars_vendored_libxisf kstars_vendored_libraw kstars_vendored_gsl kstars_vendored_stellarsolver kstars_vendored_opencv -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
         .{ build_dir, build_dir },
     ) });
     astro_deps_cmd.step.dependOn(&configure_cmd.step);

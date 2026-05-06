@@ -42,6 +42,9 @@ check_file "third_party/patches/libraw/README.md" "libraw_local_patches"
 check_file "third_party/stellarsolver/LICENSE" "stellarsolver_license"
 check_file "third_party/stellarsolver/stellarsolver/stellarsolver.h" "stellarsolver_header"
 check_file "third_party/patches/stellarsolver/README.md" "stellarsolver_local_patches"
+check_file "third_party/gsl/COPYING" "gsl_license"
+check_file "third_party/gsl/gsl_math.h" "gsl_core_header"
+check_file "third_party/patches/gsl/README.md" "gsl_local_patches"
 check_file "third_party/opencv/LICENSE" "opencv_license"
 check_file "third_party/opencv/modules/core/include/opencv2/core.hpp" "opencv_core_header"
 check_file "third_party/patches/opencv/README.md" "opencv_local_patches"
@@ -94,6 +97,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_stellarsolver_config=on\n'
     else
         printf 'vendored_stellarsolver_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_GSL:BOOL=ON$' "$cache"; then
+        printf 'vendored_gsl_config=on\n'
+    else
+        printf 'vendored_gsl_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -167,6 +177,15 @@ if [[ -f "$cache" ]]; then
         printf 'system_stellarsolver_cache_refs=0\n'
     fi
 
+    if rg -q '^(GSL($|_)|pkgcfg_lib_GSL|FIND_PACKAGE_MESSAGE_DETAILS_GSL).*([/\[]/usr/include($|[\]])|/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so)' "$cache"; then
+        printf 'system_gsl_cache_refs_begin\n' >&2
+        rg -n '^(GSL($|_)|pkgcfg_lib_GSL|FIND_PACKAGE_MESSAGE_DETAILS_GSL).*([/\[]/usr/include($|[\]])|/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so)' "$cache" >&2 || true
+        printf 'system_gsl_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_gsl_cache_refs=0\n'
+    fi
+
     if rg -q '^(OpenCV($|_)|FIND_PACKAGE_MESSAGE_DETAILS_OpenCV).*[/\[]/usr/(include|lib|lib64|lib/cmake)' "$cache"; then
         printf 'system_opencv_cache_refs_begin\n' >&2
         rg -n '^(OpenCV($|_)|FIND_PACKAGE_MESSAGE_DETAILS_OpenCV).*[/\[]/usr/(include|lib|lib64|lib/cmake)' "$cache" >&2 || true
@@ -234,6 +253,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libstellarsolver6\.a|kstars_ven
     printf 'vendored_stellarsolver_build_target=present\n'
 else
     printf 'vendored_stellarsolver_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libgsl(cblas)?\.a|kstars_vendored_gsl|third_party/gsl' "${build_dir}/build.ninja"; then
+    printf 'vendored_gsl_build_target=present\n'
+else
+    printf 'vendored_gsl_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -305,6 +331,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libstellarsolv
     fail=1
 else
     printf 'system_stellarsolver_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "${build_dir}/build.ninja"; then
+    printf 'system_gsl_ninja_refs_begin\n' >&2
+    rg -n '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_gsl_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_gsl_ninja_refs=0\n'
 fi
 
 if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/opencv4|/usr/(lib|lib64)/libopencv_[^/[:space:]]*\.so|-lopencv_' "${build_dir}/build.ninja"; then

@@ -829,7 +829,9 @@ the vendored StellarSolver target.
 **Primary changes:**
 
 - Add repository-owned GSL source input pinned to a specific release.
-- Build only the GSL and CBLAS surfaces used by StellarSolver.
+- Build the official static GSL and CBLAS libraries from the pinned release
+  archive so KStars focus/statistics code and StellarSolver share the same
+  repository-owned target contract.
 - Replace `find_package(GSL REQUIRED)` resolution in the vendored
   StellarSolver path with repository-owned targets.
 - Extend the dependency-surface evaluator to fail on `/usr/include/gsl`,
@@ -1036,3 +1038,4 @@ Append completed commits here as tickets land.
 | SSB-09F | this commit | Vendored LibRaw behind the existing LibRaw CMake variable contract |
 | SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |
 | SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |
+| SSB-09I | this commit | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |

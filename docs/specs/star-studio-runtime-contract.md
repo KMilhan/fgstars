@@ -149,16 +149,14 @@ surface comes through Qt and system libraries:
 - `libzstd.so.1`
 
 The configure cache still resolves several core source inputs from `/usr`,
-including INDI client libraries, GSL, CURL, ZLIB, and Qt/KDE package
-directories. ERFA, libnova, CFITSIO, WCSLIB, LibXISF, LibRaw, StellarSolver,
-and OpenCV now have repository-owned source inputs under `third_party/` for
-their validated build paths.
+including INDI client libraries, CURL, ZLIB, and Qt/KDE package directories.
+ERFA, libnova, CFITSIO, WCSLIB, LibXISF, LibRaw, StellarSolver, GSL, and OpenCV
+now have repository-owned source inputs under `third_party/` for their
+validated build paths.
 
 KStarsLib-based tests should no longer expose the system StellarSolver shared
-library as the reason system CFITSIO or WCSLIB reappears. The Star Studio
-direct CMake and Ninja link surface is guarded by `zig build astro-deps`.
-GSL remains a documented system solver dependency until its own vendored slice
-lands.
+library as the reason system CFITSIO, WCSLIB, GSL, or CBLAS reappears. The Star
+Studio direct CMake and Ninja link surface is guarded by `zig build astro-deps`.
 
 ## INDI Runtime Boundary
 

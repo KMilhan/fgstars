@@ -748,6 +748,88 @@ else()
 endif()
 set_package_properties(WCSLIB PROPERTIES DESCRIPTION "World Coordinate System library" URL "https://www.atnf.csiro.au/people/mcalabre/WCS" TYPE REQUIRED PURPOSE "WCS enables KStars to read and process world coordinate systems in FITS header.")
 
+option(KSTARS_USE_VENDORED_GSL
+       "Build GSL from third_party/gsl instead of resolving a system package" ON)
+if(KSTARS_USE_VENDORED_GSL AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/gsl/configure")
+    get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+    foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+        if(KSTARS_CACHE_VARIABLE MATCHES "^(GSL($|_)|pkgcfg_lib_GSL|FIND_PACKAGE_MESSAGE_DETAILS_GSL)")
+            unset(${KSTARS_CACHE_VARIABLE} CACHE)
+        endif()
+    endforeach()
+    ProcessorCount(KSTARS_VENDORED_GSL_JOBS)
+    if(NOT KSTARS_VENDORED_GSL_JOBS OR KSTARS_VENDORED_GSL_JOBS EQUAL 0)
+        set(KSTARS_VENDORED_GSL_JOBS 1)
+    endif()
+    find_program(KSTARS_VENDORED_GSL_MAKE_PROGRAM NAMES make gmake REQUIRED)
+    set(KSTARS_VENDORED_GSL_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/gsl")
+    set(KSTARS_VENDORED_GSL_BINARY_DIR "${CMAKE_BINARY_DIR}/third_party/gsl-build")
+    set(KSTARS_VENDORED_GSL_PREFIX "${CMAKE_BINARY_DIR}/third_party/gsl-install")
+    set(KSTARS_VENDORED_GSL_INCLUDE_DIR "${KSTARS_VENDORED_GSL_PREFIX}/include")
+    set(KSTARS_VENDORED_GSL_LIBRARY "${KSTARS_VENDORED_GSL_PREFIX}/lib/libgsl.a")
+    set(KSTARS_VENDORED_GSL_CBLAS_LIBRARY "${KSTARS_VENDORED_GSL_PREFIX}/lib/libgslcblas.a")
+    file(MAKE_DIRECTORY
+        "${KSTARS_VENDORED_GSL_INCLUDE_DIR}"
+        "${KSTARS_VENDORED_GSL_PREFIX}/lib")
+    set(KSTARS_VENDORED_GSL_CONFIGURE_CFLAGS "-fPIC")
+    set(KSTARS_VENDORED_GSL_BUILD_CFLAGS "-fPIC -Werror")
+    ExternalProject_Add(kstars_vendored_gsl_project
+        SOURCE_DIR "${KSTARS_VENDORED_GSL_SOURCE_DIR}"
+        BINARY_DIR "${KSTARS_VENDORED_GSL_BINARY_DIR}"
+        INSTALL_DIR "${KSTARS_VENDORED_GSL_PREFIX}"
+        UPDATE_COMMAND ""
+        PATCH_COMMAND ""
+        CONFIGURE_COMMAND
+            ${CMAKE_COMMAND} -E env
+            "CC=${CMAKE_C_COMPILER}"
+            "CFLAGS=${KSTARS_VENDORED_GSL_CONFIGURE_CFLAGS}"
+            "${KSTARS_VENDORED_GSL_SOURCE_DIR}/configure"
+            "--prefix=${KSTARS_VENDORED_GSL_PREFIX}"
+            --disable-shared
+            --enable-static
+            --disable-dependency-tracking
+        BUILD_COMMAND
+            ${CMAKE_COMMAND} -E env
+            "CC=${CMAKE_C_COMPILER}"
+            "CFLAGS=${KSTARS_VENDORED_GSL_BUILD_CFLAGS}"
+            ${KSTARS_VENDORED_GSL_MAKE_PROGRAM} -j${KSTARS_VENDORED_GSL_JOBS}
+        INSTALL_COMMAND
+            ${CMAKE_COMMAND} -E env
+            "CC=${CMAKE_C_COMPILER}"
+            ${KSTARS_VENDORED_GSL_MAKE_PROGRAM} install
+        BUILD_BYPRODUCTS
+            "${KSTARS_VENDORED_GSL_LIBRARY}"
+            "${KSTARS_VENDORED_GSL_CBLAS_LIBRARY}")
+    add_custom_target(kstars_vendored_gsl DEPENDS kstars_vendored_gsl_project)
+    add_library(kstars_vendored_gslcblas_imported STATIC IMPORTED GLOBAL)
+    add_dependencies(kstars_vendored_gslcblas_imported kstars_vendored_gsl_project)
+    set_target_properties(kstars_vendored_gslcblas_imported PROPERTIES
+        IMPORTED_LOCATION "${KSTARS_VENDORED_GSL_CBLAS_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${KSTARS_VENDORED_GSL_INCLUDE_DIR}")
+    add_library(kstars_vendored_gsl_imported STATIC IMPORTED GLOBAL)
+    add_dependencies(kstars_vendored_gsl_imported kstars_vendored_gsl_project)
+    set_target_properties(kstars_vendored_gsl_imported PROPERTIES
+        IMPORTED_LOCATION "${KSTARS_VENDORED_GSL_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${KSTARS_VENDORED_GSL_INCLUDE_DIR}"
+        INTERFACE_LINK_LIBRARIES kstars_vendored_gslcblas_imported)
+    if(UNIX)
+        set_property(TARGET kstars_vendored_gsl_imported APPEND PROPERTY
+            INTERFACE_LINK_LIBRARIES m)
+    endif()
+    add_library(GSL::gsl ALIAS kstars_vendored_gsl_imported)
+    add_library(GSL::gslcblas ALIAS kstars_vendored_gslcblas_imported)
+    set(GSL_FOUND TRUE)
+    set(GSL_VERSION "2.8")
+    set(GSL_INCLUDE_DIR "${KSTARS_VENDORED_GSL_INCLUDE_DIR}")
+    set(GSL_INCLUDE_DIRS "${KSTARS_VENDORED_GSL_INCLUDE_DIR}")
+    set(GSL_LIBRARY "${KSTARS_VENDORED_GSL_LIBRARY}")
+    set(GSL_CBLAS_LIBRARY "${KSTARS_VENDORED_GSL_CBLAS_LIBRARY}")
+    set(GSL_LIBRARIES GSL::gsl)
+else()
+    find_package(GSL REQUIRED)
+endif()
+set_package_properties(GSL PROPERTIES DESCRIPTION "GNU Scientific Library" URL "https://www.gnu.org/software/gsl/" TYPE REQUIRED PURPOSE "GSL provides numerical routines used by focus fitting, robust statistics, and local solver math.")
+
 if (NOT ANDROID)
     option(KSTARS_USE_VENDORED_STELLARSOLVER
            "Build StellarSolver from third_party/stellarsolver instead of resolving a system package" ON)
