@@ -87,6 +87,7 @@ set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/modules" ${CMAKE_MODULE
 
 # N.B. The includes must be always before find_package(Qt6 ...)
 include(ExternalProject)
+include(ProcessorCount)
 include(ECMInstallIcons)
 include(ECMAddAppIcon)
 include(KDEInstallDirs6)
@@ -566,7 +567,97 @@ MACRO_BOOL_TO_01(LibRaw_FOUND HAVE_LIBRAW)
 set_package_properties(LibRaw PROPERTIES DESCRIPTION "Library for reading RAW files" URL "https://www.libraw.org/" TYPE OPTIONAL PURPOSE "Support for reading and displaying RAW files in KStars.")
 
 ## WCS Library
-find_package(WCSLIB)
+option(KSTARS_USE_VENDORED_WCSLIB
+       "Build WCSLIB from third_party/wcslib instead of resolving a system package" ON)
+if(KSTARS_USE_VENDORED_WCSLIB AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/wcslib/C/wcs.h")
+    get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+    foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+        if(KSTARS_CACHE_VARIABLE MATCHES "^(WCSLIB($|_)|PC_WCSLIB|pkgcfg_lib_PC_WCSLIB|FIND_PACKAGE_MESSAGE_DETAILS_WCSLIB)")
+            unset(${KSTARS_CACHE_VARIABLE} CACHE)
+        endif()
+    endforeach()
+    ProcessorCount(KSTARS_VENDORED_WCSLIB_JOBS)
+    if(NOT KSTARS_VENDORED_WCSLIB_JOBS)
+        set(KSTARS_VENDORED_WCSLIB_JOBS 1)
+    endif()
+    set(KSTARS_VENDORED_WCSLIB_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/wcslib")
+    set(KSTARS_VENDORED_WCSLIB_WORK_DIR "${CMAKE_BINARY_DIR}/third_party/wcslib-build-source")
+    set(KSTARS_VENDORED_WCSLIB_PREFIX "${CMAKE_BINARY_DIR}/third_party/wcslib-prefix")
+    find_program(KSTARS_VENDORED_WCSLIB_MAKE_PROGRAM NAMES make gmake REQUIRED)
+    set(KSTARS_VENDORED_WCSLIB_CONFIGURE_CFLAGS "-O2 -g -Wall -Wextra")
+    set(KSTARS_VENDORED_WCSLIB_BUILD_CFLAGS "${KSTARS_VENDORED_WCSLIB_CONFIGURE_CFLAGS} -Werror")
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        string(APPEND KSTARS_VENDORED_WCSLIB_BUILD_CFLAGS " -Wno-clobbered -Wno-unused-but-set-variable")
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+        string(APPEND KSTARS_VENDORED_WCSLIB_BUILD_CFLAGS " -Wno-unused-but-set-variable")
+    endif()
+    file(MAKE_DIRECTORY
+        "${KSTARS_VENDORED_WCSLIB_PREFIX}/include/wcslib-8.5"
+        "${KSTARS_VENDORED_WCSLIB_PREFIX}/lib")
+    ExternalProject_Add(kstars_vendored_wcslib_project
+        SOURCE_DIR "${KSTARS_VENDORED_WCSLIB_SOURCE_DIR}"
+        BINARY_DIR "${CMAKE_BINARY_DIR}/third_party/wcslib-project"
+        DOWNLOAD_COMMAND ""
+        UPDATE_COMMAND ""
+        PATCH_COMMAND ""
+        CONFIGURE_COMMAND
+            ${CMAKE_COMMAND} -E rm -rf "${KSTARS_VENDORED_WCSLIB_WORK_DIR}"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                    "${KSTARS_VENDORED_WCSLIB_SOURCE_DIR}"
+                    "${KSTARS_VENDORED_WCSLIB_WORK_DIR}"
+            COMMAND ${CMAKE_COMMAND} -E chdir "${KSTARS_VENDORED_WCSLIB_WORK_DIR}"
+                    ${CMAKE_COMMAND} -E env
+                    "CC=${CMAKE_C_COMPILER}"
+                    "CFLAGS=${KSTARS_VENDORED_WCSLIB_CONFIGURE_CFLAGS}"
+                    "${KSTARS_VENDORED_WCSLIB_WORK_DIR}/configure"
+                    "--prefix=${KSTARS_VENDORED_WCSLIB_PREFIX}"
+                    --disable-shared
+                    --disable-fortran
+                    --disable-utils
+                    --disable-flex
+                    --without-pgplot
+                    --without-cfitsio
+        BUILD_COMMAND
+            ${CMAKE_COMMAND} -E chdir "${KSTARS_VENDORED_WCSLIB_WORK_DIR}"
+            ${CMAKE_COMMAND} -E env
+            "CC=${CMAKE_C_COMPILER}"
+            ${KSTARS_VENDORED_WCSLIB_MAKE_PROGRAM} -C C -j${KSTARS_VENDORED_WCSLIB_JOBS} lib
+            "CFLAGS=${KSTARS_VENDORED_WCSLIB_BUILD_CFLAGS}"
+        INSTALL_COMMAND
+            ${CMAKE_COMMAND} -E chdir "${KSTARS_VENDORED_WCSLIB_WORK_DIR}"
+            ${KSTARS_VENDORED_WCSLIB_MAKE_PROGRAM} -C C install
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${KSTARS_VENDORED_WCSLIB_WORK_DIR}/wcsconfig.h"
+                    "${KSTARS_VENDORED_WCSLIB_WORK_DIR}/wcsconfig_f77.h"
+                    "${KSTARS_VENDORED_WCSLIB_PREFIX}/include/wcslib-8.5"
+        BUILD_BYPRODUCTS "${KSTARS_VENDORED_WCSLIB_PREFIX}/lib/libwcs.a")
+    add_custom_target(kstars_vendored_wcslib DEPENDS kstars_vendored_wcslib_project)
+    add_library(kstars_vendored_wcslib_imported STATIC IMPORTED GLOBAL)
+    add_dependencies(kstars_vendored_wcslib_imported kstars_vendored_wcslib_project)
+    set_target_properties(kstars_vendored_wcslib_imported PROPERTIES
+        IMPORTED_LOCATION "${KSTARS_VENDORED_WCSLIB_PREFIX}/lib/libwcs.a"
+        INTERFACE_INCLUDE_DIRECTORIES "${KSTARS_VENDORED_WCSLIB_PREFIX}/include/wcslib-8.5")
+    if(UNIX)
+        set_property(TARGET kstars_vendored_wcslib_imported PROPERTY
+            INTERFACE_LINK_LIBRARIES m)
+    endif()
+    add_library(WCSLIB::WCSLIB ALIAS kstars_vendored_wcslib_imported)
+    set(WCSLIB_FOUND TRUE)
+    set(WCSLIB_INCLUDE_DIR "${KSTARS_VENDORED_WCSLIB_PREFIX}/include/wcslib-8.5")
+    set(WCSLIB_LIBRARIES WCSLIB::WCSLIB)
+else()
+    find_package(WCSLIB)
+endif()
+if(TARGET StellarSolver::stellarsolver AND TARGET WCSLIB::WCSLIB)
+    get_target_property(KSTARS_STELLARSOLVER_LINK_LIBRARIES
+                        StellarSolver::stellarsolver INTERFACE_LINK_LIBRARIES)
+    if(KSTARS_STELLARSOLVER_LINK_LIBRARIES)
+        list(FILTER KSTARS_STELLARSOLVER_LINK_LIBRARIES EXCLUDE REGEX ".*libwcs\\.so.*")
+        list(PREPEND KSTARS_STELLARSOLVER_LINK_LIBRARIES WCSLIB::WCSLIB)
+        set_property(TARGET StellarSolver::stellarsolver
+                     PROPERTY INTERFACE_LINK_LIBRARIES "${KSTARS_STELLARSOLVER_LINK_LIBRARIES}")
+    endif()
+endif()
 set_package_properties(WCSLIB PROPERTIES DESCRIPTION "World Coordinate System library" URL "https://www.atnf.csiro.au/people/mcalabre/WCS" TYPE REQUIRED PURPOSE "WCS enables KStars to read and process world coordinate systems in FITS header.")
 
 ## XPlanet

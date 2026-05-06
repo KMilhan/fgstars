@@ -31,6 +31,8 @@ check_file "third_party/libnova/COPYING" "libnova_license"
 check_file "third_party/libnova/src/libnova/libnova.h" "libnova_header"
 check_file "third_party/cfitsio/licenses/License.txt" "cfitsio_license"
 check_file "third_party/cfitsio/fitsio.h" "cfitsio_header"
+check_file "third_party/wcslib/COPYING.LESSER" "wcslib_lgpl_license"
+check_file "third_party/wcslib/C/wcs.h" "wcslib_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -52,6 +54,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_cfitsio_config=on\n'
     else
         printf 'vendored_cfitsio_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_WCSLIB:BOOL=ON$' "$cache"; then
+        printf 'vendored_wcslib_config=on\n'
+    else
+        printf 'vendored_wcslib_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -81,6 +90,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_cfitsio_cache_refs=0\n'
     fi
+
+    if rg -q '^(WCSLIB($|_)|PC_WCSLIB|pkgcfg_lib_PC_WCSLIB|FIND_PACKAGE_MESSAGE_DETAILS_WCSLIB).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_wcslib_cache_refs_begin\n' >&2
+        rg -n '^(WCSLIB($|_)|PC_WCSLIB|pkgcfg_lib_PC_WCSLIB|FIND_PACKAGE_MESSAGE_DETAILS_WCSLIB).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_wcslib_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_wcslib_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -104,6 +122,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libcfitsio\.a|kstars_vendored_c
     printf 'vendored_cfitsio_build_target=present\n'
 else
     printf 'vendored_cfitsio_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libwcs\.a|kstars_vendored_wcslib|third_party/wcslib' "${build_dir}/build.ninja"; then
+    printf 'vendored_wcslib_build_target=present\n'
+else
+    printf 'vendored_wcslib_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -132,6 +157,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libcfitsio\.so
     fail=1
 else
     printf 'system_cfitsio_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "${build_dir}/build.ninja"; then
+    printf 'system_wcslib_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_wcslib_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_wcslib_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

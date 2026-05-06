@@ -164,16 +164,17 @@ image-processing libraries from the system:
 - `libzstd.so.1`
 
 The configure cache still resolves several core source inputs from `/usr`,
-including INDI client libraries, WCSLIB, LibRaw, LibXISF, OpenCV,
-StellarSolver, GSL, CURL, ZLIB, and Qt/KDE package directories. ERFA, libnova,
-and CFITSIO now have repository-owned source inputs under `third_party/` for
-their validated build paths.
+including INDI client libraries, LibRaw, LibXISF, OpenCV, StellarSolver, GSL,
+CURL, ZLIB, and Qt/KDE package directories. ERFA, libnova, CFITSIO, and WCSLIB
+now have repository-owned source inputs under `third_party/` for their
+validated build paths.
 
-The runtime `ldd` surface can still show `libcfitsio.so.10` while the product
-uses the system StellarSolver shared library because that library has its own
-runtime dependency on CFITSIO. The Star Studio direct CMake and Ninja link
-surface is guarded by `zig build astro-deps`; removing the remaining runtime
-CFITSIO entry depends on vendoring StellarSolver and its astronomy/image stack.
+The runtime `ldd` surface can still show StellarSolver-owned astronomy stack
+entries while the product uses the system StellarSolver shared library because
+that library has its own runtime dependencies. The Star Studio direct CMake and
+Ninja link surface is guarded by `zig build astro-deps`; removing the remaining
+runtime CFITSIO or WCSLIB entries depends on vendoring StellarSolver and its
+astronomy/image stack.
 
 ## INDI Runtime Boundary
 

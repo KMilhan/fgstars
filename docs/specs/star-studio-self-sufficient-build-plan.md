@@ -613,6 +613,51 @@ ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
 zig build check
 ```
 
+#### SSB-09D: Vendor WCSLIB CMake Target
+
+**Purpose:** Move FITS World Coordinate System parsing to repository-owned
+WCSLIB source while keeping the legacy `WCSLIB_*` CMake variable contract used
+by FITS, solver, and coordinate consumers.
+
+**Depends on:** SSB-09C.
+
+**Primary changes:**
+
+- Add WCSLIB 8.5 source under `third_party/wcslib` from the official release
+  archive and record its SHA-256 in `third_party/starstudio-dependencies.json`.
+- Build the C-only static library through an ExternalProject-backed
+  `kstars_vendored_wcslib` target.
+- Configure WCSLIB with `--disable-shared`, `--disable-fortran`,
+  `--disable-utils`, `--disable-flex`, `--without-pgplot`, and
+  `--without-cfitsio` so the target stays focused on Star Studio's WCS parser
+  need.
+- Run the actual WCSLIB C library build with warnings as errors and only
+  target-local generated-scanner warning exceptions.
+- Install only the C library and headers into the build prefix; do not install
+  upstream generated documentation.
+- Set `WCSLIB_INCLUDE_DIR` and `WCSLIB_LIBRARIES` to the vendored imported
+  target so existing consumers need no source changes.
+- Sanitize the system StellarSolver imported target link interface so direct
+  `libwcs.so` entries do not re-enter the Star Studio link surface.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds `libwcs.a`.
+- `tools/eval_vendored_dependency_surface.sh` reports no system WCSLIB cache
+  or Ninja references.
+- FITS data tests build and run against the vendored WCSLIB target.
+- Runtime contract notes that system StellarSolver may still load its own WCS
+  runtime dependency until StellarSolver is vendored.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target testfitsdata -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
+zig build check
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
@@ -794,3 +839,4 @@ Append completed commits here as tickets land.
 | SSB-09A | this commit | Vendored ERFA as the first astronomy dependency slice and added a system-resolution guard |
 | SSB-09B | this commit | Vendored libnova behind the existing NOVA CMake variable contract |
 | SSB-09C | this commit | Vendored CFITSIO behind the existing CFITSIO CMake variable contract |
+| SSB-09D | this commit | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
