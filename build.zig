@@ -126,6 +126,7 @@ pub fn build(b: *std.Build) void {
     qt_source_tree_step.dependOn(&qt_source_tree_cmd.step);
     const qt_prefix_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_qt_prefix.sh", ".zig-cache/qt-build", ".zig-cache/qt-prefix", ".zig-cache/qt-src" });
     qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
+    indi_runtime_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });

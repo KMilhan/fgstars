@@ -386,6 +386,8 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             "-DGSL_LIBRARIES=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgsl.a|${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgslcblas.a|m"
             -DLibXISF_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/libxisf
             -DLibXISF_LIBRARY=${CMAKE_BINARY_DIR}/lib/libXISF.a
+            -DJPEG_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/.zig-cache/qt-prefix/include/QtJpeg
+            -DJPEG_LIBRARY=${CMAKE_SOURCE_DIR}/.zig-cache/qt-prefix/lib/libQt6BundledLibjpeg.a
             -DLIBEV_INCLUDE_DIR=${KSTARS_VENDORED_LIBEV_INCLUDE_DIR}
             -DLIBEV_LIBRARY=${KSTARS_VENDORED_LIBEV_LIBRARY}
             -DINDI_BUILD_SERVER=ON
