@@ -6,6 +6,8 @@
 
 #include "workspace.h"
 
+#include "translation.h"
+
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -63,12 +65,13 @@ QWidget *createWorkspaceWidget()
     workspaceLayout->setContentsMargins(18, 18, 18, 18);
     workspaceLayout->setSpacing(12);
 
-    auto *workspaceTitle = new QLabel(QStringLiteral("Image Workspace"));
+    auto *workspaceTitle = new QLabel(StarStudio::userText("Image Workspace"));
     workspaceTitle->setObjectName(QStringLiteral("workspaceTitleL"));
-    workspaceTitle->setAccessibleName(QStringLiteral("Image Workspace"));
-    workspaceTitle->setAccessibleDescription(QStringLiteral("Primary workspace for capture preview and frame inspection."));
+    workspaceTitle->setAccessibleName(StarStudio::userText("Image Workspace"));
+    workspaceTitle->setAccessibleDescription(
+        StarStudio::userText("Primary workspace for capture preview and frame inspection."));
 
-    auto *preview = new QLabel(QStringLiteral("No image loaded"));
+    auto *preview = new QLabel(StarStudio::userText("No image loaded"));
     preview->setObjectName(QStringLiteral("starStudioImagePreviewPlaceholder"));
     preview->setAlignment(Qt::AlignCenter);
     preview->setMinimumHeight(360);
@@ -87,19 +90,19 @@ QWidget *createWorkspaceWidget()
     sessionLayout->setContentsMargins(14, 14, 14, 14);
     sessionLayout->setSpacing(10);
 
-    auto *equipmentLabel = new QLabel(QStringLiteral("Star Studio Equipment"));
+    auto *equipmentLabel = new QLabel(StarStudio::userText("Star Studio Equipment"));
     equipmentLabel->setObjectName(QStringLiteral("starStudioEquipmentTitleL"));
 
-    auto *summaryLabel = panelLabel(QStringLiteral("No device list connected"));
+    auto *summaryLabel = panelLabel(StarStudio::userText("No device list connected"));
     summaryLabel->setObjectName(QStringLiteral("starStudioDeviceSummaryL"));
 
-    auto *connectButton = new QPushButton(QStringLiteral("Connect Devices"));
+    auto *connectButton = new QPushButton(StarStudio::userText("Connect Devices"));
     connectButton->setObjectName(QStringLiteral("starStudioConnectDevicesB"));
 
-    auto *addButton = new QPushButton(QStringLiteral("Add Devices..."));
+    auto *addButton = new QPushButton(StarStudio::userText("Add Devices..."));
     addButton->setObjectName(QStringLiteral("starStudioAddDeviceListB"));
 
-    auto *editButton = new QPushButton(QStringLiteral("Edit List..."));
+    auto *editButton = new QPushButton(StarStudio::userText("Edit List..."));
     editButton->setObjectName(QStringLiteral("starStudioEditDeviceListB"));
 
     auto *deviceList = new QWidget;
@@ -107,11 +110,11 @@ QWidget *createWorkspaceWidget()
     auto *deviceLayout = new QVBoxLayout(deviceList);
     deviceLayout->setContentsMargins(0, 0, 0, 0);
     deviceLayout->setSpacing(8);
-    deviceLayout->addWidget(deviceRow(QStringLiteral("Camera"), QStringLiteral("Not connected")));
-    deviceLayout->addWidget(deviceRow(QStringLiteral("Mount"), QStringLiteral("Not connected")));
-    deviceLayout->addWidget(deviceRow(QStringLiteral("GPS"), QStringLiteral("Not connected")));
+    deviceLayout->addWidget(deviceRow(StarStudio::userText("Camera"), StarStudio::userText("Not connected")));
+    deviceLayout->addWidget(deviceRow(StarStudio::userText("Mount"), StarStudio::userText("Not connected")));
+    deviceLayout->addWidget(deviceRow(StarStudio::userText("GPS"), StarStudio::userText("Not connected")));
 
-    auto *detailLabel = panelLabel(QStringLiteral("Select or connect a device list to see diagnostics."));
+    auto *detailLabel = panelLabel(StarStudio::userText("Select or connect a device list to see diagnostics."));
     detailLabel->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
 
     sessionLayout->addWidget(equipmentLabel);

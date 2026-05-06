@@ -36,7 +36,7 @@ else
     {
         rg -n 'target_link_libraries\((starstudio|starstudio_[A-Za-z0-9_]+)[^\n]*KF6::' \
             kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt build.zig || true
-        rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
+        rg -n 'KF6::|#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files|\b(x?i18n)[[:space:]]*\(' \
             kstars/starstudio build.zig \
             -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g 'CMakeLists.txt' -g '*.cmake' || true
     } | sort -u > "$tmp"

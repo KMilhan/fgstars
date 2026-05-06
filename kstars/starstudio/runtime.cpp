@@ -6,6 +6,8 @@
 
 #include "runtime.h"
 
+#include "translation.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -19,7 +21,7 @@ RuntimeState defaultRuntimeState()
     {
         .applicationName = QStringLiteral("starstudio"),
         .applicationVersion = QStringLiteral("0.1"),
-        .windowTitle = QStringLiteral("Star Studio"),
+        .windowTitle = userText("Star Studio"),
         .starStudioEntrypoint = true,
     };
 }

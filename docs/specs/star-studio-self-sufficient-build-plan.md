@@ -275,7 +275,7 @@ boundary before doing broad KDE replacement work.
 zig build
 zig build native-scout
 zig build check-kde-free
-ctest --test-dir .zig-cache/cmake-debug -R TestStarStudioProductBoundary --output-on-failure
+xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir .zig-cache/cmake-debug -R TestStarStudioProductBoundary --output-on-failure
 zig build test-ui
 ```
 
@@ -307,7 +307,9 @@ without `TestStarStudioProductBoundary`.
 
 ```bash
 zig build
+zig build native-scout
 zig build check-kde-free
+xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir .zig-cache/cmake-debug -R TestStarStudioProductBoundary --output-on-failure
 zig build test-ui
 ```
 
@@ -662,3 +664,4 @@ Append completed commits here as tickets land.
 | SSB-01 | this commit | Added report-mode KDE-free gate with optional fail mode |
 | SSB-02 | this commit | Added Qt-only Star Studio shell target and runtime boundary gate |
 | SSB-02A | this commit | Extracted Star Studio-owned runtime, UI, and shell product boundary libraries |
+| SSB-03 | this commit | Added Qt-backed Star Studio translation boundary and verifier coverage |

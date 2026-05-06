@@ -6,6 +6,7 @@
 
 #include "starstudio/runtime.h"
 #include "starstudio/shellwindow.h"
+#include "starstudio/translation.h"
 
 #include <QApplication>
 #include <QDir>
@@ -22,6 +23,7 @@ class TestStarStudioProduct : public QObject
 
     private slots:
         void appliesRuntimeIdentity();
+        void keepsVisibleTextOnQtTranslationBoundary();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void exposesDeviceConnectionSurface();
@@ -38,6 +40,12 @@ void TestStarStudioProduct::appliesRuntimeIdentity()
     QCOMPARE(app->applicationName(), QStringLiteral("starstudio"));
     QCOMPARE(app->applicationVersion(), QStringLiteral("0.1"));
     QCOMPARE(app->property("starStudioEntrypoint").toBool(), true);
+}
+
+void TestStarStudioProduct::keepsVisibleTextOnQtTranslationBoundary()
+{
+    QCOMPARE(StarStudio::userText("Image Workspace"), QStringLiteral("Image Workspace"));
+    QCOMPARE(StarStudio::userText("Connect Devices"), QStringLiteral("Connect Devices"));
 }
 
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
