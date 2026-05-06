@@ -362,7 +362,72 @@ if (NOT ANDROID)
 endif(NOT ANDROID)
 MACRO_BOOL_TO_01(StellarSolver_FOUND HAVE_STELLARSOLVER)
 
-find_package(Nova)
+option(KSTARS_USE_VENDORED_NOVA
+       "Build libnova from third_party/libnova instead of resolving a system package" ON)
+if(KSTARS_USE_VENDORED_NOVA AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libnova/src/libnova/libnova.h")
+    get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+    foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+        if(KSTARS_CACHE_VARIABLE MATCHES "^(NOVA($|_)|Nova($|_)|PC_NOVA|PC_Nova|pkgcfg_lib_PC_NOVA|FIND_PACKAGE_MESSAGE_DETAILS_Nova)")
+            unset(${KSTARS_CACHE_VARIABLE} CACHE)
+        endif()
+    endforeach()
+    set(KSTARS_VENDORED_NOVA_SOURCES
+        third_party/libnova/src/aberration.c
+        third_party/libnova/src/airmass.c
+        third_party/libnova/src/angular_separation.c
+        third_party/libnova/src/apparent_position.c
+        third_party/libnova/src/asteroid.c
+        third_party/libnova/src/comet.c
+        third_party/libnova/src/constellation.c
+        third_party/libnova/src/dynamical_time.c
+        third_party/libnova/src/earth.c
+        third_party/libnova/src/elliptic_motion.c
+        third_party/libnova/src/heliocentric_time.c
+        third_party/libnova/src/hyperbolic_motion.c
+        third_party/libnova/src/julian_day.c
+        third_party/libnova/src/jupiter.c
+        third_party/libnova/src/lunar.c
+        third_party/libnova/src/mars.c
+        third_party/libnova/src/mercury.c
+        third_party/libnova/src/neptune.c
+        third_party/libnova/src/nutation.c
+        third_party/libnova/src/parabolic_motion.c
+        third_party/libnova/src/parallax.c
+        third_party/libnova/src/pluto.c
+        third_party/libnova/src/precession.c
+        third_party/libnova/src/proper_motion.c
+        third_party/libnova/src/refraction.c
+        third_party/libnova/src/rise_set.c
+        third_party/libnova/src/saturn.c
+        third_party/libnova/src/sidereal_time.c
+        third_party/libnova/src/solar.c
+        third_party/libnova/src/transform.c
+        third_party/libnova/src/uranus.c
+        third_party/libnova/src/utility.c
+        third_party/libnova/src/venus.c
+        third_party/libnova/src/vsop87.c)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/third_party/libnova/src")
+    file(WRITE "${CMAKE_BINARY_DIR}/third_party/libnova/src/config.h"
+        "#pragma once\n"
+        "#define PACKAGE \"libnova\"\n"
+        "#define PACKAGE_VERSION \"0.16.0\"\n"
+        "#define VERSION \"0.16.0\"\n"
+        "#define HAVE_ROUND 1\n")
+    add_library(kstars_vendored_nova STATIC ${KSTARS_VENDORED_NOVA_SOURCES})
+    target_include_directories(kstars_vendored_nova PUBLIC
+        "${CMAKE_BINARY_DIR}/third_party/libnova/src"
+        "${CMAKE_SOURCE_DIR}/third_party/libnova/src")
+    target_compile_definitions(kstars_vendored_nova PUBLIC LIBNOVA_STATIC)
+    if(UNIX)
+        target_link_libraries(kstars_vendored_nova PUBLIC m)
+    endif()
+    add_library(Nova::Nova ALIAS kstars_vendored_nova)
+    set(NOVA_FOUND TRUE)
+    set(NOVA_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/third_party/libnova/src")
+    set(NOVA_LIBRARIES Nova::Nova)
+else()
+    find_package(Nova)
+endif()
 MACRO_BOOL_TO_01(NOVA_FOUND HAVE_LIBNOVA)
 if (NOVA_FOUND)
     include_directories(${NOVA_INCLUDE_DIR})

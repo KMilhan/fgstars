@@ -235,12 +235,14 @@ double ln_range_degrees(double angle)
 {
     double temp;
     
-    if (angle >= 0.0 && angle < 360.0)
+    if (angle >= 0.0 && angle < 360.0) {
     	return angle;
+    }
  
 	temp = (int)(angle / 360);
-	if (angle < 0.0)
+	if (angle < 0.0) {
 	   	temp --;
+	}
     temp *= 360.0;
 	return angle - temp;
 }
@@ -250,13 +252,15 @@ double ln_range_radians(double angle)
 {
     double temp;
 
-    if (angle >= 0.0 && angle < (2.0 * M_PI))
+    if (angle >= 0.0 && angle < (2.0 * M_PI)) {
     	return angle;
+    }
     
 	temp = (int)(angle / (M_PI * 2.0));
 
-	if (angle < 0.0)
+	if (angle < 0.0) {
 		temp --;
+	}
 	temp *= (M_PI * 2.0);
 	return angle - temp;
 }
@@ -267,8 +271,9 @@ double ln_range_radians2(double angle)
 {
     double temp;
     
-    if (angle > (-2.0 * M_PI) && angle < (2.0 * M_PI))
+    if (angle > (-2.0 * M_PI) && angle < (2.0 * M_PI)) {
     	return angle;
+    }
     
 	temp = (int)(angle / (M_PI * 2.0));
 	temp *= (M_PI * 2.0);

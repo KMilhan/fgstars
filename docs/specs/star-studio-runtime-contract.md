@@ -164,8 +164,11 @@ image-processing libraries from the system:
 - `libzstd.so.1`
 
 The configure cache resolves core source inputs from `/usr`, including
-CFITSIO, INDI client libraries, libnova, WCSLIB, LibRaw, LibXISF, OpenCV,
-StellarSolver, GSL, CURL, ZLIB, and Qt/KDE package directories.
+CFITSIO, INDI client libraries, WCSLIB, LibRaw, LibXISF, OpenCV,
+StellarSolver, GSL, CURL, ZLIB, and Qt/KDE package directories. ERFA and
+libnova now have repository-owned source inputs under `third_party/` for their
+validated build paths, while the remaining libraries in this section still
+represent the legacy system-resolved surface.
 
 ## INDI Runtime Boundary
 

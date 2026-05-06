@@ -539,6 +539,40 @@ ctest --test-dir .zig-cache/cmake-debug -R TestStarobject --output-on-failure
 zig build check
 ```
 
+#### SSB-09B: Vendor libnova CMake Target
+
+**Purpose:** Move the first runtime astronomy calculation dependency to
+repository-owned source while preserving the legacy `NOVA_*` CMake variable
+contract used by KStars and tests.
+
+**Depends on:** SSB-09A.
+
+**Primary changes:**
+
+- Add libnova source under `third_party/libnova` using `git subtree`.
+- Add libnova to `third_party/starstudio-dependencies.json`.
+- Build `kstars_vendored_nova` from the upstream source list.
+- Set `NOVA_INCLUDE_DIR` to the vendored include root and `NOVA_LIBRARIES` to a
+  CMake target so existing consumers need no source changes.
+- Extend the dependency-surface evaluator to fail when Nova resolves from
+  `/usr/include/libnova` or `/usr/lib/libnova.so`.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds `libkstars_vendored_nova.a`.
+- `TestSkyPoint` links against `libkstars_vendored_nova.a`.
+- `tools/eval_vendored_dependency_surface.sh` reports no system Nova cache or
+  Ninja references.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target test_skypoint -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R TestSkyPoint --output-on-failure
+zig build check
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
@@ -717,3 +751,4 @@ Append completed commits here as tickets land.
 | SSB-07 | this commit | Split capture, device, and site state into Star Studio-owned core libraries |
 | SSB-08 | this commit | Added a Zig vendored INDI runtime gate and moved test driver metadata to the runtime prefix |
 | SSB-09A | this commit | Vendored ERFA as the first astronomy dependency slice and added a system-resolution guard |
+| SSB-09B | this commit | Vendored libnova behind the existing NOVA CMake variable contract |

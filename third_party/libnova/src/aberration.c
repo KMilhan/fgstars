@@ -48,7 +48,7 @@ struct XYZ
 	double cos2;
 };
 
-const static struct arg arguments[TERMS] = {
+static const struct arg arguments[TERMS] = {
 /* L2  3  4  5  6  7  8  LL D  MM F */
 	{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	{0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -88,7 +88,7 @@ const static struct arg arguments[TERMS] = {
 	{0, 0, 0, 0, 0, 0, 0, 1, -2, 0, 0}
 };	
 	   
-const static struct XYZ x_coefficients[TERMS] = {
+static const struct XYZ x_coefficients[TERMS] = {
 	{-1719914, -2, -25, 0},
 	{6434, 141, 28007, -107},
 	{715, 0, 0, 0},
@@ -127,7 +127,7 @@ const static struct XYZ x_coefficients[TERMS] = {
 	{5, 0, 0, 0}
 };
 
-const static struct XYZ y_coefficients[TERMS] = {
+static const struct XYZ y_coefficients[TERMS] = {
 	{25, -13, 1578089, 156},
 	{25697, -95, -5904, -130},
 	{6, 0, -657, 0}, 
@@ -166,7 +166,7 @@ const static struct XYZ y_coefficients[TERMS] = {
 	{0, 0, -5, 0}
 };
 
-const static struct XYZ z_coefficients[TERMS] = {
+static const struct XYZ z_coefficients[TERMS] = {
 	{10, 32, 684185, -358},
 	{11141, -48, -2559, -55},
 	{-15, 0, -282, 0},

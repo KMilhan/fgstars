@@ -190,5 +190,8 @@ void ln_get_equ_prec2(struct ln_equ_posn *mean_position, double fromJD,
 void ln_get_ecl_prec(struct ln_lnlat_posn *mean_position, double JD,
 		struct ln_lnlat_posn *position)
 {
+	(void)mean_position;
+	(void)JD;
+	(void)position;
 
 }

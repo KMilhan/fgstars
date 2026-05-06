@@ -17,7 +17,9 @@
  *  Copyright (C) 2004 Petr Kubanek
  */
 
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 
 #include <math.h>
 #include <stdlib.h>

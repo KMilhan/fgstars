@@ -12,6 +12,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/erfa https://github.com/liberfa/erfa.git <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "libnova",
+      "status": "vendored",
+      "upstreamUrl": "https://git.code.sf.net/p/libnova/libnova",
+      "sourceRevision": "v0.16 / edbf65abe27ef1a2520eb9e839daaf58f15a6941",
+      "archiveChecksum": null,
+      "licenseSummary": "LGPL-2.0-or-later; see third_party/libnova/COPYING",
+      "localPatchesDir": "third_party/patches/libnova",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/libnova https://git.code.sf.net/p/libnova/libnova <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }

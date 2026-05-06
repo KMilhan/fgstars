@@ -27,6 +27,8 @@ check_file "$manifest" "manifest"
 check_file "third_party/erfa/LICENSE" "erfa_license"
 check_file "third_party/erfa/src/erfa.h" "erfa_header"
 check_file "third_party/erfa/src/erfaversion.c" "erfa_version_source"
+check_file "third_party/libnova/COPYING" "libnova_license"
+check_file "third_party/libnova/src/libnova/libnova.h" "libnova_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -37,6 +39,13 @@ if [[ -f "$cache" ]]; then
         fail=1
     fi
 
+    if rg -q '^KSTARS_USE_VENDORED_NOVA:BOOL=ON$' "$cache"; then
+        printf 'vendored_nova_config=on\n'
+    else
+        printf 'vendored_nova_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
     if rg -q '^(ERFA($|_)|PC_ERFA|pkgcfg_lib_PC_ERFA|FIND_PACKAGE_MESSAGE_DETAILS_ERFA).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
         printf 'system_erfa_cache_refs_begin\n' >&2
         rg -n '^(ERFA($|_)|PC_ERFA|pkgcfg_lib_PC_ERFA|FIND_PACKAGE_MESSAGE_DETAILS_ERFA).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
@@ -44,6 +53,15 @@ if [[ -f "$cache" ]]; then
         fail=1
     else
         printf 'system_erfa_cache_refs=0\n'
+    fi
+
+    if rg -q '^(NOVA($|_)|Nova($|_)|PC_NOVA|PC_Nova|pkgcfg_lib_PC_NOVA|FIND_PACKAGE_MESSAGE_DETAILS_Nova).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_nova_cache_refs_begin\n' >&2
+        rg -n '^(NOVA($|_)|Nova($|_)|PC_NOVA|PC_Nova|pkgcfg_lib_PC_NOVA|FIND_PACKAGE_MESSAGE_DETAILS_Nova).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_nova_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_nova_cache_refs=0\n'
     fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
@@ -57,6 +75,13 @@ else
     fail=1
 fi
 
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_nova\.a|kstars_vendored_nova' "${build_dir}/build.ninja"; then
+    printf 'vendored_nova_build_target=present\n'
+else
+    printf 'vendored_nova_build_target=missing\n' >&2
+    fail=1
+fi
+
 if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja"; then
     printf 'system_erfa_ninja_refs_begin\n' >&2
     rg -n '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja" >&2 || true
@@ -64,6 +89,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/u
     fail=1
 else
     printf 'system_erfa_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "${build_dir}/build.ninja"; then
+    printf 'system_nova_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_nova_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_nova_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

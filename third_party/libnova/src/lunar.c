@@ -160,7 +160,7 @@ static const double W1[5] =
 	-0.00003169 / RAD
 }; 
 
-static const double W2[5] = 
+static const double W2[5] __attribute__((unused)) =
 {
 	((83.0 + (21.0 / 60.0) + (11.67475 / 3600.0))) * DEG,
 	14643420.2632 / RAD,
@@ -169,7 +169,7 @@ static const double W2[5] =
 	0.00021301 / RAD
 };
 
-static const double W3[5] = 
+static const double W3[5] __attribute__((unused)) =
 {
 	(125.0 + (2.0 / 60.0) + (40.39816 / 3600.0)) * DEG,
 	-6967919.3622 / RAD,
@@ -178,7 +178,7 @@ static const double W3[5] =
 	-0.00003586 / RAD
 };
 
-static const double earth[5] = 
+static const double earth[5] __attribute__((unused)) =
 {
 	(100.0 + (27.0 / 60.0) + (59.22059 / 3600.0)) * DEG,
 	129597742.2758 / RAD,
@@ -187,7 +187,7 @@ static const double earth[5] =
 	0.00000015 / RAD	
 };
 
-static const double peri[5] =
+static const double peri[5] __attribute__((unused)) =
 {
 	(102.0 + (56.0 / 60.0) + (14.42753 / 3600.0)) * DEG,
 	1161.2283 / RAD,
