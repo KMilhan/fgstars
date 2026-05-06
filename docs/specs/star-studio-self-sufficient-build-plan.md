@@ -1163,6 +1163,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.19` by bundling Qt Wayland's `xdg-shell` integration alongside
   the Wayland platform plugin. A GNOME Wayland launch must not report missing
   shell integrations before falling back or opening the Star Studio shell.
+- Land `SSB-12.20` by vendoring Adwaita Fonts and bundling the selected font
+  files under `zig-out/lib/fonts`. A copied Star Studio bundle must not warn
+  that Qt cannot find its font directory before the shell opens.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 

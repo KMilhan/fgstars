@@ -17,10 +17,19 @@ declare -A bundled_libraries=()
 printf 'release_runtime_surface=starstudio\n'
 printf 'bundle_root=%s\n' "$bundle_root"
 
-if [[ ! -d "$bundle_root/bin" || ! -d "$bundle_root/lib" || ! -d "$bundle_root/plugins" ]]; then
+if [[ ! -d "$bundle_root/bin" || ! -d "$bundle_root/lib" || ! -d "$bundle_root/plugins" || ! -d "$bundle_root/lib/fonts" ]]; then
     printf 'missing_release_runtime_layout=%s\n' "$bundle_root" >&2
     exit 1
 fi
+
+for font in AdwaitaSans-Regular.ttf AdwaitaMono-Regular.ttf LICENSE.adwaita-fonts; do
+    if [[ -f "${bundle_root}/lib/fonts/${font}" ]]; then
+        printf 'release_font_file=%s\n' "${bundle_root}/lib/fonts/${font}"
+    else
+        printf 'missing_release_font_file=%s\n' "${bundle_root}/lib/fonts/${font}" >&2
+        exit 1
+    fi
+done
 
 mapfile -t elf_paths < <(
     find "$bundle_root/bin" "$bundle_root/lib" "$bundle_root/plugins" -type f | sort | while IFS= read -r path; do

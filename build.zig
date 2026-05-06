@@ -140,6 +140,7 @@ pub fn build(b: *std.Build) void {
     qt_prefix_plugin_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_runtime_lib_copy_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_runtime_libs.sh", ".zig-cache/qt-prefix/lib", "zig-out/lib" });
     qt_runtime_lib_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
+    const qt_font_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_fonts.sh", "third_party/adwaita-fonts", "zig-out/lib/fonts" });
     const qt_prefix_smoke_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_smoke.sh", ".zig-cache/qt-prefix", ".zig-cache/starstudio-qt-prefix-smoke" });
     qt_prefix_smoke_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_smoke_step = b.step("qt-prefix-smoke", "Build and run Star Studio product code against the repository-owned Qt prefix");
@@ -219,6 +220,7 @@ pub fn build(b: *std.Build) void {
         "zig-out/bin/starstudio",
     });
     zig_native_product_audit_cmd.step.dependOn(&qt_runtime_lib_copy_cmd.step);
+    zig_native_product_audit_cmd.step.dependOn(&qt_font_bundle_cmd.step);
     zig_native_product_audit_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
     zig_native_product_audit_cmd.step.dependOn(&install_zig_native_product.step);
     zig_native_product_audit_cmd.step.dependOn(&installed_qt_conf.step);

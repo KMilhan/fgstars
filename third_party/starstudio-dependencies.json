@@ -134,6 +134,18 @@
       "verificationCommand": "zig build indi-runtime"
     },
     {
+      "name": "adwaita-fonts",
+      "status": "vendored",
+      "upstreamUrl": "https://gitlab.gnome.org/GNOME/adwaita-fonts.git",
+      "sourceRevision": "50.0 / bd828c71418f7ae3af76687d6ca2a809111770f2",
+      "archiveChecksum": null,
+      "licenseSummary": "OFL-1.1; see third_party/adwaita-fonts/LICENSE",
+      "localPatchesDir": null,
+      "zigBuildEntryPoint": "zig build release",
+      "updateCommand": "git clone --depth 1 --branch <tag> https://gitlab.gnome.org/GNOME/adwaita-fonts.git /tmp/adwaita-fonts-<tag>; rm -rf third_party/adwaita-fonts; mkdir -p third_party/adwaita-fonts/sans third_party/adwaita-fonts/mono; cp /tmp/adwaita-fonts-<tag>/LICENSE /tmp/adwaita-fonts-<tag>/README.md /tmp/adwaita-fonts-<tag>/meson.build /tmp/adwaita-fonts-<tag>/adwaita-fonts.doap third_party/adwaita-fonts/; cp /tmp/adwaita-fonts-<tag>/sans/*.ttf third_party/adwaita-fonts/sans/; cp /tmp/adwaita-fonts-<tag>/mono/*.ttf third_party/adwaita-fonts/mono/",
+      "verificationCommand": "zig build release"
+    },
+    {
       "name": "qtbase",
       "status": "source-pinned",
       "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtbase-everywhere-src-6.11.0.tar.xz",

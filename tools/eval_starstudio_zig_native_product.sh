@@ -25,6 +25,23 @@ else
     exit 1
 fi
 
+if rg -q '^Fonts = ../lib/fonts$' "$qt_conf"; then
+    printf 'portable_qt_font_path=../lib/fonts\n'
+else
+    printf 'missing_portable_qt_font_path=%s\n' "$qt_conf" >&2
+    exit 1
+fi
+
+font_dir="$(dirname "$binary")/../lib/fonts"
+for font in AdwaitaSans-Regular.ttf AdwaitaMono-Regular.ttf; do
+    if [[ -f "${font_dir}/${font}" ]]; then
+        printf 'portable_qt_font=%s\n' "${font_dir}/${font}"
+    else
+        printf 'missing_portable_qt_font=%s\n' "${font_dir}/${font}" >&2
+        exit 1
+    fi
+done
+
 runpath=$(readelf -d "$binary" | awk '/RPATH|RUNPATH/ {print $0}' || true)
 printf 'zig_native_product_runpath=%s\n' "$runpath"
 if [[ "$runpath" == *".zig-cache"* || "$runpath" == *"/usr/lib"* ]]; then

@@ -55,6 +55,9 @@ check_file "third_party/fftw/COPYING" "fftw3_license"
 check_file "third_party/fftw/api/fftw3.h" "fftw3_header"
 check_file "third_party/libxisf/zlib/LICENSE" "zlib_license"
 check_file "third_party/libxisf/zlib/zlib.h" "zlib_header"
+check_file "third_party/adwaita-fonts/LICENSE" "adwaita_fonts_license"
+check_file "third_party/adwaita-fonts/sans/AdwaitaSans-Regular.ttf" "adwaita_sans_regular_font"
+check_file "third_party/adwaita-fonts/mono/AdwaitaMono-Regular.ttf" "adwaita_mono_regular_font"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
