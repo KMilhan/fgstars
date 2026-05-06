@@ -1118,7 +1118,10 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   contract changes.
 - Land `SSB-12.6` by adding a `qt-prefix-config` release gate that fails if
   Qt's `config.summary` regresses to system zlib, DoubleConversion, FreeType,
-  HarfBuzz, libjpeg, libpng, PCRE2, SQLite, CUPS, or GTK3. GCC 16 currently
+  HarfBuzz, libjpeg, libmd4c, libpng, PCRE2, SQLite, GLib, ICU, libb2, CUPS, or
+  GTK3.
+- Land `SSB-12.7` by disabling host GLib, ICU, libb2, and zstd-backed MIME
+  database compression in the repository-owned Qt prefix. GCC 16 currently
   still reports warnings while building upstream Qt sources even with
   `-warnings-are-errors`; track that as external-source warning debt before
   claiming the whole self-sufficient build goal complete.
@@ -1273,4 +1276,5 @@ Append completed commits here as tickets land.
 | SSB-12.3 | 7e87946824 | Added a release-wide ELF dependency surface audit for the portable bundle |
 | SSB-12.4 | 7e87946824 | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |
 | SSB-12.5 | 3f2316a5a | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
-| SSB-12.6 | this commit | Added a release gate for Qt prefix `config.summary` bundled-library regressions |
+| SSB-12.6 | 53a4cf30a | Added a release gate for Qt prefix `config.summary` bundled-library regressions |
+| SSB-12.7 | this commit | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |

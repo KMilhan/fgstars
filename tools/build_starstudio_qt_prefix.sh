@@ -25,10 +25,15 @@ qtbase_configure_args=(
     -nomake tests
     -warnings-are-errors
     -ccache
+    -no-glib
+    -no-icu
+    -no-libb2
+    -mimetype-database-compression none
     -qt-doubleconversion
     -qt-freetype
     -qt-harfbuzz
     -qt-libjpeg
+    -qt-libmd4c
     -qt-libpng
     -qt-pcre
     -qt-sqlite
