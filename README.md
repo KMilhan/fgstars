@@ -158,6 +158,9 @@ Useful entry points:
 - [`docs/forgejo-ci.md`](docs/forgejo-ci.md): Forgejo CI
 - [`docs/specs/star-studio-self-sufficient-build-plan.md`](docs/specs/star-studio-self-sufficient-build-plan.md):
   sequential KDE removal and repository-owned dependency plan
+- [`docs/specs/star-studio-self-sufficient-build-goal.md`](docs/specs/star-studio-self-sufficient-build-goal.md):
+  copy-paste `/goal` prompt for running the self-sufficient build plan as a
+  long agentic task
 - [`README.images`](README.images): image and catalog attribution inherited from
   the upstream astronomy data set
 
