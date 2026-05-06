@@ -54,7 +54,8 @@ distribution package names.
 
 Zig is the primary local build driver. CMake remains as the legacy backend for
 Qt/KDE generated code while Star Studio moves native build ownership one
-boundary at a time.
+boundary at a time. The user-visible build artifact is the executable at
+`zig-out/bin/starstudio`; CMake intermediates stay under `.zig-cache/`.
 
 Typical local build:
 
@@ -62,7 +63,7 @@ Typical local build:
 zig build
 ```
 
-Run the app from the build tree:
+Run the executable:
 
 ```bash
 zig build run
@@ -76,6 +77,7 @@ zig build test-ui
 zig build format
 zig build check
 zig build install
+zig build legacy-install
 zig build native-scout
 ```
 

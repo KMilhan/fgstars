@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const default_build_dir = "cmake-build-debug";
+const default_build_dir = ".zig-cache/cmake-debug";
 
 pub fn build(b: *std.Build) void {
     const build_dir = b.option([]const u8, "build-dir", "CMake build directory used by the legacy backend") orelse default_build_dir;
@@ -27,11 +27,15 @@ pub fn build(b: *std.Build) void {
     ) });
     cmake_build_cmd.step.dependOn(&configure_cmd.step);
 
+    const installed_binary = b.addInstallBinFile(b.path(b.fmt("{s}/bin/starstudio", .{build_dir})), "starstudio");
+    installed_binary.step.dependOn(&cmake_build_cmd.step);
+    b.getInstallStep().dependOn(&installed_binary.step);
+
     const configure_step = b.step("configure", "Configure the legacy CMake backend");
     configure_step.dependOn(&configure_cmd.step);
 
-    const build_step = b.step("starstudio", "Build the Star Studio executable through the legacy CMake backend");
-    build_step.dependOn(&cmake_build_cmd.step);
+    const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
+    build_step.dependOn(&installed_binary.step);
     b.default_step = build_step;
 
     const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
@@ -39,14 +43,15 @@ pub fn build(b: *std.Build) void {
         .{ build_dir, install_args },
     ) });
     install_cmd.step.dependOn(&cmake_build_cmd.step);
-    b.getInstallStep().dependOn(&install_cmd.step);
+    const legacy_install_step = b.step("legacy-install", "Run the legacy CMake install backend");
+    legacy_install_step.dependOn(&install_cmd.step);
 
-    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("\"{s}/bin/starstudio\"", .{build_dir}) });
-    run_cmd.step.dependOn(&cmake_build_cmd.step);
+    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("\"{s}/starstudio\"", .{b.exe_dir}) });
+    run_cmd.step.dependOn(&installed_binary.step);
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
-    const run_step = b.step("run", "Run Star Studio from the build tree");
+    const run_step = b.step("run", "Run Star Studio from the Zig install prefix");
     run_step.dependOn(&run_cmd.step);
 
     const test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(

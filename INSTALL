@@ -15,13 +15,22 @@ Typical local build:
 
     zig build
 
-Run from the build tree:
+The executable is copied to:
+
+    zig-out/bin/starstudio
+
+Run the executable:
 
     zig build run
 
-Install into the configured prefix:
+Copy the executable into the Zig install prefix:
 
     zig build install
+
+Run the legacy CMake install backend only when packaging needs the inherited
+KDE install layout:
+
+    zig build legacy-install
 
 Common developer checks:
 

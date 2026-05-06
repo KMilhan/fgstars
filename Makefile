@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Star Studio contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-BUILD_DIR ?= cmake-build-debug
+BUILD_DIR ?= .zig-cache/cmake-debug
 BUILD_TYPE ?= Debug
 CMAKE_GENERATOR ?= Ninja
 CMAKE_ARGS ?=
@@ -10,22 +10,23 @@ CTEST_ARGS ?=
 ZIG ?= zig
 ZIG_ARGS ?= -Dbuild-dir="$(BUILD_DIR)" -Dbuild-type="$(BUILD_TYPE)" -Dcmake-generator="$(CMAKE_GENERATOR)" -Dcmake-args="$(CMAKE_ARGS)" -Dinstall-args="$(INSTALL_ARGS)" -Dctest-args="$(CTEST_ARGS)"
 
-.PHONY: help deps configure build install run test test-ui format format-check check native-scout clean
+.PHONY: help deps configure build install legacy-install run test test-ui format format-check check native-scout clean
 
 help:
 	@printf '%s\n' 'Star Studio developer targets:'
 	@printf '%s\n' '  make deps          Install build dependencies for this distribution'
 	@printf '%s\n' '  make configure     Configure the legacy CMake backend through Zig'
 	@printf '%s\n' '  make build         Build the starstudio executable through Zig'
-	@printf '%s\n' '  make install       Install the configured build'
-	@printf '%s\n' '  make run           Run starstudio from the build tree'
+	@printf '%s\n' '  make install       Copy the executable into the Zig install prefix'
+	@printf '%s\n' '  make legacy-install Run the legacy CMake install backend'
+	@printf '%s\n' '  make run           Run starstudio from the Zig install prefix'
 	@printf '%s\n' '  make test          Run CTest from the build tree'
 	@printf '%s\n' '  make test-ui       Run the Star Studio non-headless UI acceptance gate'
 	@printf '%s\n' '  make format        Format C++ sources with the repository AStyle config'
 	@printf '%s\n' '  make format-check  Check formatting without modifying files'
 	@printf '%s\n' '  make check         Run lightweight repository validation checks'
 	@printf '%s\n' '  make native-scout  Report the native Zig migration boundary'
-	@printf '%s\n' '  make clean         Remove the local build tree'
+	@printf '%s\n' '  make clean         Remove Zig and CMake build outputs'
 
 deps:
 	bash scripts/ci_prepare_build_deps.sh
@@ -38,6 +39,9 @@ build:
 
 install:
 	$(ZIG) build install $(ZIG_ARGS)
+
+legacy-install:
+	$(ZIG) build legacy-install $(ZIG_ARGS)
 
 run:
 	$(ZIG) build run $(ZIG_ARGS)
