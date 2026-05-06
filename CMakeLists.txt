@@ -216,10 +216,12 @@ else()
             endif()
         endforeach()
         set(KSTARS_PREVIOUS_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+        set(KSTARS_PREVIOUS_CFITSIO_USE_CURL ${USE_CURL})
         set(KSTARS_PREVIOUS_CFITSIO_TESTS ${TESTS})
         set(KSTARS_PREVIOUS_CFITSIO_UTILS ${UTILS})
         set(KSTARS_PREVIOUS_CFITSIO_ITERPROGS ${ITERPROGS})
         set(BUILD_SHARED_LIBS OFF)
+        set(USE_CURL OFF)
         set(TESTS OFF)
         set(UTILS OFF)
         set(ITERPROGS OFF)
@@ -254,6 +256,7 @@ else()
         endif()
         add_custom_target(kstars_vendored_cfitsio DEPENDS cfitsio)
         set(BUILD_SHARED_LIBS ${KSTARS_PREVIOUS_BUILD_SHARED_LIBS})
+        set(USE_CURL ${KSTARS_PREVIOUS_CFITSIO_USE_CURL})
         set(TESTS ${KSTARS_PREVIOUS_CFITSIO_TESTS})
         set(UTILS ${KSTARS_PREVIOUS_CFITSIO_UTILS})
         set(ITERPROGS ${KSTARS_PREVIOUS_CFITSIO_ITERPROGS})
@@ -409,6 +412,7 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             indi_simulator_dome
             indi_simulator_lightpanel
             indi_simulator_gps
+        BUILD_ALWAYS TRUE
         BUILD_BYPRODUCTS
             "${KSTARS_VENDORED_INDI_PREFIX}/bin/indiserver"
             "${KSTARS_VENDORED_INDI_PREFIX}/bin/indi_simulator_telescope"

@@ -1139,6 +1139,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   runtime at the repository-built static libev archive. This removes the first
   remaining INDI server-only dynamic runtime dependency from the portable
   bundle.
+- Land `SSB-12.12` by removing libcurl from the shared `libindidriver` link
+  interface. The bundled Star Studio simulators do not use curl directly, so
+  curl should not remain a transitive runtime dependency for every simulator.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1295,4 +1298,5 @@ Append completed commits here as tickets land.
 | SSB-12.8 | 301c2f6b | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
 | SSB-12.9 | 3e812dbd | Omitted optional platform input context plugins from the default portable desktop bundle |
 | SSB-12.10 | 8d6e86be | Failed the release audit if removed host desktop support libraries re-enter the bundle |
-| SSB-12.11 | this commit | Vendored static libev for the INDI server runtime |
+| SSB-12.11 | 948841b | Vendored static libev for the INDI server runtime |
+| SSB-12.12 | this commit | Removed curl from the shared INDI simulator runtime surface |

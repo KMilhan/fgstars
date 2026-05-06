@@ -29,7 +29,6 @@ list(APPEND ${PROJECT_NAME}_LIBS
     ${JPEG_LIBRARY}
     ${FFTW3_LIBRARIES}
     ${M_LIB}
-    ${CURL}
 )
 
 if(UDEV_FOUND)

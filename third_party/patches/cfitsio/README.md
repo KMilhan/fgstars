@@ -12,4 +12,5 @@ target can participate in the repository warnings-as-errors build:
   the bundled decompressor and disables bzip2 support explicitly.
 - `putcol.c` fixes a transposed `calloc` call reported by modern GCC.
 - `histo.c` removes an unused local parser-status pointer.
-
+- `drvrnet.c` keeps curl-only locals inside the `CFITSIO_HAVE_CURL` block so
+  the repository can build CFITSIO with `USE_CURL=OFF` and `-Werror`.

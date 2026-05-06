@@ -247,6 +247,13 @@ else
     fail=1
 fi
 
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'CFITSIO_HAVE_CURL' "${build_dir}/build.ninja"; then
+    printf 'vendored_cfitsio_curl_support=on\n' >&2
+    fail=1
+else
+    printf 'vendored_cfitsio_curl_support=off\n'
+fi
+
 if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libwcs\.a|kstars_vendored_wcslib|third_party/wcslib' "${build_dir}/build.ninja"; then
     printf 'vendored_wcslib_build_target=present\n'
 else

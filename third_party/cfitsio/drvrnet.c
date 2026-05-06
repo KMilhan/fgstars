@@ -1903,6 +1903,7 @@ int ssl_get_with_curl(char *url, curlmembuf* buffer, char* username,
      If it fails, this routine will try again without authentication (unless
      user forbids this via CFITSIO_VERIFY_HTTPS environment variable).
   */
+  #ifdef CFITSIO_HAVE_CURL
   long verifyPeer = 1;
   long verifyHost = 2;
   char errStr[MAXLEN];
@@ -1914,7 +1915,6 @@ int ssl_get_with_curl(char *url, curlmembuf* buffer, char* username,
   int experimentWithCompression = (!strstr(url,".gz") && !strstr(url,".Z")
                 && !strstr(url,"?"));
   int notFound=1;
-  #ifdef CFITSIO_HAVE_CURL
   CURL *curl=0;
   CURLcode res;
   char curlErrBuf[CURL_ERROR_SIZE];
