@@ -31,11 +31,20 @@ pub fn build(b: *std.Build) void {
     installed_binary.step.dependOn(&cmake_build_cmd.step);
     b.getInstallStep().dependOn(&installed_binary.step);
 
+    const installed_runtime_data = b.addInstallDirectory(.{
+        .source_dir = b.path("kstars/data"),
+        .install_dir = .prefix,
+        .install_subdir = "share/kstars",
+        .exclude_extensions = &.{ ".cmake", ".pl", ".py", ".sh" },
+    });
+    b.getInstallStep().dependOn(&installed_runtime_data.step);
+
     const configure_step = b.step("configure", "Configure the legacy CMake backend");
     configure_step.dependOn(&configure_cmd.step);
 
     const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
     build_step.dependOn(&installed_binary.step);
+    build_step.dependOn(&installed_runtime_data.step);
     b.default_step = build_step;
 
     const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
@@ -48,6 +57,7 @@ pub fn build(b: *std.Build) void {
 
     const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("\"{s}/starstudio\"", .{b.exe_dir}) });
     run_cmd.step.dependOn(&installed_binary.step);
+    run_cmd.step.dependOn(&installed_runtime_data.step);
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
