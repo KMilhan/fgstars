@@ -57,6 +57,14 @@ else
   fail "build workflow should use one combined job"
 fi
 
+if yq -e '.jobs["build-and-test"].strategy.matrix.include[] | select(.id == "ubuntu-26.04" and .image == "ubuntu:26.04")' "${BUILD_WORKFLOW}" > /dev/null &&
+   yq -e '.jobs["build-and-test"].strategy.matrix.include[] | select(.id == "fedora" and .image == "fedora:latest")' "${BUILD_WORKFLOW}" > /dev/null &&
+   yq -e '.jobs["build-and-test"].strategy.matrix.include[] | select(.id == "arch-linux" and .image == "archlinux:latest")' "${BUILD_WORKFLOW}" > /dev/null; then
+  score 10
+else
+  fail "build workflow should target Ubuntu 26.04, Fedora, and Arch Linux"
+fi
+
 if yq -e '.jobs["build-and-test"].steps[] | select(.name == "Build all targets")' "${BUILD_WORKFLOW}" > /dev/null; then
   score 8
 else
@@ -87,6 +95,29 @@ else
   fail "Forgejo action URL for checkout missing"
 fi
 
+if rg -q "scripts/ci_prepare_build_deps.sh" "${BUILD_WORKFLOW}"; then
+  score 5
+else
+  fail "build dependency preparation script missing from build workflow"
+fi
+
+if rg -q "apt-get" "${REPO_ROOT}/scripts/ci_prepare_build_deps.sh" &&
+   rg -q "dnf" "${REPO_ROOT}/scripts/ci_prepare_build_deps.sh" &&
+   rg -q "pacman" "${REPO_ROOT}/scripts/ci_prepare_build_deps.sh" &&
+   rg -q "apt-get" "${REPO_ROOT}/scripts/ci_prepare_runtime.sh" &&
+   rg -q "dnf" "${REPO_ROOT}/scripts/ci_prepare_runtime.sh" &&
+   rg -q "pacman" "${REPO_ROOT}/scripts/ci_prepare_runtime.sh"; then
+  score 5
+else
+  fail "CI dependency scripts should cover apt, dnf, and pacman"
+fi
+
+if rg -q "sternejaeger/kstars-ci|kstars-ci" "${BUILD_WORKFLOW}"; then
+  fail "build workflow should not depend on the old KStars CI image"
+else
+  score 5
+fi
+
 if rg -q "scripts/ci_run_ctest.sh" "${BUILD_WORKFLOW}"; then
   score 5
 else
@@ -103,6 +134,26 @@ if rg -q "openbox" "${REPO_ROOT}/scripts/ci_prepare_runtime.sh" "${REPO_ROOT}/sc
   score 5
 else
   fail "UI runtime wrapper missing openbox support"
+fi
+
+if [[ -d "${REPO_ROOT}/docker" ]] && find "${REPO_ROOT}/docker" -type f | read -r _; then
+  fail "legacy top-level Docker CI scripts should not be kept"
+else
+  score 5
+fi
+
+for legacy_tool in \
+  "${REPO_ROOT}/tools/compile_for_coverity_check.sh" \
+  "${REPO_ROOT}/tools/run_clang_static_code_analyser.sh" \
+  "${REPO_ROOT}/tools/run_clang_tidy_static_code_analyzer.sh" \
+  "${REPO_ROOT}/tools/run_clazy_static_code_analysis.sh" \
+  "${REPO_ROOT}/tools/run_krazy.sh"; do
+  if [[ -e "${legacy_tool}" ]]; then
+    fail "legacy CI/static-analysis wrapper remains: ${legacy_tool}"
+  fi
+done
+if [[ "${status}" != "fail" ]]; then
+  score 5
 fi
 
 if rg -qi "gitlab|github-matrix|\\.github/workflows" "${BUILD_WORKFLOW}" "${VALIDATION_WORKFLOW}" "${REPO_ROOT}/scripts/ci_matrix.py"; then

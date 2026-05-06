@@ -1,75 +1,49 @@
-> README.cicd: KStars CI/CD pipelines
-> SPDX-FileCopyrightText: 2024 Eric Dejouhanet <eric.dejouhanet@gmail.com>
+> README.cicd: Star Studio Forgejo CI pipelines
 > SPDX-License-Identifier: GPL-2.0-or-later
 
-# KStars CI/CD Pipelines
+# Star Studio Forgejo CI
 
-This documentation describes the Continuous Integration and Continuous Deployment processes for KStars.
+This repository uses Forgejo Actions for continuous integration. Workflow files
+live under `.forgejo/workflows/` and are the only active CI entry points.
 
-## Continuous Integration (GitHub Actions)
+## Triggers
 
-The KStars project uses GitHub Actions for Continuous Integration. The workflows are defined in the `.github/workflows/` directory.
+Forgejo runs CI when a pull request is opened or updated, and when changes are
+pushed to `master` or `main`.
 
-### Triggers
+## Workflows
 
-The KStars repository is configured to build its code in the following situations:
-- When a Pull Request is opened or updated by a contributor.
-- When code is merged to the default branch (`master`).
+- **Forgejo Build and Test (`build-and-test.yml`)** runs the same Qt 6 build
+  and stable CTest slices on Ubuntu 26.04 LTS, Fedora, and Arch Linux.
+- **Forgejo Validation (`validation.yml`)** runs changed-file AStyle checks and
+  lightweight `.ui` accessibility checks.
 
-### Workflows
+## Runtime
 
-- **Build and Test (`build-and-test.yml`)**: This workflow now uses a staged topology suitable for low-core GitHub runners.
-  - `plan-ci` computes the shard matrix from `scripts/ci_matrix.py`.
-  - `build-app` compiles the desktop `kstars` target with warnings treated as errors.
-  - `test-shards` configures isolated build directories, builds only the targets needed by each shard, and runs the matching CTest slice.
-  - Stable tests are grouped into smaller domain shards so the long-tail compile time from large UI and Ekos test bundles does not dominate the workflow on 2-vCPU runners.
-  - `aggregate-reports` downloads the shard JUnit artifacts, verifies that the expected stable cases were covered, and publishes a merged summary.
-  - `ci-gate` provides the final blocking status for the workflow.
-- **Validation (`validation.yml`)**: Provides additional validation and linting checks for the repository.
+The build workflow starts from plain distribution containers and installs the
+required Qt 6, KDE Frameworks, astronomy, and test packages inside each job:
 
-The build environments primarily target modern Linux containers with Qt6, utilizing standard package managers to satisfy build dependencies. UI shards install their own X11 runtime and run under `dbus-run-session` plus `xvfb-run`, with `openbox` started inside the virtual display so Ekos windows can reliably acquire focus, while non-UI shards avoid that overhead.
+- `scripts/ci_prepare_build_deps.sh` owns apt, dnf, and pacman package sets for
+  compilation.
+- `scripts/ci_configure.sh` owns the CMake flags used by CI.
+- `scripts/ci_prepare_runtime.sh` installs the X11 packages needed by UI tests
+  on apt, dnf, and pacman based images.
+- `scripts/ci_run_ctest.sh` wraps CTest and starts `dbus-run-session`,
+  `xvfb-run`, and `openbox` for non-headless UI slices.
+- `scripts/ci_matrix.py` is the source of truth for stable CTest names.
+- `scripts/ci_merge_junit.py` merges JUnit output and fails if an expected
+  stable test did not run.
 
-The blocking UI shards only include suites that have remained stable on the constrained GitHub runner profile. `TestEkosCaptureWorkflow` is still built and can be run explicitly for targeted investigation, but it is not part of the blocking shard until its intermittent Qt6/xcb segfaults are resolved.
+## Local Checks
 
-## Continuous Deployment
+Run these checks from the repository root before changing CI topology:
 
-The jobs pertaining to deployment are triggered by pushes in specific branches of the KStars repository, declared in YAML files
-(in the CI utilities repository)[https://invent.kde.org/sysadmin/ci-utilities/-/tree/master/signing?ref_type=heads].
+```bash
+bash scripts/eval_ci_topology.sh
+python3 scripts/ci_matrix.py --format stable-regex
+python3 scripts/ci_merge_junit.py --self-check
+```
 
-Those jobs use (the tool "Craft")[https://community.kde.org/Craft] for building releases.
-The (Craft recipes)[https://invent.kde.org/packaging/craft-blueprints-kde/], such as `applications/kstars`
-or `libs/indilib`, describe the methods to use to build each application component.
-
-Build images (make use of a meta-tool)[https://invent.kde.org/packaging/craftmaster/] named `CraftMaster`. This tool
-parses the tree of dependencies, schedules build of components that are not actively cached, and installs their artifacts
-in order to produce the final packaged application.
-
-The (CI Notary service)[https://invent.kde.org/sysadmin/ci-notary-service] is then used to sign binaries for use on various delivery platforms.
-
-The branch used for deployment is first registered in https://invent.kde.org/sysadmin/ci-utilities/ in `signing/buildpublisher-projects.yaml`
-then in the other YAML databases for specific distributions. The following builds execute the deployment recipes in their own environments:
-
-### Linux deployment
-
-The Linux deployment build currently runs Flatpak publishing jobs (`flatpak-amd64` and `flatpak-arm64`) in `.gitlab-ci.yml`.
-Craft-based Linux AppImage deployment is not currently configured in this pipeline.
-
-### Windows deployment
-
-The Windows deployment build runs in a Windows-based infrastructure using Craft recipes.
-The related jobs are `craft_windows_qt6_x86_64` and `microsoftstore_qt6`.
-
-The branch used for deployment is registered in https://invent.kde.org/sysadmin/ci-utilities/ in `signing/windowsbinariessigner-projects.yaml`
-and `signing/microsoftstorepublisher-projects.yaml`.
-
-The pipeline runs the signature procedure suitable for binaries to be deployed to the Microsoft Store.
-
-### MacOS build and deployment
-
-The MacOS deployment build runs in an Apple-based infrastructure using Craft recipes.
-The related jobs are `craft_macos_qt6_x86_64` and `craft_macos_qt6_arm64`.
-
-The branch used for deployment is registered in https://invent.kde.org/sysadmin/ci-utilities/ in `signing/macappsigner-projects.yaml`
-and `signing/macappnotarizer-projects.yaml`.
-
-The pipeline runs the signature procedure suitable for binaries to be deployed to the Apple Store.
+The repository no longer carries the old top-level CI Docker image builders,
+Coverity upload script, or KDE Krazy/legacy clang analyzer wrappers. CI changes
+should update the Forgejo workflows and the `scripts/ci_*` helpers directly.

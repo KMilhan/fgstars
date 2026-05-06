@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
-BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/kstars-build"}
+BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/starstudio-build"}
 VENDORED_INDI_RUNTIME=${VENDORED_INDI_RUNTIME:-OFF}
 
 cmake -S "${REPO_ROOT}" -B "${BUILD_DIR}" -GNinja \

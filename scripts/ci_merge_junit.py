@@ -143,7 +143,7 @@ def main() -> None:
     if args.self_check:
         ci_matrix.group_by_name("unit-core")
         ci_matrix.group_by_name("unit-astro-fits")
-        ci_matrix.group_by_name("unit-astro-ekos")
+        ci_matrix.group_by_name("unit-astro-workflow")
         ci_matrix.group_by_name("ui-capture")
         ci_matrix.group_by_name("ui-ops-scheduler")
         ci_matrix.group_by_name("ui-ops-runtime")

@@ -1,4 +1,4 @@
-name: Build and Test
+name: Forgejo Build and Test
 
 on:
   push:
@@ -14,26 +14,44 @@ defaults:
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: ubuntu-26.04
+            name: Ubuntu 26.04
+            image: ubuntu:26.04
+          - id: fedora
+            name: Fedora
+            image: fedora:latest
+          - id: arch-linux
+            name: Arch Linux
+            image: archlinux:latest
     container:
-      image: sternejaeger/kstars-ci:qt6
+      image: ${{ matrix.image }}
       options: --privileged
     timeout-minutes: 240
     env:
-      BUILD_DIR: ${{ forgejo.workspace }}/kstars-build
+      BUILD_DIR: ${{ forgejo.workspace }}/starstudio-build
       CCACHE_BASEDIR: ${{ forgejo.workspace }}
       CCACHE_DIR: ${{ forgejo.workspace }}/.ccache
       VENDORED_INDI_RUNTIME: ON
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v4
 
+      - name: Install build dependencies
+        run: |
+          bash scripts/ci_prepare_build_deps.sh
+
       - name: Restore ccache
         id: ccache
         uses: https://data.forgejo.org/actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-qt6-forgejo-ccache-${{ forgejo.sha }}
+          key: ${{ runner.os }}-${{ matrix.id }}-starstudio-qt6-forgejo-ccache-${{ forgejo.sha }}
           restore-keys: |
-            ${{ runner.os }}-qt6-forgejo-ccache-
+            ${{ runner.os }}-${{ matrix.id }}-starstudio-qt6-forgejo-ccache-
 
       - name: Prepare ccache
         run: |
@@ -90,19 +108,19 @@ jobs:
           mkdir -p "${summary_dir}"
           python3 scripts/ci_merge_junit.py \
             --input-dir "${workspace}/.artifacts/ci/build-and-test" \
-            --output-json "${summary_dir}/summary.json" \
-            --output-md "${summary_dir}/summary.md"
+            --output-json "${summary_dir}/${{ matrix.id }}.json" \
+            --output-md "${summary_dir}/${{ matrix.id }}.md"
           if [[ -n "${FORGEJO_STEP_SUMMARY:-}" ]]; then
-            cat "${summary_dir}/summary.md" >> "${FORGEJO_STEP_SUMMARY}"
+            cat "${summary_dir}/${{ matrix.id }}.md" >> "${FORGEJO_STEP_SUMMARY}"
           else
-            cat "${summary_dir}/summary.md"
+            cat "${summary_dir}/${{ matrix.id }}.md"
           fi
 
       - name: Upload CI reports
         if: always()
         uses: https://data.forgejo.org/actions/upload-artifact@v4
         with:
-          name: ci-reports
+          name: ci-reports-${{ matrix.id }}
           path: ${{ forgejo.workspace }}/.artifacts/ci
           if-no-files-found: error
 

@@ -12,19 +12,7 @@ if [[ "${EUID}" -ne 0 ]]; then
   fi
 fi
 
-missing_commands=()
-for command_name in dbus-run-session openbox xvfb-run xdpyinfo; do
-  if ! command -v "${command_name}" >/dev/null 2>&1; then
-    missing_commands+=("${command_name}")
-  fi
-done
-
-needs_cursor_lib=0
-if ! dpkg-query -W -f='${Status}\n' libxcb-cursor0 2>/dev/null | grep -q '^install ok installed$'; then
-  needs_cursor_lib=1
-fi
-
-if [[ "${#missing_commands[@]}" -gt 0 || "${needs_cursor_lib}" -eq 1 ]]; then
+install_apt_runtime() {
   ${SUDO} apt-get update
   ${SUDO} apt-get install -y --no-install-recommends \
     dbus \
@@ -34,6 +22,37 @@ if [[ "${#missing_commands[@]}" -gt 0 || "${needs_cursor_lib}" -eq 1 ]]; then
     x11-utils \
     xauth \
     xvfb
+}
+
+install_dnf_runtime() {
+  ${SUDO} dnf install -y --setopt=install_weak_deps=False \
+    dbus-x11 \
+    openbox \
+    xcb-util-cursor \
+    xdpyinfo \
+    xorg-x11-server-Xvfb \
+    xorg-x11-xauth
+}
+
+install_pacman_runtime() {
+  ${SUDO} pacman -Syu --noconfirm --needed \
+    dbus \
+    openbox \
+    xcb-util-cursor \
+    xorg-server-xvfb \
+    xorg-xauth \
+    xorg-xdpyinfo
+}
+
+if command -v apt-get >/dev/null 2>&1; then
+  install_apt_runtime
+elif command -v dnf >/dev/null 2>&1; then
+  install_dnf_runtime
+elif command -v pacman >/dev/null 2>&1; then
+  install_pacman_runtime
+else
+  echo "Unsupported CI image: expected apt-get, dnf, or pacman." >&2
+  exit 1
 fi
 
 for command_name in dbus-run-session openbox xvfb-run xdpyinfo; do
@@ -42,8 +61,3 @@ for command_name in dbus-run-session openbox xvfb-run xdpyinfo; do
     exit 1
   fi
 done
-
-if ! dpkg-query -W -f='${Status}\n' libxcb-cursor0 2>/dev/null | grep -q '^install ok installed$'; then
-  echo "Required UI runtime package is missing after installation: libxcb-cursor0" >&2
-  exit 1
-fi

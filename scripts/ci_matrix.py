@@ -113,7 +113,7 @@ TEST_GROUPS: tuple[TestGroup, ...] = (
         timeout_minutes=45,
     ),
     TestGroup(
-        name="unit-astro-ekos",
+        name="unit-astro-workflow",
         description="Focus, guide, align, and scheduler stable tests.",
         build_targets=(
             "testschedulerunit",
@@ -142,7 +142,7 @@ TEST_GROUPS: tuple[TestGroup, ...] = (
     ),
     TestGroup(
         name="ui-capture",
-        description="Stable UI capture and workspace tests under xvfb.",
+        description="Stable Star Studio capture and workspace tests under xvfb.",
         build_targets=(
             "test_ekos_capture",
             "test_ekos_align",
