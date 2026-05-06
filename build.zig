@@ -119,6 +119,10 @@ pub fn build(b: *std.Build) void {
     qt_source_manifest_step.dependOn(&qt_source_manifest_cmd.step);
     const qt_archive_cache_step = b.step("qt-archive-cache", "Verify repository-owned Qt source archives and checksums");
     qt_archive_cache_step.dependOn(&qt_source_manifest_cmd.step);
+    const qt_source_tree_cmd = b.addSystemCommand(&.{ "bash", "tools/extract_starstudio_qt_sources.sh", ".zig-cache/qt-src" });
+    qt_source_tree_cmd.step.dependOn(&qt_source_manifest_cmd.step);
+    const qt_source_tree_step = b.step("qt-source-tree", "Extract repository-owned Qt source archives into the Zig cache");
+    qt_source_tree_step.dependOn(&qt_source_tree_cmd.step);
 
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
