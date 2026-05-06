@@ -1,5 +1,5 @@
 # kapidox info
-description: KStars is free, open source, cross-platform Astronomy Software.
+description: Star Studio is an AGPL astrophotography workspace built on the KStars and Ekos codebase.
 logo: logo.png
 
 platforms:
@@ -16,6 +16,4 @@ libraries:
 cmakename: KStarsLib
 
 maintainer:
-    - mutlaqja
-irc: kstars
-mailinglist: kstars-devel
+    - Star Studio contributors

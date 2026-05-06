@@ -16,7 +16,6 @@ ref_paths=(
   "$repo_root/Tests/kstars_ui/CMakeLists.txt"
   "$repo_root/kstars/python/CMakeLists.txt"
   "$repo_root/config-kstars.h.cmake"
-  "$repo_root/snapcraft.yaml"
   "$repo_root/README.md"
   "$repo_root/INSTALL"
   "$repo_root/cmake/modules/FindINDI.cmake"

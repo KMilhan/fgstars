@@ -58,8 +58,7 @@ Typical local build:
 cmake -S . -B cmake-build-debug -GNinja \
   -DCMAKE_BUILD_TYPE=Debug \
   -DFIX_WARNINGS=ON \
-  -DBUILD_TESTING=ON \
-  -DBUILD_WITH_QT6=ON
+  -DBUILD_TESTING=ON
 cmake --build cmake-build-debug --target starstudio -- -j"$(nproc)"
 ```
 
@@ -91,7 +90,17 @@ Forgejo Actions are the active CI entry point. Workflow files live under
 `.forgejo/workflows/`.
 
 The build workflow runs on Ubuntu 26.04, Fedora, and Arch Linux containers. See
-[`README.cicd`](README.cicd) for the CI topology and local validation commands.
+[`docs/forgejo-ci.md`](docs/forgejo-ci.md) for the CI topology and local
+validation commands.
+
+## License
+
+Star Studio is distributed under the GNU Affero General Public License version 3
+or later. The root [`LICENSE`](LICENSE) file is the product license.
+
+The [`LICENSES/`](LICENSES/) directory is not a second product license. It is a
+REUSE-style collection of license texts used by inherited source files,
+third-party assets, and data files with their own SPDX identifiers.
 
 ## Code Style
 
@@ -110,7 +119,7 @@ Useful entry points:
 
 - [`Tests/README.md`](Tests/README.md): test layout and Star Studio UI gate
 - [`docs/indi-vendoring.md`](docs/indi-vendoring.md): vendored INDI test runtime
-- [`README.cicd`](README.cicd): Forgejo CI
+- [`docs/forgejo-ci.md`](docs/forgejo-ci.md): Forgejo CI
 - [`README.images`](README.images): image and catalog attribution inherited from
   the upstream astronomy data set
 

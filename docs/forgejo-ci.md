@@ -1,5 +1,7 @@
-> README.cicd: Star Studio Forgejo CI pipelines
-> SPDX-License-Identifier: GPL-2.0-or-later
+<!--
+SPDX-FileCopyrightText: 2026 Star Studio contributors
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
 
 # Star Studio Forgejo CI
 
@@ -45,5 +47,6 @@ python3 scripts/ci_merge_junit.py --self-check
 ```
 
 The repository no longer carries the old top-level CI Docker image builders,
-Coverity upload script, or KDE Krazy/legacy clang analyzer wrappers. CI changes
-should update the Forgejo workflows and the `scripts/ci_*` helpers directly.
+Coverity upload script, Snap recipe, root Flatpak manifest, or KDE Krazy and
+legacy clang analyzer wrappers. CI changes should update the Forgejo workflows
+and the `scripts/ci_*` helpers directly.

@@ -2,8 +2,8 @@ cmake_minimum_required (VERSION 3.16.0 FATAL_ERROR)
 
 PROJECT(kstars
         VERSION 3.8.3
-        DESCRIPTION "A Desktop Planetarium for KDE"
-        HOMEPAGE_URL "https://edu.kde.org/kstars"
+        DESCRIPTION "A capture-first astrophotography workspace"
+        HOMEPAGE_URL "https://git.milhan.link/star-studio/star-studio"
         LANGUAGES CXX C)
 
 set (KStars_VERSION_MAJOR ${kstars_VERSION_MAJOR})
