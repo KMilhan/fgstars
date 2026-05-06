@@ -41,7 +41,7 @@ extern void execute_tests();
 extern void install_ui_test_message_handler();
 extern void restore_ui_test_message_handler();
 
-#define QTEST_KSTARS_MAIN(klass) \
+#define QTEST_KSTARS_MAIN_WITH_BEGIN(klass, beginMacro) \
     int main(int argc, char *argv[]) { \
         klass tc; \
         for (int i = 0; i < argc; i++) \
@@ -50,7 +50,7 @@ extern void restore_ui_test_message_handler();
         QApplication* app = new QApplication(argc, argv); \
         app->setStyle("Fusion"); \
         KLocalizedString::setApplicationDomain("kstars"); \
-        KTEST_BEGIN(); \
+        beginMacro(); \
         install_ui_test_message_handler(); \
         prepare_tests(); \
         int failure = 0; \
@@ -69,6 +69,12 @@ extern void restore_ui_test_message_handler();
         restore_ui_test_message_handler(); \
         KTEST_END(); \
         return failure; }
+
+#define QTEST_KSTARS_MAIN(klass) \
+    QTEST_KSTARS_MAIN_WITH_BEGIN(klass, KTEST_BEGIN)
+
+#define QTEST_STARSTUDIO_MAIN(klass) \
+    QTEST_KSTARS_MAIN_WITH_BEGIN(klass, KTEST_BEGIN_STARSTUDIO)
 
 // on top of QTEST_KSTARS_MAIN, this macro offers a guider selection
 // The option "-guider <name>" selects the guider name from the test

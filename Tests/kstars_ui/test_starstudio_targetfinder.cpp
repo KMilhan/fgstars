@@ -23,6 +23,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QFileInfo>
 #include <QHash>
 #include <QLabel>
 #include <QLineEdit>
@@ -30,6 +31,7 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTabWidget>
 
 #include <algorithm>
@@ -61,6 +63,14 @@ TestStarStudioTargetFinder::TestStarStudioTargetFinder(QObject *parent) : QObjec
 
 void TestStarStudioTargetFinder::initTestCase()
 {
+    QCOMPARE(QCoreApplication::applicationName(), QStringLiteral("starstudio"));
+    const QString appLocalCityDb = QDir(KSPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                                   .filePath(QStringLiteral("citydb.sqlite"));
+    QVERIFY(!QFileInfo::exists(appLocalCityDb));
+    const QString bundledCityDb = KSPaths::locate(QStandardPaths::AppLocalDataLocation, QStringLiteral("citydb.sqlite"));
+    QVERIFY2(!bundledCityDb.isEmpty(), "Star Studio must find the bundled KStars city database.");
+    QVERIFY2(bundledCityDb.contains(QStringLiteral("/kstars/")), qPrintable(bundledCityDb));
+
     KVERIFY_EKOS_IS_HIDDEN();
     KTRY_OPEN_EKOS();
     KVERIFY_EKOS_IS_OPENED();
@@ -713,6 +723,6 @@ void TestStarStudioTargetFinder::testCenterTargetRejectsTargetBelowHorizon()
             session->centerTargetState() == Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
 }
 
-QTEST_KSTARS_MAIN(TestStarStudioTargetFinder)
+QTEST_STARSTUDIO_MAIN(TestStarStudioTargetFinder)
 
 #endif // HAVE_INDI

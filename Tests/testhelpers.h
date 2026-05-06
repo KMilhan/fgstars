@@ -25,6 +25,12 @@
 
 namespace KTest
 {
+enum class TestDataInstallMode
+{
+    AppLocalAndKStarsShare,
+    KStarsShareOnly,
+};
+
 namespace Internal
 {
 inline bool isLoopbackHost(const QString &hostName)
@@ -195,9 +201,38 @@ inline void setupTestEnvironment()
         qputenv("XDG_DATA_DIRS", (devshare + QStringLiteral(":") + QString::fromUtf8(existingDataDirs)).toUtf8());
 }
 
-inline void installTestData()
+inline void installSharedKStarsTestData(const QString &source)
 {
-    const QString source = kstarsDataDir();
+    if (source.isEmpty())
+        return;
+
+    const QString shareRoot = devShareDir();
+    const QString shareKstars = QDir(shareRoot).filePath(QStringLiteral("kstars"));
+    if (!QFileInfo::exists(shareKstars))
+    {
+        if (!QFile::link(source, shareKstars))
+            copyRecursively(source, shareKstars);
+    }
+    else if (!QFileInfo(shareKstars).isSymLink())
+    {
+        const QString shareVsop = QDir(shareKstars).filePath(QStringLiteral("vsop87"));
+        if (QDir(shareVsop).exists())
+        {
+            const QFileInfoList vsopEntries = QDir(shareVsop).entryInfoList(QStringList() << QStringLiteral("*.vsop"), QDir::Files);
+            for (const QFileInfo &entry : vsopEntries)
+            {
+                const QString target = QDir(shareKstars).filePath(entry.fileName());
+                if (QFileInfo::exists(target))
+                    continue;
+                if (!QFile::link(entry.filePath(), target))
+                    QFile::copy(entry.filePath(), target);
+            }
+        }
+    }
+}
+
+inline void installAppLocalTestData(const QString &source)
+{
     if (source.isEmpty())
         return;
 
@@ -233,30 +268,18 @@ inline void installTestData()
                 QFile::copy(entry.filePath(), target);
         }
     }
+}
 
-    const QString shareRoot = devShareDir();
-    const QString shareKstars = QDir(shareRoot).filePath(QStringLiteral("kstars"));
-    if (!QFileInfo::exists(shareKstars))
-    {
-        if (!QFile::link(source, shareKstars))
-            copyRecursively(source, shareKstars);
-    }
-    else if (!QFileInfo(shareKstars).isSymLink())
-    {
-        const QString shareVsop = QDir(shareKstars).filePath(QStringLiteral("vsop87"));
-        if (QDir(shareVsop).exists())
-        {
-            const QFileInfoList vsopEntries = QDir(shareVsop).entryInfoList(QStringList() << QStringLiteral("*.vsop"), QDir::Files);
-            for (const QFileInfo &entry : vsopEntries)
-            {
-                const QString target = QDir(shareKstars).filePath(entry.fileName());
-                if (QFileInfo::exists(target))
-                    continue;
-                if (!QFile::link(entry.filePath(), target))
-                    QFile::copy(entry.filePath(), target);
-            }
-        }
-    }
+inline void installTestData(TestDataInstallMode mode = TestDataInstallMode::AppLocalAndKStarsShare)
+{
+    const QString source = kstarsDataDir();
+    if (source.isEmpty())
+        return;
+
+    if (mode == TestDataInstallMode::AppLocalAndKStarsShare)
+        installAppLocalTestData(source);
+
+    installSharedKStarsTestData(source);
 }
 
 struct EarlyEnvironment
@@ -309,16 +332,22 @@ static const EarlyEnvironment kEarlyEnvironment;
  * For now, this puts the application paths in test mode, and removes and recreates
  * the three application user folders.
  */
-#define KTEST_BEGIN() do { \
-    QCoreApplication::setApplicationName(QStringLiteral("kstars")); \
+#define KTEST_BEGIN_WITH_APP(appName, installMode) do { \
+    QCoreApplication::setApplicationName(appName); \
     QCoreApplication::setOrganizationDomain(QStringLiteral("kde.org")); \
     QCoreApplication::setOrganizationName(QStringLiteral("KDE")); \
     KTest::setupTestEnvironment(); \
     QStandardPaths::setTestModeEnabled(true); \
     KTEST_CLEAN_TEST(true); \
-    KTest::installTestData(); \
+    KTest::installTestData(installMode); \
     KTEST_CLEAN_RCFILE(); \
 } while(false)
+
+#define KTEST_BEGIN() \
+    KTEST_BEGIN_WITH_APP(QStringLiteral("kstars"), KTest::TestDataInstallMode::AppLocalAndKStarsShare)
+
+#define KTEST_BEGIN_STARSTUDIO() \
+    KTEST_BEGIN_WITH_APP(QStringLiteral("starstudio"), KTest::TestDataInstallMode::KStarsShareOnly)
 
 /** @brief Helper to end a test.
  *

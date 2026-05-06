@@ -29,6 +29,7 @@ class TestKSPaths: public QObject
 
         void testKStarsInstallation_data();
         void testKStarsInstallation();
+        void testStarStudioUsesKStarsSharedData();
 };
 
 #endif // TESTKSPATHS_H

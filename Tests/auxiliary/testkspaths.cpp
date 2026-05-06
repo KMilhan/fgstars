@@ -3,6 +3,8 @@
 
 #include "../testhelpers.h"
 
+#include <algorithm>
+
 TestKSPaths::TestKSPaths(QObject * parent): QObject(parent)
 {
 
@@ -156,6 +158,35 @@ void TestKSPaths::testKStarsInstallation()
 
     QVERIFY(!KSPaths::locate(TYPE, FILE).isEmpty());
     QVERIFY(!KSPaths::locateAll(TYPE, FILE).isEmpty());
+#endif
+}
+
+void TestKSPaths::testStarStudioUsesKStarsSharedData()
+{
+#if QT_VERSION < 0x050900
+    QSKIP("Skipping fixture-based test on old QT version.");
+#else
+    QCoreApplication::setApplicationName(QStringLiteral("starstudio"));
+    KTEST_CLEAN_TEST(true);
+    KTest::installTestData(KTest::TestDataInstallMode::KStarsShareOnly);
+
+    const QString appLocalCityDb = QDir(KSPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                                   .filePath(QStringLiteral("citydb.sqlite"));
+    QVERIFY(!QFileInfo::exists(appLocalCityDb));
+
+    const QString bundledCityDb = KSPaths::locate(QStandardPaths::AppLocalDataLocation, QStringLiteral("citydb.sqlite"));
+    QVERIFY2(!bundledCityDb.isEmpty(), "Star Studio must resolve citydb.sqlite from the bundled KStars data set.");
+    QVERIFY2(bundledCityDb.contains(QStringLiteral("/kstars/")), qPrintable(bundledCityDb));
+
+    const QStringList allCityDbs = KSPaths::locateAll(QStandardPaths::AppLocalDataLocation, QStringLiteral("citydb.sqlite"));
+    QVERIFY(!allCityDbs.isEmpty());
+    QVERIFY2(std::any_of(allCityDbs.cbegin(), allCityDbs.cend(), [](const QString & path)
+    {
+        return path.contains(QStringLiteral("/kstars/"));
+    }), qPrintable(allCityDbs.join(QLatin1Char('\n'))));
+
+    KTEST_CLEAN_TEST(false);
+    QCoreApplication::setApplicationName(QStringLiteral("kstars"));
 #endif
 }
 
