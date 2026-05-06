@@ -123,6 +123,10 @@ pub fn build(b: *std.Build) void {
     qt_source_tree_cmd.step.dependOn(&qt_source_manifest_cmd.step);
     const qt_source_tree_step = b.step("qt-source-tree", "Extract repository-owned Qt source archives into the Zig cache");
     qt_source_tree_step.dependOn(&qt_source_tree_cmd.step);
+    const qt_prefix_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_qt_prefix.sh", ".zig-cache/qt-build", ".zig-cache/qt-prefix", ".zig-cache/qt-src" });
+    qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
+    const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
+    qt_prefix_step.dependOn(&qt_prefix_cmd.step);
 
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);

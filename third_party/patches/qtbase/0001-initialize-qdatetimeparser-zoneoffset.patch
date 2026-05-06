@@ -1,0 +1,13 @@
+diff --git a/src/corelib/time/qdatetimeparser.cpp b/src/corelib/time/qdatetimeparser.cpp
+index 8c5d72d3c3..27772c677d 100644
+--- a/src/corelib/time/qdatetimeparser.cpp
++++ b/src/corelib/time/qdatetimeparser.cpp
+@@ -1297,7 +1297,7 @@ QDateTimeParser::StateNode QDateTimeParser::scanString(const QDateTime &default
+         pos += step;
+         sectionNodes[index].pos = pos;
+         int *current = nullptr;
+-        int zoneOffset; // Needed to serve as *current when setting zone
++        int zoneOffset = 0; // Needed to serve as *current when setting zone
+         const SectionNode sn = sectionNodes.at(index);
+         const QDateTime usedDateTime = [&] {
+             const QDate date = actualDate(isSet, calendar, defaultCenturyStart,

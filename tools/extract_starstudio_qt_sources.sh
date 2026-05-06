@@ -38,6 +38,14 @@ for archive_record in "${qt_archives[@]}"; do
     mkdir -p "$destination"
     tar -xJf "$archive" -C "$destination" --strip-components=1
 
+    patch_dir="third_party/patches/${name}"
+    if [[ -d "$patch_dir" ]]; then
+        while IFS= read -r patch_file; do
+            patch -d "$destination" -p1 < "$patch_file"
+            printf 'qt_source_tree_patch=%s\n' "$patch_file"
+        done < <(find "$patch_dir" -maxdepth 1 -type f -name '*.patch' | sort)
+    fi
+
     if [[ ! -d "${destination}/LICENSES" ]]; then
         printf 'missing_qt_licenses_dir=%s\n' "${destination}/LICENSES" >&2
         exit 1
