@@ -1151,6 +1151,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.15` by adding FFTW 3.3.11 under `third_party/fftw` and linking
   the INDI simulator runtime to its static PIC `libfftw3.a`. Keep DSP-enabled
   simulators intact; fail audits if host libfftw3 returns.
+- Land `SSB-12.16` by building a static PIC zlib from the repository-owned
+  `third_party/libxisf/zlib` source and using it for the INDI simulator
+  runtime. The release audit now fails if host libz returns through INDI.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1217,7 +1220,10 @@ third_party/
   stellarsolver/
   libraw/
   libxisf/
+    zlib/
   opencv/
+  libev/
+  fftw/
 ```
 
 Each vendored dependency must include:
@@ -1311,4 +1317,5 @@ Append completed commits here as tickets land.
 | SSB-12.12 | 13b48c0 | Removed curl from the shared INDI simulator runtime surface |
 | SSB-12.13 | 0e3a912 | Disabled QtCore zstd support in the repository-owned Qt prefix |
 | SSB-12.14 | 20a87a4 | Reused the repository-owned Qt bundled libjpeg for the INDI runtime |
-| SSB-12.15 | this commit | Added a vendored static FFTW3 build for the INDI runtime |
+| SSB-12.15 | 5d4d7ac | Added a vendored static FFTW3 build for the INDI runtime |
+| SSB-12.16 | this commit | Reused repository-owned zlib sources for a static INDI runtime link |

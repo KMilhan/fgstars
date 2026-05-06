@@ -53,6 +53,8 @@ check_file "third_party/libev/ev.h" "libev_header"
 check_file "third_party/patches/libev/README.md" "libev_local_patches"
 check_file "third_party/fftw/COPYING" "fftw3_license"
 check_file "third_party/fftw/api/fftw3.h" "fftw3_header"
+check_file "third_party/libxisf/zlib/LICENSE" "zlib_license"
+check_file "third_party/libxisf/zlib/zlib.h" "zlib_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -130,6 +132,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_fftw3_config=on\n'
     else
         printf 'vendored_fftw3_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_ZLIB:BOOL=ON$' "$cache"; then
+        printf 'vendored_zlib_config=on\n'
+    else
+        printf 'vendored_zlib_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -325,6 +334,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libfftw3\.a|kstars_vendored_fft
     printf 'vendored_fftw3_build_target=present\n'
 else
     printf 'vendored_fftw3_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_zlib\.a|kstars_vendored_zlib|third_party/libxisf/zlib' "${build_dir}/build.ninja"; then
+    printf 'vendored_zlib_build_target=present\n'
+else
+    printf 'vendored_zlib_build_target=missing\n' >&2
     fail=1
 fi
 

@@ -322,6 +322,44 @@ option(KSTARS_USE_VENDORED_LIBEV
        "Build libev from third_party/libev for the vendored INDI runtime" ON)
 if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNTIME
    AND EXISTS "${CMAKE_SOURCE_DIR}/submodules/indi/CMakeLists.txt")
+    option(KSTARS_USE_VENDORED_ZLIB
+           "Build zlib from third_party/libxisf/zlib instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_ZLIB AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libxisf/zlib/zlib.h")
+        set(KSTARS_VENDORED_ZLIB_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/libxisf/zlib")
+        set(KSTARS_VENDORED_ZLIB_INCLUDE_DIR "${KSTARS_VENDORED_ZLIB_SOURCE_DIR}")
+        set(KSTARS_VENDORED_ZLIB_LIBRARY "${CMAKE_BINARY_DIR}/lib/libkstars_vendored_zlib.a")
+        file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+        add_library(kstars_vendored_zlib STATIC
+            third_party/libxisf/zlib/adler32.c
+            third_party/libxisf/zlib/compress.c
+            third_party/libxisf/zlib/crc32.c
+            third_party/libxisf/zlib/deflate.c
+            third_party/libxisf/zlib/gzclose.c
+            third_party/libxisf/zlib/gzlib.c
+            third_party/libxisf/zlib/gzread.c
+            third_party/libxisf/zlib/gzwrite.c
+            third_party/libxisf/zlib/infback.c
+            third_party/libxisf/zlib/inffast.c
+            third_party/libxisf/zlib/inflate.c
+            third_party/libxisf/zlib/inftrees.c
+            third_party/libxisf/zlib/trees.c
+            third_party/libxisf/zlib/uncompr.c
+            third_party/libxisf/zlib/zutil.c)
+        target_include_directories(kstars_vendored_zlib PUBLIC "${KSTARS_VENDORED_ZLIB_INCLUDE_DIR}")
+        set_target_properties(kstars_vendored_zlib PROPERTIES
+            ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+            POSITION_INDEPENDENT_CODE ON)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(kstars_vendored_zlib PRIVATE -Werror)
+        endif()
+        if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            target_compile_options(kstars_vendored_zlib PRIVATE -Wno-suggest-attribute=format)
+        endif()
+    else()
+        set(KSTARS_VENDORED_ZLIB_INCLUDE_DIR "")
+        set(KSTARS_VENDORED_ZLIB_LIBRARY "")
+    endif()
+
     if(KSTARS_USE_VENDORED_LIBEV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libev/configure")
         ProcessorCount(KSTARS_VENDORED_LIBEV_JOBS)
         if(NOT KSTARS_VENDORED_LIBEV_JOBS OR KSTARS_VENDORED_LIBEV_JOBS EQUAL 0)
@@ -428,6 +466,9 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             -DCFITSIO_LIBRARIES=${CMAKE_BINARY_DIR}/lib/libcfitsio.a
             -DNOVA_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/libnova/src
             -DNOVA_LIBRARIES=${CMAKE_BINARY_DIR}/lib/libkstars_vendored_nova.a
+            -DZLIB_INCLUDE_DIR=${KSTARS_VENDORED_ZLIB_INCLUDE_DIR}
+            -DZLIB_LIBRARY=${KSTARS_VENDORED_ZLIB_LIBRARY}
+            -DZLIB_LIBRARY_RELEASE=${KSTARS_VENDORED_ZLIB_LIBRARY}
             -DGSL_FOUND=TRUE
             -DGSL_ROOT_DIR=${CMAKE_BINARY_DIR}/third_party/gsl-install
             -DGSL_INCLUDE_DIR=${CMAKE_BINARY_DIR}/third_party/gsl-install/include
@@ -1087,12 +1128,13 @@ MACRO_BOOL_TO_01(LibXISF_FOUND HAVE_XISF)
 
 if(TARGET kstars_indi_test_runtime)
     foreach(KSTARS_VENDORED_INDI_DEPENDENCY
-            cfitsio
-            kstars_vendored_nova
-            kstars_vendored_gsl
-            kstars_vendored_libev
-            kstars_vendored_fftw3
-            XISF)
+        cfitsio
+        kstars_vendored_nova
+        kstars_vendored_zlib
+        kstars_vendored_gsl
+        kstars_vendored_libev
+        kstars_vendored_fftw3
+        XISF)
         if(TARGET ${KSTARS_VENDORED_INDI_DEPENDENCY})
             add_dependencies(kstars_indi_test_runtime ${KSTARS_VENDORED_INDI_DEPENDENCY})
         endif()
