@@ -1528,6 +1528,9 @@ else ()
     endif()
     add_executable(kstars ${KSTARS_APP_SRCS})
     target_link_libraries(kstars KStarsLib)
+    add_executable(starstudio ${KSTARS_APP_SRCS})
+    target_compile_definitions(starstudio PRIVATE STARSTUDIO_ENTRYPOINT)
+    target_link_libraries(starstudio KStarsLib)
 endif ()
 
 if(APPLE)
@@ -1664,7 +1667,7 @@ if (BUILD_PYKSTARS)
   add_subdirectory(python)
 endif()
 
-install(TARGETS kstars ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS kstars starstudio ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 ########### install files ###############
 if(NOT APPLE) # The desktop file is not needed on MacOS and the other two are bundled above

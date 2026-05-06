@@ -64,6 +64,12 @@ static const auto description = kde_translate("Astrophotography capture studio")
 static const auto notice      =  kde_translate("Some images in KStars are for non-commercial use only. See README.images.");
 #endif
 
+#if defined(STARSTUDIO_ENTRYPOINT)
+constexpr bool DefaultToStarStudioEntrypoint = true;
+#else
+constexpr bool DefaultToStarStudioEntrypoint = false;
+#endif
+
 #if defined(Q_OS_ANDROID)
 // __attribute__ is needed because clang-based linking removes the main() symbol from the shared library on Android
 Q_DECL_EXPORT
@@ -244,7 +250,7 @@ int main(int argc, char *argv[])
 
     parser.process(app);
     aboutData.processCommandLine(&parser);
-    app.setProperty("starStudioEntrypoint", parser.isSet("star-studio"));
+    app.setProperty("starStudioEntrypoint", DefaultToStarStudioEntrypoint || parser.isSet("star-studio"));
 
     if (parser.isSet("live-stacker"))
     {

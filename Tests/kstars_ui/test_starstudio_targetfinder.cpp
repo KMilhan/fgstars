@@ -415,7 +415,7 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     QVERIFY(capturePreview->findChild<QWidget *>(QStringLiteral("essentialSimulatorPanel")) == nullptr);
     QCOMPARE(panel->accessibleName(), QString("Star Studio Equipment"));
     QCOMPARE(title->text(), QString("Session Setup"));
-    QCOMPARE(simulatorControlsB->text(), QString("Adjust Simulator"));
+    QCOMPARE(QString(simulatorControlsB->text()).remove(QLatin1Char('&')), QString("Adjust Simulator"));
     QVERIFY(!simulatorControlsW->isVisibleTo(manager));
     QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorCameraRow")) != nullptr);
     QVERIFY(manager->findChild<QFrame *>(QStringLiteral("essentialSimulatorMountRow")) != nullptr);
