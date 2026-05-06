@@ -48,6 +48,9 @@ check_file "third_party/patches/gsl/README.md" "gsl_local_patches"
 check_file "third_party/opencv/LICENSE" "opencv_license"
 check_file "third_party/opencv/modules/core/include/opencv2/core.hpp" "opencv_core_header"
 check_file "third_party/patches/opencv/README.md" "opencv_local_patches"
+check_file "third_party/libev/LICENSE" "libev_license"
+check_file "third_party/libev/ev.h" "libev_header"
+check_file "third_party/patches/libev/README.md" "libev_local_patches"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -111,6 +114,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_opencv_config=on\n'
     else
         printf 'vendored_opencv_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_LIBEV:BOOL=ON$' "$cache"; then
+        printf 'vendored_libev_config=on\n'
+    else
+        printf 'vendored_libev_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -194,6 +204,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_opencv_cache_refs=0\n'
     fi
+
+    if rg -q '^(LIBEV($|_)|FIND_PACKAGE_MESSAGE_DETAILS_Libev).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_libev_cache_refs_begin\n' >&2
+        rg -n '^(LIBEV($|_)|FIND_PACKAGE_MESSAGE_DETAILS_Libev).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_libev_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_libev_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -267,6 +286,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libopencv_(core|imgproc|imgcode
     printf 'vendored_opencv_build_target=present\n'
 else
     printf 'vendored_opencv_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libev\.a|kstars_vendored_libev|third_party/libev' "${build_dir}/build.ninja"; then
+    printf 'vendored_libev_build_target=present\n'
+else
+    printf 'vendored_libev_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -349,6 +375,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/opencv4|/usr/(lib|
     fail=1
 else
     printf 'system_opencv_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "${build_dir}/build.ninja"; then
+    printf 'system_libev_ninja_refs_begin\n' >&2
+    rg -n '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_libev_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_libev_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

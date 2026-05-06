@@ -110,6 +110,18 @@
       "verificationCommand": "zig build astro-deps"
     },
     {
+      "name": "libev",
+      "status": "vendored",
+      "upstreamUrl": "http://dist.schmorp.de/libev/libev-4.33.tar.gz",
+      "sourceRevision": "4.33",
+      "archiveChecksum": "sha256:507eb7b8d1015fbec5b935f34ebed15bf346bed04a11ab82b8eee848c4205aea",
+      "licenseSummary": "BSD-2-Clause OR GPL-2.0-or-later; see third_party/libev/LICENSE",
+      "localPatchesDir": "third_party/patches/libev",
+      "zigBuildEntryPoint": "zig build indi-runtime",
+      "updateCommand": "curl -L -o /tmp/libev-<version>.tar.gz http://dist.schmorp.de/libev/libev-<version>.tar.gz; rm -rf third_party/libev; mkdir -p third_party/libev; tar -xzf /tmp/libev-<version>.tar.gz -C third_party/libev --strip-components=1",
+      "verificationCommand": "zig build indi-runtime"
+    },
+    {
       "name": "qtbase",
       "status": "source-pinned",
       "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtbase-everywhere-src-6.11.0.tar.xz",

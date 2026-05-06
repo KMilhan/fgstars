@@ -1135,6 +1135,10 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.10` by promoting the removed host desktop support stack to a
   release audit failure. GLib, GObject, GThread, GUDev, PCRE2, ICU, libb2, and
   libmd4c must not quietly re-enter the default portable bundle.
+- Land `SSB-12.11` by vendoring libev 4.33 and pointing the vendored INDI
+  runtime at the repository-built static libev archive. This removes the first
+  remaining INDI server-only dynamic runtime dependency from the portable
+  bundle.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1290,4 +1294,5 @@ Append completed commits here as tickets land.
 | SSB-12.7 | f5f37f1b | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |
 | SSB-12.8 | 301c2f6b | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
 | SSB-12.9 | 3e812dbd | Omitted optional platform input context plugins from the default portable desktop bundle |
-| SSB-12.10 | this commit | Failed the release audit if removed host desktop support libraries re-enter the bundle |
+| SSB-12.10 | 8d6e86be | Failed the release audit if removed host desktop support libraries re-enter the bundle |
+| SSB-12.11 | this commit | Vendored static libev for the INDI server runtime |

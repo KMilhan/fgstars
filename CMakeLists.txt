@@ -315,8 +315,46 @@ set(KSTARS_INDI_3RDPARTY_SUBDIR "" CACHE STRING
     "Optional subdirectory inside KSTARS_INDI_3RDPARTY_SOURCE_DIR to build")
 option(KSTARS_INDI_3RDPARTY_BUILD_LIBS
        "Build indi-3rdparty vendor libraries instead of drivers when using the optional runtime" OFF)
+option(KSTARS_USE_VENDORED_LIBEV
+       "Build libev from third_party/libev for the vendored INDI runtime" ON)
 if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNTIME
    AND EXISTS "${CMAKE_SOURCE_DIR}/submodules/indi/CMakeLists.txt")
+    if(KSTARS_USE_VENDORED_LIBEV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libev/configure")
+        ProcessorCount(KSTARS_VENDORED_LIBEV_JOBS)
+        if(NOT KSTARS_VENDORED_LIBEV_JOBS OR KSTARS_VENDORED_LIBEV_JOBS EQUAL 0)
+            set(KSTARS_VENDORED_LIBEV_JOBS 1)
+        endif()
+
+        set(KSTARS_VENDORED_LIBEV_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third_party/libev")
+        set(KSTARS_VENDORED_LIBEV_BINARY_DIR "${CMAKE_BINARY_DIR}/third_party/libev-build")
+        set(KSTARS_VENDORED_LIBEV_PREFIX "${CMAKE_BINARY_DIR}/third_party/libev-prefix")
+        set(KSTARS_VENDORED_LIBEV_INCLUDE_DIR "${KSTARS_VENDORED_LIBEV_PREFIX}/include")
+        set(KSTARS_VENDORED_LIBEV_LIBRARY "${KSTARS_VENDORED_LIBEV_PREFIX}/lib/libev.a")
+        find_program(KSTARS_VENDORED_LIBEV_MAKE_PROGRAM NAMES make gmake REQUIRED)
+
+        ExternalProject_Add(kstars_vendored_libev_project
+            SOURCE_DIR "${KSTARS_VENDORED_LIBEV_SOURCE_DIR}"
+            BINARY_DIR "${KSTARS_VENDORED_LIBEV_BINARY_DIR}"
+            INSTALL_DIR "${KSTARS_VENDORED_LIBEV_PREFIX}"
+            CONFIGURE_COMMAND
+                "${KSTARS_VENDORED_LIBEV_SOURCE_DIR}/configure"
+                    "--prefix=${KSTARS_VENDORED_LIBEV_PREFIX}"
+                    "--disable-shared"
+                    "--enable-static"
+                    "CFLAGS=-fPIC"
+            BUILD_COMMAND
+                ${KSTARS_VENDORED_LIBEV_MAKE_PROGRAM}
+                    -j${KSTARS_VENDORED_LIBEV_JOBS}
+                    "CFLAGS=-fPIC -Werror"
+            INSTALL_COMMAND
+                ${KSTARS_VENDORED_LIBEV_MAKE_PROGRAM} install
+            BUILD_BYPRODUCTS "${KSTARS_VENDORED_LIBEV_LIBRARY}")
+        add_custom_target(kstars_vendored_libev DEPENDS kstars_vendored_libev_project)
+    else()
+        set(KSTARS_VENDORED_LIBEV_INCLUDE_DIR "")
+        set(KSTARS_VENDORED_LIBEV_LIBRARY "")
+    endif()
+
     set(KSTARS_VENDORED_INDI_BINARY_DIR "${CMAKE_BINARY_DIR}/submodules/indi-runtime")
     set(KSTARS_VENDORED_INDI_PREFIX "${KSTARS_VENDORED_INDI_BINARY_DIR}/install")
     set(KSTARS_VENDORED_INDI_SERVER "${KSTARS_VENDORED_INDI_PREFIX}/bin/indiserver")
@@ -345,6 +383,8 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             "-DGSL_LIBRARIES=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgsl.a|${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgslcblas.a|m"
             -DLibXISF_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/libxisf
             -DLibXISF_LIBRARY=${CMAKE_BINARY_DIR}/lib/libXISF.a
+            -DLIBEV_INCLUDE_DIR=${KSTARS_VENDORED_LIBEV_INCLUDE_DIR}
+            -DLIBEV_LIBRARY=${KSTARS_VENDORED_LIBEV_LIBRARY}
             -DINDI_BUILD_SERVER=ON
             -DINDI_BUILD_CLIENT=ON
             -DINDI_BUILD_QT_CLIENT=OFF
@@ -989,6 +1029,7 @@ if(TARGET kstars_indi_test_runtime)
             cfitsio
             kstars_vendored_nova
             kstars_vendored_gsl
+            kstars_vendored_libev
             XISF)
         if(TARGET ${KSTARS_VENDORED_INDI_DEPENDENCY})
             add_dependencies(kstars_indi_test_runtime ${KSTARS_VENDORED_INDI_DEPENDENCY})
