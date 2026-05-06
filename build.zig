@@ -292,6 +292,14 @@ pub fn build(b: *std.Build) void {
     release_step.dependOn(&release_runtime_surface_cmd.step);
     release_step.dependOn(kde_free_step);
 
+    const completion_evidence_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_completion_evidence.sh" });
+    completion_evidence_cmd.step.dependOn(release_step);
+    const completion_evidence_step = b.step("completion-evidence", "Run the final Star Studio self-sufficient build evidence gate");
+    completion_evidence_step.dependOn(&completion_evidence_cmd.step);
+    completion_evidence_step.dependOn(check_step);
+    completion_evidence_step.dependOn(native_scout_step);
+    completion_evidence_step.dependOn(ui_step);
+
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
     clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "rm -rf \"{s}\" .zig-cache zig-out",

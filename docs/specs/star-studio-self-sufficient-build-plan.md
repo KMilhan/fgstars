@@ -1166,6 +1166,11 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.20` by vendoring Adwaita Fonts and bundling the selected font
   files under `zig-out/lib/fonts`. A copied Star Studio bundle must not warn
   that Qt cannot find its font directory before the shell opens.
+- Land `SSB-12.21` by adding a final `zig build completion-evidence` gate that
+  depends on release, KDE-free, native-scout, check, and non-headless UI
+  evidence. The gate must also launch `zig-out/bin/starstudio` under Xvfb and
+  fail on missing data, platform plugin, shell-integration, font, or KStars
+  setup regressions.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1213,6 +1218,7 @@ zig build release
 ldd zig-out/bin/starstudio
 xvfb-run -a timeout 15s zig-out/bin/starstudio
 zig build test-ui
+zig build completion-evidence
 ```
 
 ## Dependency Policy
@@ -1335,3 +1341,4 @@ Append completed commits here as tickets land.
 | SSB-12.18 | 3574985 | Omitted XCB OpenGL integration plugins from the default portable bundle |
 | SSB-12.19 | 49ba8b0 | Bundled Qt Wayland xdg-shell integration for GNOME Wayland launches |
 | SSB-12.20 | 3bf7d5c | Vendored Adwaita Fonts for the portable Qt font directory |
+| SSB-12.21 | this commit | Added and ran the final self-sufficient build completion evidence gate |
