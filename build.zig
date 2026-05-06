@@ -92,6 +92,8 @@ pub fn build(b: *std.Build) void {
     indi_runtime_cmd.step.dependOn(&configure_cmd.step);
     const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
     indi_runtime_step.dependOn(&indi_runtime_cmd.step);
+    const indi_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_indi_runtime.sh", ".zig-cache/cmake-debug/submodules/indi-runtime/install", "zig-out" });
+    indi_runtime_bundle_cmd.step.dependOn(&indi_runtime_cmd.step);
 
     const dependency_surface_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
@@ -271,6 +273,7 @@ pub fn build(b: *std.Build) void {
     release_step.dependOn(&zig_native_product_audit_cmd.step);
     release_step.dependOn(&runtime_contract_cmd.step);
     release_step.dependOn(&qt_runtime_surface_cmd.step);
+    release_step.dependOn(&indi_runtime_bundle_cmd.step);
     release_step.dependOn(kde_free_step);
 
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");

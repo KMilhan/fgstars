@@ -24,6 +24,7 @@ required_bins=(
 
 required_libs=(
     libindidriver.so
+    libindiclient.so
     libindiAlignmentDriver.so
     libindilx200.so
 )

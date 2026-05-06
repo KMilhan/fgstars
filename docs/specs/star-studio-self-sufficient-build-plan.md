@@ -1098,6 +1098,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   gate, copying Qt runtime libraries into `zig-out/lib`, switching the product
   RUNPATH to `$ORIGIN/../lib`, and installing product data under
   `share/starstudio` with a local `bin/qt.conf` for plugin discovery.
+- Land `SSB-12.1` by copying the vendored INDI simulator runtime into the
+  release bundle, building the vendored POSIX INDI client library, and auditing
+  simulator binary RUNPATH values for portable `$ORIGIN/../lib` lookup.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1122,6 +1125,9 @@ zig-out/
 - `zig build release` verifies `zig-out/bin/starstudio`, `zig-out/lib`,
   `zig-out/plugins`, and `zig-out/share/starstudio` from the default Zig product
   graph.
+- `zig build release` also verifies `zig-out/share/indi/drivers.xml`,
+  `zig-out/bin/indiserver`, and the bundled INDI simulator binaries and
+  libraries.
 - Missing runtime data errors mention Star Studio assets and diagnostics, not
   broken KStars setup.
 - `ldd zig-out/bin/starstudio` shows no KDE Frameworks.
@@ -1231,4 +1237,5 @@ Append completed commits here as tickets land.
 | SSB-10D.6 | 155c587d60 | Promoted the default Zig product and runtime gates to the repository-owned Qt prefix path |
 | SSB-11.0 | 102998062e | Added an opt-in Zig Compile product graph for the Star Studio Qt-only shell |
 | SSB-11.1 | a29225c7e0 | Promoted the default Star Studio product path to the Zig Compile output |
-| SSB-12.0 | this commit | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
+| SSB-12.0 | 5a8d6b57cc | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
+| SSB-12.1 | this commit | Bundled the vendored INDI simulator runtime into the portable release layout |

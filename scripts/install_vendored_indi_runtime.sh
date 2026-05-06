@@ -46,6 +46,7 @@ copy_binary "$build_dir/drivers/auxiliary/indi_simulator_gps" "$prefix/bin/indi_
 cp "$source_dir/drivers.xml" "$prefix/share/indi/drivers.xml"
 
 copy_library_family "$build_dir/libs/indibase/libindidriver.so*"
+copy_library_family "$build_dir/libs/indiclient/libindiclient.so*"
 copy_library_family "$build_dir/libs/alignment/libindiAlignmentDriver.so*"
 copy_library_family "$build_dir/drivers/telescope/libindilx200.so*"
 
