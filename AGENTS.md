@@ -3,6 +3,7 @@ Run UI tests non-headless mode, as headless mode is currently unstable
 For Star Studio UI/UX work, use docs/specs/star-studio-gnome-hig-philosophy.md as the product design source of truth and docs/specs/star-studio-implementation-blueprint.md as the implementation-order source of truth
 Use topic plan documents under `docs/specs/` as the repository's issue-tracker replacement for multi-step work; before starting a broad theme, create or update a sequential `*-plan.md` with ticket-style IDs, dependencies, acceptance criteria, gates, and a progress log
 When executing a documented plan, update the plan's progress log as commits land instead of relying on external issue comments
+When a documented plan changes while you work, update that plan in the same change: add newly discovered next tasks, delete tasks that are no longer needed, revise dependencies and gates that no longer match the code, and keep the next actionable ticket clear before ending the turn
 Use `zig build` as the primary developer build entry point; CMake is the legacy backend for Qt/KDE generated code and should stay behind Zig or Make compatibility targets unless a task explicitly requires direct CMake inspection
 Treat all compiler warnings as errors
 When C++26 and Qt6 expose a compiler warning in touched code, fix the code or the type/include boundary that caused it; do not add broad warning suppressions or downgrade the language standard

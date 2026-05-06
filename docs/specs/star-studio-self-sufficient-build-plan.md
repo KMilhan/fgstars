@@ -70,6 +70,64 @@ This plan is complete when:
 - the legacy KStars/KDE build is optional and not used by the default
   `starstudio` Zig step
 
+## Current Baseline
+
+Recorded on 2026-05-07 before starting SSB-00.
+
+- `zig build` is still a Zig-driven wrapper around the legacy CMake backend.
+- The default Zig product step builds the CMake `starstudio` target and copies
+  `kstars/data` into `zig-out/share/kstars`.
+- The CMake `starstudio` target uses the same application sources as `kstars`
+  and links the full `KStarsLib`.
+- `KStarsLib` directly links KDE Frameworks including `KF6::I18n`,
+  `KF6::XmlGui`, `KF6::NewStuffWidgets`, `KF6::KIOFileWidgets`,
+  `KF6::WidgetsAddons`, `KF6::Plotting`, `KF6::Notifications`, and optionally
+  `KF6::NotifyConfig`.
+- `zig build native-scout` is present and reports the generated-code boundary.
+- `zig build check-kde-free` is not implemented yet.
+- No ticket in this plan has landed; the progress log starts at
+  `SSB-00 pending`.
+
+## Effort Model
+
+The plan is a product extraction and dependency ownership project, not a small
+packaging pass. The practical effort depends on how quickly the Star Studio
+target stops linking the full legacy KStars/KDE graph.
+
+| Scope | Expected effort for one developer |
+| --- | ---: |
+| SSB-00 to SSB-01: baseline manifest and KDE-free gate | 1-3 days |
+| SSB-02 to SSB-02A: Qt-only shell and minimum product boundary | 1-2 weeks |
+| SSB-03 to SSB-06: translation, settings, dialogs, notifications, KIO, and catalog surfaces | 4-8 weeks |
+| SSB-07: finish Star Studio core split after the first boundary exists | 3-6 weeks |
+| SSB-08: vendor INDI and selected simulator runtime | 1-3 weeks |
+| SSB-09: vendor astronomy and image-processing dependencies | 3-6 weeks |
+| SSB-10: vendor minimal Qt source inputs and plugins | 3-6 weeks |
+| SSB-11: make Zig own the product graph instead of wrapping CMake | 4-8 weeks |
+| SSB-12: produce and validate the portable `zig-out/` bundle | 1-2 weeks |
+
+The realistic total is 4-6 months for one focused developer. With Qt vendoring,
+Zig-native generated-code ownership, and cross-distribution runtime validation
+risk included, 6-9 months is a safer planning envelope.
+
+## Execution Strategy
+
+Do not wait until SSB-07 to stop linking `KStarsLib`. The current `starstudio`
+target pulls the full KDE graph through `KStarsLib`, so translation, settings,
+dialog, and KIO cleanup will keep regressing unless the product boundary moves
+early.
+
+The first milestone is therefore:
+
+1. freeze the current contract with SSB-00
+2. add the KDE-free measurement gate with SSB-01
+3. create a minimal Qt-only shell with SSB-02
+4. immediately extract the first Star Studio product boundary with SSB-02A
+
+After SSB-02A, the later KDE-removal tickets should touch only code reachable
+from the Star Studio target. Legacy KStars remains available behind explicit
+legacy targets until deletion is safe.
+
 ## Ticket Sequence
 
 ### SSB-00: Freeze The Current Contract
@@ -150,6 +208,8 @@ Star Studio entry point.
   Qt actions/menus.
 - Keep the image workspace as the first visible surface.
 - Keep legacy KStars shell as an explicit legacy target.
+- Keep the first shell narrow: it may show a minimum image workspace and device
+  connection surface before the full capture stack is extracted.
 
 **Acceptance:**
 
@@ -157,6 +217,8 @@ Star Studio entry point.
 - Closing auxiliary sky-map or legacy windows does not end the Star Studio
   process.
 - The shell opens without KDE XML GUI, KActionCollection, or KAboutData.
+- `zig build native-scout` shows that the Star Studio entry point is no longer
+  the same source bundle as `kstars`.
 
 **Gate:**
 
@@ -166,11 +228,48 @@ zig build check-kde-free
 zig build test-ui
 ```
 
+### SSB-02A: Extract Minimum Star Studio Product Boundary
+
+**Purpose:** Stop using the full `KStarsLib` as the default Star Studio product
+boundary before doing broad KDE replacement work.
+
+**Depends on:** SSB-02.
+
+**Primary changes:**
+
+- Add first small Star Studio-owned libraries such as `starstudio_shell`,
+  `starstudio_ui`, and `starstudio_runtime`.
+- Move only the minimum launch, workspace, device-summary, and runtime-data
+  lookup code required by the first Star Studio window into those targets.
+- Use explicit adapter seams for any temporary legacy KStars services still
+  needed by the product.
+- Keep planetarium-heavy, setup-wizard, catalog-download, and legacy tools out
+  of the default `starstudio` link graph.
+
+**Acceptance:**
+
+- The default `starstudio` target no longer links the full `KStarsLib`.
+- `zig build check-kde-free` can measure Star Studio violations without being
+  dominated by the legacy KStars shell.
+- `zig build native-scout` reports fewer CMake and generated-code boundary
+  references than the SSB-00 baseline.
+- First launch remains image-workspace first and does not show KStars setup or
+  missing-data branding.
+
+**Gate:**
+
+```bash
+zig build
+zig build native-scout
+zig build check-kde-free
+zig build test-ui
+```
+
 ### SSB-03: Replace KDE Translation Boundary
 
 **Purpose:** Remove `KLocalizedString` from Star Studio-visible code.
 
-**Depends on:** SSB-02.
+**Depends on:** SSB-02A.
 
 **Primary changes:**
 
@@ -284,7 +383,8 @@ zig build test-ui
 
 ### SSB-07: Split Star Studio Core From Legacy KStars Core
 
-**Purpose:** Stop linking the entire legacy `KStarsLib` into Star Studio.
+**Purpose:** Finish the Star Studio core split after the minimum product
+boundary exists.
 
 **Depends on:** SSB-06.
 
@@ -294,6 +394,8 @@ zig build test-ui
   `starstudio_capture`, and `starstudio_ui`.
 - Move only the code Star Studio needs into those targets.
 - Keep planetarium-heavy and legacy tools behind explicit legacy targets.
+- Remove temporary adapters introduced by SSB-02A when the corresponding
+  Star Studio-owned service exists.
 
 **Acceptance:**
 
@@ -301,6 +403,8 @@ zig build test-ui
   unused setup wizards.
 - `zig build native-scout` reports a smaller generated-code boundary than the
   baseline in SSB-00.
+- Star Studio capture, device connection, and image workspace tests use
+  Star Studio-owned libraries by default.
 
 **Gate:**
 
