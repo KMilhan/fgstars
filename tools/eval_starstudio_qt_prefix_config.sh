@@ -28,6 +28,7 @@ require_summary_line doubleconversion '^    Using system DoubleConversion \.+ no
 require_summary_line glib '^  GLib \.+ no$'
 require_summary_line icu '^  ICU \.+ no$'
 require_summary_line libb2 '^  Using system libb2 \.+ no$'
+require_summary_line zstd '^  Zstandard support \.+ no$'
 require_summary_line pcre2 '^    Using system PCRE2 \.+ no$'
 require_summary_line freetype '^    Using system FreeType \.+ no$'
 require_summary_line harfbuzz '^    Using system HarfBuzz \.+ no$'

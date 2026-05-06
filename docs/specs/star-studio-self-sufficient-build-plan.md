@@ -1142,6 +1142,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 - Land `SSB-12.12` by removing libcurl from the shared `libindidriver` link
   interface. The bundled Star Studio simulators do not use curl directly, so
   curl should not remain a transitive runtime dependency for every simulator.
+- Land `SSB-12.13` by disabling QtCore zstd support in the repository-owned Qt
+  prefix. The release audit now fails if libzstd returns through QtCore or a Qt
+  plugin.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1299,4 +1302,5 @@ Append completed commits here as tickets land.
 | SSB-12.9 | 3e812dbd | Omitted optional platform input context plugins from the default portable desktop bundle |
 | SSB-12.10 | 8d6e86be | Failed the release audit if removed host desktop support libraries re-enter the bundle |
 | SSB-12.11 | 948841b | Vendored static libev for the INDI server runtime |
-| SSB-12.12 | this commit | Removed curl from the shared INDI simulator runtime surface |
+| SSB-12.12 | 13b48c0 | Removed curl from the shared INDI simulator runtime surface |
+| SSB-12.13 | this commit | Disabled QtCore zstd support in the repository-owned Qt prefix |
