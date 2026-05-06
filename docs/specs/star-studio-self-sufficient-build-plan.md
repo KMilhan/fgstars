@@ -141,6 +141,7 @@ vendoring more dependencies.
 
 - Add a small manifest under `docs/specs/` or `tools/` that records current
   Star Studio runtime outputs.
+- Add a repeatable verifier for that current runtime contract.
 - Ensure `zig build` emits `zig-out/bin/starstudio` and
   `zig-out/share/kstars/citydb.sqlite`.
 - Record current KDE, Qt, INDI, and astronomy dependency surfaces.
@@ -156,9 +157,14 @@ vendoring more dependencies.
 
 ```bash
 zig build
+zig build runtime-contract
 zig build check
-xvfb-run -a timeout 10s zig-out/bin/starstudio
+tools/eval_starstudio_runtime_contract.sh --launch-smoke
 ```
+
+The launch smoke accepts timeout exit code `124` because a successful GUI
+launch normally keeps running until the timeout stops it. The check fails on
+the `citydb.sqlite` critical-file dialog or legacy broken-setup message.
 
 ### SSB-01: Add KDE-Free Enforcement Gate
 
@@ -639,4 +645,4 @@ Append completed commits here as tickets land.
 
 | Ticket | Commit | Notes |
 | --- | --- | --- |
-| SSB-00 | pending | Baseline inventory and current runtime contract |
+| SSB-00 | this commit | Added runtime contract baseline, verifier, Zig step, and launch-smoke gate |

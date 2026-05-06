@@ -102,6 +102,12 @@ pub fn build(b: *std.Build) void {
     const native_scout_step = b.step("native-scout", "Report the Qt/KDE generated-code boundary for a native Zig Star Studio build");
     native_scout_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_zig_native_scout.sh" }).step);
 
+    const runtime_contract_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_runtime_contract.sh" });
+    runtime_contract_cmd.step.dependOn(&installed_binary.step);
+    runtime_contract_cmd.step.dependOn(&installed_runtime_data.step);
+    const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
+    runtime_contract_step.dependOn(&runtime_contract_cmd.step);
+
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
     clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "rm -rf \"{s}\" .zig-cache zig-out",
