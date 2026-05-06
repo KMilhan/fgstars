@@ -6,6 +6,7 @@
 
 #include "workspace.h"
 
+#include "assets.h"
 #include "feedback.h"
 #include "settings.h"
 #include "translation.h"
@@ -124,6 +125,10 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
                                          StarStudio::userText("not connected yet"))));
     feedbackLabel->setObjectName(QStringLiteral("starStudioInlineFeedbackL"));
 
+    const CatalogRuntimeManager assets;
+    auto *assetLabel = panelLabel(assets.firstLaunchPlan(findRuntimeData(defaultRuntimeDataSearchRoots())).statusText);
+    assetLabel->setObjectName(QStringLiteral("starStudioAssetStatusL"));
+
     sessionLayout->addWidget(equipmentLabel);
     sessionLayout->addWidget(summaryLabel);
     sessionLayout->addWidget(connectButton);
@@ -132,6 +137,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     sessionLayout->addWidget(deviceListWidget);
     sessionLayout->addWidget(detailLabel);
     sessionLayout->addWidget(feedbackLabel);
+    sessionLayout->addWidget(assetLabel);
     sessionLayout->addStretch(1);
 
     rootLayout->addWidget(workspace, 1);

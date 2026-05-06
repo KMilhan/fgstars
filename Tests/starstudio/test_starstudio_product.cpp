@@ -5,6 +5,7 @@
 */
 
 #include "starstudio/feedback.h"
+#include "starstudio/assets.h"
 #include "starstudio/runtime.h"
 #include "starstudio/settings.h"
 #include "starstudio/shellwindow.h"
@@ -14,6 +15,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFrame>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -31,6 +34,7 @@ class TestStarStudioProduct : public QObject
         void keepsVisibleTextOnQtTranslationBoundary();
         void settingsPersistAcrossTwoLaunches();
         void feedbackUsesStarStudioLanguage();
+        void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void exposesDeviceConnectionSurface();
@@ -103,6 +107,33 @@ void TestStarStudioProduct::feedbackUsesStarStudioLanguage()
     QVERIFY(dialog->informativeText().contains(QStringLiteral("Next step")));
 }
 
+void TestStarStudioProduct::catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch()
+{
+    QTemporaryDir bundleRoot;
+    QVERIFY(bundleRoot.isValid());
+
+    StarStudio::CatalogRuntimeManager manager;
+    const StarStudio::RuntimeDataStatus missingData =
+    {
+        .cityDatabasePath = QDir(bundleRoot.path()).filePath(StarStudio::cityDatabaseRelativePath()),
+        .cityDatabasePresent = false,
+    };
+
+    const auto firstLaunchPlan = manager.firstLaunchPlan(missingData);
+    QVERIFY(!firstLaunchPlan.localAssetsPresent);
+    QVERIFY(!firstLaunchPlan.optionalDownloadAvailable);
+    QVERIFY(!firstLaunchPlan.statusText.contains(QStringLiteral("KNewStuff")));
+    QVERIFY(!firstLaunchPlan.nextStep.contains(QStringLiteral("setup wizard")));
+
+    const auto manifestPath = QDir(bundleRoot.path()).filePath(QStringLiteral("asset-status.json"));
+    QVERIFY(manager.writeLocalManifest(manifestPath, firstLaunchPlan));
+    QFile manifest(manifestPath);
+    QVERIFY(manifest.open(QIODevice::ReadOnly | QIODevice::Text));
+    const auto manifestDocument = QJsonDocument::fromJson(manifest.readAll());
+    QVERIFY(manifestDocument.isObject());
+    QCOMPARE(manifestDocument.object().value(QStringLiteral("optionalDownloadAvailable")).toBool(), false);
+}
+
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
 {
     QTemporaryDir bundleRoot;
@@ -160,6 +191,10 @@ void TestStarStudioProduct::exposesDeviceConnectionSurface()
     auto *feedback = window.findChild<QLabel *>(QStringLiteral("starStudioInlineFeedbackL"));
     QVERIFY(feedback != nullptr);
     QVERIFY(feedback->text().contains(QStringLiteral("Next step")));
+
+    auto *assets = window.findChild<QLabel *>(QStringLiteral("starStudioAssetStatusL"));
+    QVERIFY(assets != nullptr);
+    QVERIFY(!assets->text().contains(QStringLiteral("KNewStuff")));
 
     const auto labels = window.findChildren<QLabel *>();
     QStringList visibleText;

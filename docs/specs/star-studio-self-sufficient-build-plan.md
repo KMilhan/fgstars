@@ -386,10 +386,11 @@ zig build test-ui
 
 **Primary changes:**
 
-- Replace `KIO` usage with `QFile`, `QSaveFile`, and
-  `QNetworkAccessManager`.
+- Replace `KIO` usage with `QFile` and `QSaveFile`; introduce Qt networking
+  only after an explicit Star Studio catalog download flow exists.
 - Replace `KNewStuff` catalog download with a Star Studio catalog/runtime data
-  manager or remove it from the first product surface.
+  manager, keeping optional downloads out of the first product surface until
+  consent, storage, failure, and cancel behavior are specified.
 - Ensure all download paths are optional and do not block first launch.
 
 **Acceptance:**
@@ -402,7 +403,9 @@ zig build test-ui
 
 ```bash
 zig build
+zig build native-scout
 zig build check-kde-free
+xvfb-run -a -s "-screen 0 1920x1200x24" ctest --test-dir .zig-cache/cmake-debug -R '^(TestStarStudioProductBoundary|StarStudioAssets)$' --output-on-failure
 zig build test-ui
 ```
 
@@ -642,7 +645,7 @@ them.
 | `KLocalizedString`, `i18n` | Qt translation wrapper |
 | `KConfig`, `.kcfg`, `KConfigDialog` | Star Studio settings model |
 | `KMessageBox` | Star Studio dialog wrapper |
-| `KIO`, `KJob` | `QFile`, `QSaveFile`, `QNetworkAccessManager` |
+| `KIO`, `KJob` | `QFile`, `QSaveFile`, explicit Qt networking only after product flow design |
 | `KNotifications`, `KNotifyConfig` | Star Studio notification abstraction |
 | `KNewStuff` | Star Studio catalog/runtime data manager |
 | `KDEInstallDirs`, ECM install helpers | Zig install layout |
@@ -671,3 +674,4 @@ Append completed commits here as tickets land.
 | SSB-03 | this commit | Added Qt-backed Star Studio translation boundary and verifier coverage |
 | SSB-04 | this commit | Added QSettings-backed Star Studio settings model and diagnostics coverage |
 | SSB-05 | this commit | Added Qt-backed Star Studio feedback dialog and inline notification boundary |
+| SSB-06 | this commit | Added Qt-backed Star Studio runtime asset manager and first-launch catalog guard |

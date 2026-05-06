@@ -1,9 +1,10 @@
 add_executable(test_starstudio_product test_starstudio_product.cpp)
-target_link_libraries(test_starstudio_product Qt6::Test starstudio_feedback starstudio_runtime starstudio_settings starstudio_shell)
+target_link_libraries(test_starstudio_product Qt6::Test starstudio_assets starstudio_feedback starstudio_runtime starstudio_settings starstudio_shell)
 
 add_test(NAME TestStarStudioProductBoundary COMMAND test_starstudio_product)
 add_test(NAME StarStudioSettings COMMAND test_starstudio_product settingsPersistAcrossTwoLaunches)
 add_test(NAME StarStudioFeedback COMMAND test_starstudio_product feedbackUsesStarStudioLanguage)
+add_test(NAME StarStudioAssets COMMAND test_starstudio_product catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch)
 set_tests_properties(TestStarStudioProductBoundary PROPERTIES
     LABELS "star-studio;product;ui;ux"
     TIMEOUT 120
@@ -19,4 +20,8 @@ set_tests_properties(StarStudioFeedback PROPERTIES
     LABELS "star-studio;feedback;ui;ux"
     TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=xcb;GDK_BACKEND=x11;XDG_SESSION_TYPE=x11"
+)
+set_tests_properties(StarStudioAssets PROPERTIES
+    LABELS "star-studio;assets"
+    TIMEOUT 120
 )
