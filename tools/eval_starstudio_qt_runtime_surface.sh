@@ -80,6 +80,7 @@ required_product_plugins=(
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
     sqldrivers/libqsqlite.so
+    wayland-shell-integration/libxdg-shell.so
 )
 
 optional_bundle_candidates=(

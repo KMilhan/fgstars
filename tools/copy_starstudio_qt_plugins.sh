@@ -58,6 +58,7 @@ required_plugins=(
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
     sqldrivers/libqsqlite.so
+    wayland-shell-integration/libxdg-shell.so
 )
 
 omitted_optional_plugins=(

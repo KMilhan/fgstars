@@ -111,6 +111,7 @@ required_outputs=(
     "${absolute_prefix}/lib/libQt6SvgWidgets.so"
     "${absolute_prefix}/plugins/platforms/libqxcb.so"
     "${absolute_prefix}/plugins/platforms/libqwayland.so"
+    "${absolute_prefix}/plugins/wayland-shell-integration/libxdg-shell.so"
     "${absolute_prefix}/plugins/imageformats/libqgif.so"
     "${absolute_prefix}/plugins/imageformats/libqico.so"
     "${absolute_prefix}/plugins/imageformats/libqjpeg.so"
