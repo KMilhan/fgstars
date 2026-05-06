@@ -1105,6 +1105,12 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   libnova, GSL/CBLAS, and LibXISF archives, forcing those static archives to be
   position independent, and failing the runtime bundle if those libraries
   regress to `/usr/lib` dynamic links.
+- Land `SSB-12.3` by adding a release-wide ELF/link audit over `zig-out/bin`,
+  `zig-out/lib`, and `zig-out/plugins` so every remaining system runtime
+  library is visible from `zig build release`.
+- Land `SSB-12.4` by keeping the GTK3 Qt platform theme plugin out of the
+  default portable bundle, because it brings a large host GTK stack into an
+  otherwise Qt-owned Star Studio runtime.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1135,6 +1141,12 @@ zig-out/
 - The INDI simulator bundle does not dynamically link system `libnova`,
   `libcfitsio`, `libgsl`, `libgslcblas`, `libXISF`, or disabled Theora/Ogg
   runtime libraries.
+- `zig build release-runtime-surface` reports bundled ELF files, bundled
+  libraries, remaining system libraries, and fails on missing links, KDE
+  Frameworks, host Qt, or core vendored dependency regressions.
+- The default Qt plugin bundle does not include `platformthemes/libqgtk3.so`;
+  GNOME HIG alignment remains a Star Studio UI responsibility rather than a
+  host GTK theme dependency.
 - Missing runtime data errors mention Star Studio assets and diagnostics, not
   broken KStars setup.
 - `ldd zig-out/bin/starstudio` shows no KDE Frameworks.
@@ -1246,4 +1258,6 @@ Append completed commits here as tickets land.
 | SSB-11.1 | a29225c7e0 | Promoted the default Star Studio product path to the Zig Compile output |
 | SSB-12.0 | 5a8d6b57cc | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
 | SSB-12.1 | be51a041de | Bundled the vendored INDI simulator runtime into the portable release layout |
-| SSB-12.2 | this commit | Pointed the bundled INDI runtime at repo-owned astronomy/image archives and added system-link regression gates |
+| SSB-12.2 | 33a127a84 | Pointed the bundled INDI runtime at repo-owned astronomy/image archives and added system-link regression gates |
+| SSB-12.3 | this commit | Added a release-wide ELF dependency surface audit for the portable bundle |
+| SSB-12.4 | this commit | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |

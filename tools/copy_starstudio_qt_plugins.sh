@@ -63,9 +63,12 @@ required_plugins=(
 )
 
 optional_plugins=(
-    platformthemes/libqgtk3.so
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
+)
+
+excluded_plugins=(
+    platformthemes/libqgtk3.so
 )
 
 copy_plugin() {
@@ -97,6 +100,12 @@ done
 
 for relative_plugin in "${optional_plugins[@]}"; do
     copy_plugin "$relative_plugin" "optional"
+done
+
+for relative_plugin in "${excluded_plugins[@]}"; do
+    destination_plugin="${destination}/${relative_plugin}"
+    rm -f "$destination_plugin"
+    printf 'excluded_plugin=%s\n' "$destination_plugin"
 done
 
 if [[ "$fail" -ne 0 ]]; then

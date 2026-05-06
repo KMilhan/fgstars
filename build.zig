@@ -269,11 +269,19 @@ pub fn build(b: *std.Build) void {
     const kde_free_step = b.step("check-kde-free", "Fail if the current Star Studio target surface uses KDE Frameworks");
     kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh", "--fail-on-violation" }).step);
 
+    const release_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_release_runtime_surface.sh" });
+    release_runtime_surface_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
+    release_runtime_surface_cmd.step.dependOn(&qt_runtime_surface_cmd.step);
+    release_runtime_surface_cmd.step.dependOn(&indi_runtime_bundle_cmd.step);
+    const release_runtime_surface_step = b.step("release-runtime-surface", "Audit dynamic links in the portable Star Studio bundle");
+    release_runtime_surface_step.dependOn(&release_runtime_surface_cmd.step);
+
     const release_step = b.step("release", "Build and verify the portable Star Studio bundle under zig-out");
     release_step.dependOn(&zig_native_product_audit_cmd.step);
     release_step.dependOn(&runtime_contract_cmd.step);
     release_step.dependOn(&qt_runtime_surface_cmd.step);
     release_step.dependOn(&indi_runtime_bundle_cmd.step);
+    release_step.dependOn(&release_runtime_surface_cmd.step);
     release_step.dependOn(kde_free_step);
 
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");

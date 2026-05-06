@@ -85,9 +85,12 @@ required_product_plugins=(
 )
 
 optional_bundle_candidates=(
-    platformthemes/libqgtk3.so
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
+)
+
+excluded_bundle_candidates=(
+    platformthemes/libqgtk3.so
 )
 
 print_qt_libraries_for_binary() {
@@ -229,6 +232,18 @@ for relative_plugin in "${optional_bundle_candidates[@]}"; do
     check_plugin_candidate "$relative_plugin" "optional"
 done
 printf 'optional_bundle_candidates_end\n'
+
+printf 'excluded_bundle_candidates_begin\n'
+for relative_plugin in "${excluded_bundle_candidates[@]}"; do
+    bundled_plugin="${plugin_root}/${relative_plugin}"
+    if [[ -f "$bundled_plugin" ]]; then
+        printf 'excluded_bundled_plugin=%s\n' "$bundled_plugin" >&2
+        fail=1
+    else
+        printf 'excluded_plugin_not_bundled=%s\n' "$bundled_plugin"
+    fi
+done
+printf 'excluded_bundle_candidates_end\n'
 
 print_qt_libraries_for_binary "$product_test" "product_test"
 report_host_qt_libraries_for_binary "$product_test" "product_test"
