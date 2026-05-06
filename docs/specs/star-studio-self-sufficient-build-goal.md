@@ -160,6 +160,7 @@ Run these when the relevant steps exist:
 ```bash
 zig build check-kde-free
 zig build release
+zig build completion-evidence
 ldd zig-out/bin/starstudio
 ```
 
@@ -219,6 +220,8 @@ The `/goal` is complete only when:
   Star Studio target
 - `zig build test-ui` passes with non-headless UI execution
 - `zig build release` produces the portable `zig-out/` layout
+- `zig build completion-evidence` passes the final release, KDE-free,
+  native-scout, check, non-headless UI, `ldd`, and launch-smoke evidence gate
 - `zig-out/bin/starstudio` launches without missing data, plugin, or driver
   dialogs
 - `ldd zig-out/bin/starstudio` shows no KDE Frameworks
