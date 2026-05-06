@@ -38,5 +38,6 @@ require_summary_line libpng '^      Using system libpng \.+ no$'
 require_summary_line sqlite '^    Using system provided SQLite \.+ no$'
 require_summary_line gtk3 '^  GTK[+] \.+ no$'
 require_summary_line cups '^  CUPS \.+ no$'
+require_summary_line liburing '^  liburing \.+ no$'
 
 printf 'qt_prefix_config_status=pass\n'

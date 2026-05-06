@@ -43,6 +43,7 @@ qtbase_configure_args=(
     -DQT_BUILD_TESTS=OFF
     -DFEATURE_cups=OFF
     -DFEATURE_gtk3=OFF
+    -DFEATURE_liburing=OFF
     -DFEATURE_zstd=OFF
 )
 
