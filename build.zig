@@ -127,19 +127,34 @@ pub fn build(b: *std.Build) void {
     qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
-    const qt_prefix_plugin_bundle_cmd = b.addSystemCommand(&.{
+    const qt_prefix_plugin_copy_cmd = b.addSystemCommand(&.{
         "bash", "-lc",
-        "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/copy_starstudio_qt_plugins.sh zig-out/plugins && " ++
-            "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/eval_starstudio_qt_runtime_surface.sh --fail-on-missing-bundle",
+        "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/copy_starstudio_qt_plugins.sh zig-out/plugins",
     });
-    qt_prefix_plugin_bundle_cmd.step.dependOn(&qt_prefix_cmd.step);
-    qt_prefix_plugin_bundle_cmd.step.dependOn(&installed_binary.step);
-    const qt_prefix_runtime_bundle_step = b.step("qt-prefix-runtime-bundle", "Bundle Star Studio Qt plugins from the repository-owned Qt prefix");
-    qt_prefix_runtime_bundle_step.dependOn(&qt_prefix_plugin_bundle_cmd.step);
+    qt_prefix_plugin_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_smoke_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_smoke.sh", ".zig-cache/qt-prefix", ".zig-cache/starstudio-qt-prefix-smoke" });
     qt_prefix_smoke_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_smoke_step = b.step("qt-prefix-smoke", "Build and run Star Studio product code against the repository-owned Qt prefix");
     qt_prefix_smoke_step.dependOn(&qt_prefix_smoke_cmd.step);
+    const qt_prefix_product_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/build_starstudio_qt_prefix_product.sh",
+        ".zig-cache/qt-prefix",
+        ".zig-cache/starstudio-product",
+        "zig-out/bin/starstudio",
+    });
+    qt_prefix_product_cmd.step.dependOn(&qt_prefix_cmd.step);
+    qt_prefix_product_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
+    qt_prefix_product_cmd.step.dependOn(&installed_runtime_data.step);
+    const qt_prefix_product_step = b.step("qt-prefix-product", "Build the Star Studio executable against the repository-owned Qt prefix");
+    qt_prefix_product_step.dependOn(&qt_prefix_product_cmd.step);
+    const qt_prefix_plugin_bundle_cmd = b.addSystemCommand(&.{
+        "bash", "-lc",
+        "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/eval_starstudio_qt_runtime_surface.sh --fail-on-missing-bundle",
+    });
+    qt_prefix_plugin_bundle_cmd.step.dependOn(&qt_prefix_product_cmd.step);
+    const qt_prefix_runtime_bundle_step = b.step("qt-prefix-runtime-bundle", "Bundle Star Studio Qt plugins from the repository-owned Qt prefix");
+    qt_prefix_runtime_bundle_step.dependOn(&qt_prefix_plugin_bundle_cmd.step);
 
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
