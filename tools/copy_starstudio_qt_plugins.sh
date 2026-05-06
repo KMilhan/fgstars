@@ -12,6 +12,15 @@ resolve_system_plugin_root() {
         return
     fi
 
+    local repo_qt_plugin_root="${REPO_ROOT}/.zig-cache/qt-prefix/plugins"
+    if [[ -f "${repo_qt_plugin_root}/platforms/libqxcb.so" &&
+          -f "${repo_qt_plugin_root}/imageformats/libqsvg.so" &&
+          -f "${repo_qt_plugin_root}/iconengines/libqsvgicon.so" &&
+          -f "${repo_qt_plugin_root}/sqldrivers/libqsqlite.so" ]]; then
+        printf '%s\n' "${REPO_ROOT}/.zig-cache/qt-prefix/plugins"
+        return
+    fi
+
     if command -v qtpaths6 >/dev/null 2>&1; then
         qtpaths6 --plugin-dir
         return

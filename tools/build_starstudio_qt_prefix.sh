@@ -9,7 +9,9 @@ prefix=${2:-.zig-cache/qt-prefix}
 source_root=${3:-.zig-cache/qt-src}
 
 qtbase_source="${source_root}/qtbase"
+qtsvg_source="${source_root}/qtsvg"
 qtbase_build="${build_root}/qtbase"
+qtsvg_build="${build_root}/qtsvg"
 absolute_prefix=$(realpath -m "$prefix")
 
 if [[ ! -x "${qtbase_source}/configure" ]]; then
@@ -17,9 +19,16 @@ if [[ ! -x "${qtbase_source}/configure" ]]; then
     exit 1
 fi
 
+if [[ ! -f "${qtsvg_source}/CMakeLists.txt" ]]; then
+    printf 'missing_qtsvg_source=%s\n' "${qtsvg_source}/CMakeLists.txt" >&2
+    exit 1
+fi
+
 printf 'qt_prefix=starstudio\n'
 printf 'qtbase_source=%s\n' "$qtbase_source"
+printf 'qtsvg_source=%s\n' "$qtsvg_source"
 printf 'qtbase_build=%s\n' "$qtbase_build"
+printf 'qtsvg_build=%s\n' "$qtsvg_build"
 printf 'qt_prefix_dir=%s\n' "$absolute_prefix"
 
 mkdir -p "$qtbase_build"
@@ -46,13 +55,40 @@ fi
 cmake --build "$qtbase_build" --parallel "$(nproc)"
 cmake --install "$qtbase_build"
 
+mkdir -p "$qtsvg_build"
+
+if [[ ! -f "${qtsvg_build}/CMakeCache.txt" ]]; then
+    (
+        cd "$qtsvg_build"
+        "${absolute_prefix}/bin/qt-configure-module" "${REPO_ROOT}/${qtsvg_source}" \
+            -- \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQT_BUILD_EXAMPLES=OFF \
+            -DQT_BUILD_TESTS=OFF \
+            -DWARNINGS_ARE_ERRORS=ON
+    )
+fi
+
+cmake --build "$qtsvg_build" --parallel "$(nproc)"
+cmake --install "$qtsvg_build"
+
 required_outputs=(
     "${absolute_prefix}/lib/cmake/Qt6/Qt6Config.cmake"
     "${absolute_prefix}/lib/libQt6Core.so"
     "${absolute_prefix}/lib/libQt6Gui.so"
     "${absolute_prefix}/lib/libQt6Widgets.so"
+    "${absolute_prefix}/lib/libQt6Svg.so"
+    "${absolute_prefix}/lib/libQt6SvgWidgets.so"
     "${absolute_prefix}/plugins/platforms/libqxcb.so"
+    "${absolute_prefix}/plugins/platforms/libqwayland.so"
+    "${absolute_prefix}/plugins/imageformats/libqgif.so"
+    "${absolute_prefix}/plugins/imageformats/libqico.so"
+    "${absolute_prefix}/plugins/imageformats/libqjpeg.so"
+    "${absolute_prefix}/plugins/imageformats/libqsvg.so"
+    "${absolute_prefix}/plugins/iconengines/libqsvgicon.so"
     "${absolute_prefix}/plugins/sqldrivers/libqsqlite.so"
+    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-egl-integration.so"
+    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-glx-integration.so"
 )
 
 for required_output in "${required_outputs[@]}"; do

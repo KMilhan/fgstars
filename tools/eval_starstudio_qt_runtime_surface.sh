@@ -33,6 +33,20 @@ plugin_root="zig-out/plugins"
 fail=0
 
 resolve_system_plugin_root() {
+    if [[ -n "${QT_PLUGIN_SOURCE_DIR:-}" ]]; then
+        printf '%s\n' "$QT_PLUGIN_SOURCE_DIR"
+        return
+    fi
+
+    local repo_qt_plugin_root="${REPO_ROOT}/.zig-cache/qt-prefix/plugins"
+    if [[ -f "${repo_qt_plugin_root}/platforms/libqxcb.so" &&
+          -f "${repo_qt_plugin_root}/imageformats/libqsvg.so" &&
+          -f "${repo_qt_plugin_root}/iconengines/libqsvgicon.so" &&
+          -f "${repo_qt_plugin_root}/sqldrivers/libqsqlite.so" ]]; then
+        printf '%s\n' "${REPO_ROOT}/.zig-cache/qt-prefix/plugins"
+        return
+    fi
+
     if command -v qtpaths6 >/dev/null 2>&1; then
         qtpaths6 --plugin-dir
         return
@@ -48,7 +62,7 @@ resolve_system_plugin_root() {
     printf '/usr/lib/qt6/plugins\n'
 }
 
-system_plugin_root="${QT_PLUGIN_PATH:-$(resolve_system_plugin_root)}"
+system_plugin_root=$(resolve_system_plugin_root)
 
 required_runtime_libs=(
     libQt6Core.so.6
