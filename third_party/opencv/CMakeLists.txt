@@ -85,11 +85,11 @@ if(POLICY CMP0091)
 endif()
 
 if(POLICY CMP0146)
-  cmake_policy(SET CMP0146 OLD)  # CMake 3.27+: use CMake FindCUDA if available.
+  cmake_policy(SET CMP0146 NEW)  # CMake 3.27+: avoid removed FindCUDA policy warnings.
 endif()
 
 if(POLICY CMP0148)
-  cmake_policy(SET CMP0148 OLD)  # CMake 3.27+: use CMake FindPythonInterp and FindPythonLib if available.
+  cmake_policy(SET CMP0148 NEW)  # CMake 3.27+: avoid removed FindPythonInterp/FindPythonLib policy warnings.
 endif()
 
 #

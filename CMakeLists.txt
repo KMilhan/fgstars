@@ -890,7 +890,153 @@ MACRO_BOOL_TO_01(Qt6Keychain_FOUND HAVE_KEYCHAIN)
 
 ## OpenCV
 # Ensure we have at least version 4.6.0
-find_package(OpenCV 4.6.0 REQUIRED COMPONENTS core imgcodecs calib3d photo)
+option(KSTARS_USE_VENDORED_OPENCV
+       "Build OpenCV from third_party/opencv instead of resolving a system package" ON)
+if(KSTARS_USE_VENDORED_OPENCV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/opencv/CMakeLists.txt")
+    get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+    foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+        if(KSTARS_CACHE_VARIABLE MATCHES "^(OpenCV($|_)|FIND_PACKAGE_MESSAGE_DETAILS_OpenCV|opencv_.*_LIB_DEPENDS|LAPACK|MKL|OPENGL|OpenGL|ZLIB)")
+            unset(${KSTARS_CACHE_VARIABLE} CACHE)
+        endif()
+    endforeach()
+    set(KSTARS_PREVIOUS_CMAKE_AUTOMOC ${CMAKE_AUTOMOC})
+    set(KSTARS_PREVIOUS_CMAKE_WARN_DEPRECATED ${CMAKE_WARN_DEPRECATED})
+    set(KSTARS_PREVIOUS_CMAKE_SUPPRESS_DEVELOPER_WARNINGS ${CMAKE_SUPPRESS_DEVELOPER_WARNINGS})
+    set(KSTARS_PREVIOUS_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+    set(KSTARS_PREVIOUS_OPENCV_OPENGL_LIBRARIES ${OPENGL_LIBRARIES})
+    set(KSTARS_PREVIOUS_OPENCV_GLX_LIBRARIES ${GLX_LIBRARIES})
+    set(KSTARS_PREVIOUS_OPENCV_LAPACK_LIBRARIES ${LAPACK_LIBRARIES})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_LIST ${BUILD_LIST})
+    set(KSTARS_PREVIOUS_OPENCV_NONFREE ${OPENCV_ENABLE_NONFREE})
+    set(KSTARS_PREVIOUS_OPENCV_WARNINGS_ARE_ERRORS ${OPENCV_WARNINGS_ARE_ERRORS})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_APPS ${BUILD_opencv_apps})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_TESTS ${BUILD_TESTS})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_PERF_TESTS ${BUILD_PERF_TESTS})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_EXAMPLES ${BUILD_EXAMPLES})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_JAVA ${BUILD_JAVA})
+    set(KSTARS_PREVIOUS_OPENCV_BUILD_PYTHON ${BUILD_PYTHON})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_FFMPEG ${WITH_FFMPEG})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_GSTREAMER ${WITH_GSTREAMER})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_GTK ${WITH_GTK})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_IPP ${WITH_IPP})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_ITT ${WITH_ITT})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_JASPER ${WITH_JASPER})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_OPENCL ${WITH_OPENCL})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_OPENEXR ${WITH_OPENEXR})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_OPENJPEG ${WITH_OPENJPEG})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_PROTOBUF ${WITH_PROTOBUF})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_QT ${WITH_QT})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_TIFF ${WITH_TIFF})
+    set(KSTARS_PREVIOUS_OPENCV_WITH_WEBP ${WITH_WEBP})
+    set(BUILD_SHARED_LIBS OFF)
+    set(CMAKE_AUTOMOC OFF)
+    set(CMAKE_WARN_DEPRECATED OFF)
+    set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS ON)
+    set(OPENGL_LIBRARIES "")
+    set(GLX_LIBRARIES "")
+    set(LAPACK_LIBRARIES "")
+    set(BUILD_LIST "core,imgproc,imgcodecs,calib3d,photo" CACHE STRING "Build only the OpenCV modules Star Studio needs" FORCE)
+    set(OPENCV_ENABLE_NONFREE OFF CACHE BOOL "Disable non-free OpenCV algorithms" FORCE)
+    set(OPENCV_WARNINGS_ARE_ERRORS ON CACHE BOOL "Treat vendored OpenCV warnings as errors" FORCE)
+    set(OPENCV_LAPACK_DISABLE_MKL ON CACHE BOOL "Disable vendored OpenCV MKL detection" FORCE)
+    set(OPENCV_LAPACK_FIND_PACKAGE_ONLY ON CACHE BOOL "Disable vendored OpenCV custom LAPACK probes" FORCE)
+    set(OPENCV_PYTHON_SKIP_DETECTION ON CACHE BOOL "Disable vendored OpenCV Python detection" FORCE)
+    set(BUILD_opencv_apps OFF CACHE BOOL "Disable vendored OpenCV apps" FORCE)
+    set(BUILD_TESTS OFF CACHE BOOL "Disable vendored OpenCV tests" FORCE)
+    set(BUILD_PERF_TESTS OFF CACHE BOOL "Disable vendored OpenCV performance tests" FORCE)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "Disable vendored OpenCV examples" FORCE)
+    set(BUILD_JAVA OFF CACHE BOOL "Disable vendored OpenCV Java bindings" FORCE)
+    set(BUILD_PYTHON OFF CACHE BOOL "Disable vendored OpenCV Python bindings" FORCE)
+    set(BUILD_ZLIB OFF CACHE BOOL "Use the existing project ZLIB dependency for vendored OpenCV" FORCE)
+    set(WITH_FFMPEG OFF CACHE BOOL "Disable vendored OpenCV FFmpeg support" FORCE)
+    set(WITH_GSTREAMER OFF CACHE BOOL "Disable vendored OpenCV GStreamer support" FORCE)
+    set(WITH_GTK OFF CACHE BOOL "Disable vendored OpenCV GTK support" FORCE)
+    set(WITH_IPP OFF CACHE BOOL "Disable vendored OpenCV IPP support" FORCE)
+    set(WITH_ITT OFF CACHE BOOL "Disable vendored OpenCV ITT support" FORCE)
+    set(WITH_JASPER OFF CACHE BOOL "Disable vendored OpenCV Jasper support" FORCE)
+    set(WITH_OPENCL OFF CACHE BOOL "Disable vendored OpenCV OpenCL support" FORCE)
+    set(WITH_OPENEXR OFF CACHE BOOL "Disable vendored OpenCV OpenEXR support" FORCE)
+    set(WITH_OPENJPEG OFF CACHE BOOL "Disable vendored OpenCV OpenJPEG support" FORCE)
+    set(WITH_PROTOBUF OFF CACHE BOOL "Disable vendored OpenCV Protobuf support" FORCE)
+    set(WITH_QT OFF CACHE BOOL "Disable vendored OpenCV Qt integration" FORCE)
+    set(WITH_TIFF OFF CACHE BOOL "Disable vendored OpenCV TIFF support" FORCE)
+    set(WITH_WEBP OFF CACHE BOOL "Disable vendored OpenCV WebP support" FORCE)
+    foreach(KSTARS_OPENCV_DISABLED_OPTION IN ITEMS
+            WITH_ADE WITH_AVIF WITH_EIGEN WITH_JPEG WITH_JPEGXL WITH_LAPACK
+            WITH_OPENGL WITH_OPENMP WITH_PNG WITH_TBB WITH_V4L WITH_VA
+            WITH_VA_INTEL WITH_VTK)
+        set(${KSTARS_OPENCV_DISABLED_OPTION} OFF CACHE BOOL "Disable vendored OpenCV optional integration" FORCE)
+    endforeach()
+    add_subdirectory(third_party/opencv EXCLUDE_FROM_ALL)
+    set(OpenCV_FOUND TRUE)
+    set(OpenCV_VERSION "4.13.0")
+    set(OpenCV_INCLUDE_DIRS
+        "${OpenCV_BINARY_DIR}"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/core/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/imgproc/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/imgcodecs/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/calib3d/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/photo/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/flann/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/features2d/include")
+    set(OpenCV_LIBS
+        opencv_core
+        opencv_imgproc
+        opencv_imgcodecs
+        opencv_flann
+        opencv_features2d
+        opencv_calib3d
+        opencv_photo)
+    set(OpenCV_LIBRARIES ${OpenCV_LIBS})
+    foreach(KSTARS_OPENCV_TARGET ${OpenCV_LIBS})
+        if(TARGET ${KSTARS_OPENCV_TARGET})
+            set_property(TARGET ${KSTARS_OPENCV_TARGET} PROPERTY AUTOMOC OFF)
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+                target_compile_options(${KSTARS_OPENCV_TARGET} PRIVATE
+                    $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-overloaded-virtual>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-error=overloaded-virtual>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-but-set-variable>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-error=unused-but-set-variable>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-error=zero-as-null-pointer-constant>
+                    $<$<COMPILE_LANGUAGE:CXX>:-Wno-zero-as-null-pointer-constant>)
+            endif()
+        endif()
+    endforeach()
+    add_custom_target(kstars_vendored_opencv DEPENDS ${OpenCV_LIBS})
+    set(CMAKE_AUTOMOC ${KSTARS_PREVIOUS_CMAKE_AUTOMOC})
+    set(CMAKE_WARN_DEPRECATED ${KSTARS_PREVIOUS_CMAKE_WARN_DEPRECATED})
+    set(CMAKE_SUPPRESS_DEVELOPER_WARNINGS ${KSTARS_PREVIOUS_CMAKE_SUPPRESS_DEVELOPER_WARNINGS})
+    set(BUILD_SHARED_LIBS ${KSTARS_PREVIOUS_BUILD_SHARED_LIBS})
+    set(OPENGL_LIBRARIES ${KSTARS_PREVIOUS_OPENCV_OPENGL_LIBRARIES})
+    set(GLX_LIBRARIES ${KSTARS_PREVIOUS_OPENCV_GLX_LIBRARIES})
+    set(LAPACK_LIBRARIES ${KSTARS_PREVIOUS_OPENCV_LAPACK_LIBRARIES})
+    set(BUILD_LIST ${KSTARS_PREVIOUS_OPENCV_BUILD_LIST} CACHE STRING "Build only listed OpenCV modules" FORCE)
+    set(OPENCV_ENABLE_NONFREE ${KSTARS_PREVIOUS_OPENCV_NONFREE} CACHE BOOL "Enable non-free OpenCV algorithms" FORCE)
+    set(OPENCV_WARNINGS_ARE_ERRORS ${KSTARS_PREVIOUS_OPENCV_WARNINGS_ARE_ERRORS} CACHE BOOL "Treat OpenCV warnings as errors" FORCE)
+    set(BUILD_opencv_apps ${KSTARS_PREVIOUS_OPENCV_BUILD_APPS} CACHE BOOL "Build OpenCV apps" FORCE)
+    set(BUILD_TESTS ${KSTARS_PREVIOUS_OPENCV_BUILD_TESTS} CACHE BOOL "Build OpenCV tests" FORCE)
+    set(BUILD_PERF_TESTS ${KSTARS_PREVIOUS_OPENCV_BUILD_PERF_TESTS} CACHE BOOL "Build OpenCV performance tests" FORCE)
+    set(BUILD_EXAMPLES ${KSTARS_PREVIOUS_OPENCV_BUILD_EXAMPLES} CACHE BOOL "Build OpenCV examples" FORCE)
+    set(BUILD_JAVA ${KSTARS_PREVIOUS_OPENCV_BUILD_JAVA} CACHE BOOL "Build OpenCV Java bindings" FORCE)
+    set(BUILD_PYTHON ${KSTARS_PREVIOUS_OPENCV_BUILD_PYTHON} CACHE BOOL "Build OpenCV Python bindings" FORCE)
+    set(WITH_FFMPEG ${KSTARS_PREVIOUS_OPENCV_WITH_FFMPEG} CACHE BOOL "Build OpenCV FFmpeg support" FORCE)
+    set(WITH_GSTREAMER ${KSTARS_PREVIOUS_OPENCV_WITH_GSTREAMER} CACHE BOOL "Build OpenCV GStreamer support" FORCE)
+    set(WITH_GTK ${KSTARS_PREVIOUS_OPENCV_WITH_GTK} CACHE BOOL "Build OpenCV GTK support" FORCE)
+    set(WITH_IPP ${KSTARS_PREVIOUS_OPENCV_WITH_IPP} CACHE BOOL "Build OpenCV IPP support" FORCE)
+    set(WITH_ITT ${KSTARS_PREVIOUS_OPENCV_WITH_ITT} CACHE BOOL "Build OpenCV ITT support" FORCE)
+    set(WITH_JASPER ${KSTARS_PREVIOUS_OPENCV_WITH_JASPER} CACHE BOOL "Build OpenCV Jasper support" FORCE)
+    set(WITH_OPENCL ${KSTARS_PREVIOUS_OPENCV_WITH_OPENCL} CACHE BOOL "Build OpenCV OpenCL support" FORCE)
+    set(WITH_OPENEXR ${KSTARS_PREVIOUS_OPENCV_WITH_OPENEXR} CACHE BOOL "Build OpenCV OpenEXR support" FORCE)
+    set(WITH_OPENJPEG ${KSTARS_PREVIOUS_OPENCV_WITH_OPENJPEG} CACHE BOOL "Build OpenCV OpenJPEG support" FORCE)
+    set(WITH_PROTOBUF ${KSTARS_PREVIOUS_OPENCV_WITH_PROTOBUF} CACHE BOOL "Build OpenCV Protobuf support" FORCE)
+    set(WITH_QT ${KSTARS_PREVIOUS_OPENCV_WITH_QT} CACHE BOOL "Build OpenCV Qt integration" FORCE)
+    set(WITH_TIFF ${KSTARS_PREVIOUS_OPENCV_WITH_TIFF} CACHE BOOL "Build OpenCV TIFF support" FORCE)
+    set(WITH_WEBP ${KSTARS_PREVIOUS_OPENCV_WITH_WEBP} CACHE BOOL "Build OpenCV WebP support" FORCE)
+else()
+    find_package(OpenCV 4.6.0 REQUIRED COMPONENTS core imgcodecs calib3d photo)
+endif()
 set_package_properties(OpenCV PROPERTIES DESCRIPTION "OpenCV library" URL "https://opencv.org" TYPE REQUIRED PURPOSE "Standard library of image processing functions.")
 include_directories(SYSTEM ${OpenCV_INCLUDE_DIRS})
 

@@ -797,8 +797,8 @@ modules Star Studio and the solver stack actually use.
 
 - Add a repository-owned OpenCV source input pinned to a specific release.
 - Build only the required modules from the current link graph: `core`,
-  `imgcodecs`, `calib3d`, and `photo`, plus transitive modules proven by the
-  build.
+  `imgproc`, `imgcodecs`, `calib3d`, and `photo`, plus `flann` and
+  `features2d` as transitive dependencies proven by the build.
 - Avoid `pkg-config opencv4`'s broad all-module link surface.
 - Extend the dependency-surface evaluator to fail on `/usr/include/opencv4`
   and `/usr/lib/libopencv_*.so` for vendored modules.
@@ -807,7 +807,7 @@ modules Star Studio and the solver stack actually use.
 
 - `zig build astro-deps` builds the required OpenCV modules from
   repository-owned source.
-- Solver and image tests link against the vendored OpenCV module set.
+- FITS/image tests link against the vendored OpenCV module set.
 - `ldd zig-out/bin/starstudio` does not show system OpenCV libraries.
 
 **Gate:**
@@ -1035,3 +1035,4 @@ Append completed commits here as tickets land.
 | SSB-09E | this commit | Vendored LibXISF behind the existing LibXISF CMake target and variable contract |
 | SSB-09F | this commit | Vendored LibRaw behind the existing LibRaw CMake variable contract |
 | SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |
+| SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |

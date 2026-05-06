@@ -84,6 +84,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/stellarsolver https://github.com/rlancaste/stellarsolver.git <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "opencv",
+      "status": "vendored",
+      "upstreamUrl": "https://github.com/opencv/opencv.git",
+      "sourceRevision": "4.13.0 / fe38fc608f4794b8dc173dd01096910b8d0d1176",
+      "archiveChecksum": null,
+      "licenseSummary": "Apache-2.0; see third_party/opencv/LICENSE",
+      "localPatchesDir": "third_party/patches/opencv",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/opencv https://github.com/opencv/opencv.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }
