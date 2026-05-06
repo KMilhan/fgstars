@@ -301,6 +301,7 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
             "${KSTARS_VENDORED_INDI_PREFIX}/bin/indi_simulator_dome"
             "${KSTARS_VENDORED_INDI_PREFIX}/bin/indi_simulator_lightpanel"
             "${KSTARS_VENDORED_INDI_PREFIX}/bin/indi_simulator_gps"
+            "${KSTARS_VENDORED_INDI_PREFIX}/share/indi/drivers.xml"
             "${KSTARS_VENDORED_INDI_PREFIX}/lib/libindidriver.so"
             "${KSTARS_VENDORED_INDI_PREFIX}/lib/libindiAlignmentDriver.so"
             "${KSTARS_VENDORED_INDI_PREFIX}/lib/libindilx200.so"

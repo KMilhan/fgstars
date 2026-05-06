@@ -469,6 +469,7 @@ zig build test-ui
 
 ```bash
 zig build
+zig build indi-runtime
 zig build test-ui
 ctest --test-dir .zig-cache/cmake-debug -R StarStudio.*Simulator --output-on-failure
 ```
@@ -677,3 +678,4 @@ Append completed commits here as tickets land.
 | SSB-05 | this commit | Added Qt-backed Star Studio feedback dialog and inline notification boundary |
 | SSB-06 | this commit | Added Qt-backed Star Studio runtime asset manager and first-launch catalog guard |
 | SSB-07 | this commit | Split capture, device, and site state into Star Studio-owned core libraries |
+| SSB-08 | this commit | Added a Zig vendored INDI runtime gate and moved test driver metadata to the runtime prefix |

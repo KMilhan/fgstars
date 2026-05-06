@@ -80,6 +80,14 @@ pub fn build(b: *std.Build) void {
     const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
     ui_step.dependOn(&ui_cmd.step);
 
+    const indi_runtime_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --build \"{s}\" --target kstars_indi_test_runtime -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_indi_runtime.sh",
+        .{ build_dir, build_dir },
+    ) });
+    indi_runtime_cmd.step.dependOn(&configure_cmd.step);
+    const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
+    indi_runtime_step.dependOn(&indi_runtime_cmd.step);
+
     const format_step = b.step("format", "Format C++ sources with the repository AStyle config");
     format_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh" }).step);
 
