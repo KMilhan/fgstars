@@ -10,6 +10,16 @@
 
 namespace
 {
+bool shouldUseKStarsInstallFallback()
+{
+    return QStandardPaths::isTestModeEnabled() || QCoreApplication::applicationName() == QStringLiteral("starstudio");
+}
+
+QString kstarsInstallFilePath(const QString &fileName)
+{
+    return QDir(QStringLiteral("kstars")).filePath(fileName);
+}
+
 [[maybe_unused]] static bool isTestDataLocation(QStandardPaths::StandardLocation location)
 {
     switch (location)
@@ -34,8 +44,8 @@ QString KSPaths::locate(QStandardPaths::StandardLocation location, const QString
 {
     QString findings = QStandardPaths::locate(location, fileName, options);
 
-    // If there was no result and we are running a test, if the location contains the app name, retry with installed name
-    if (findings.isEmpty() && QStandardPaths::isTestModeEnabled())
+    // Star Studio keeps its own writable app name, but reads the bundled KStars data set.
+    if (findings.isEmpty() && shouldUseKStarsInstallFallback())
     {
         switch(location)
         {
@@ -45,16 +55,16 @@ QString KSPaths::locate(QStandardPaths::StandardLocation location, const QString
             case QStandardPaths::AppLocalDataLocation:
 #endif
             case QStandardPaths::AppDataLocation:
-                findings = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locate(QStandardPaths::GenericDataLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             case QStandardPaths::CacheLocation:
-                findings = QStandardPaths::locate(QStandardPaths::GenericCacheLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locate(QStandardPaths::GenericCacheLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             case QStandardPaths::AppConfigLocation:
             case QStandardPaths::GenericConfigLocation:
-                findings = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             default:
@@ -93,8 +103,8 @@ QStringList KSPaths::locateAll(QStandardPaths::StandardLocation location, const 
 {
     QStringList findings = QStandardPaths::locateAll(location, fileName, options);
 
-    // If there was no result and we are running a test, if the location contains the app name, retry with installed name
-    if (findings.isEmpty() && QStandardPaths::isTestModeEnabled())
+    // Star Studio keeps its own writable app name, but reads the bundled KStars data set.
+    if (findings.isEmpty() && shouldUseKStarsInstallFallback())
     {
         switch(location)
         {
@@ -104,16 +114,16 @@ QStringList KSPaths::locateAll(QStandardPaths::StandardLocation location, const 
             case QStandardPaths::AppLocalDataLocation:
 #endif
             case QStandardPaths::AppDataLocation:
-                findings = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             case QStandardPaths::CacheLocation:
-                findings = QStandardPaths::locateAll(QStandardPaths::GenericCacheLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locateAll(QStandardPaths::GenericCacheLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             case QStandardPaths::AppConfigLocation:
             case QStandardPaths::GenericConfigLocation:
-                findings = QStandardPaths::locateAll(QStandardPaths::GenericConfigLocation, QDir("kstars").filePath(fileName), options);
+                findings = QStandardPaths::locateAll(QStandardPaths::GenericConfigLocation, kstarsInstallFilePath(fileName), options);
                 break;
 
             default:
