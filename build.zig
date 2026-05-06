@@ -131,6 +131,12 @@ pub fn build(b: *std.Build) void {
     const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
     runtime_contract_step.dependOn(&runtime_contract_cmd.step);
 
+    const qt_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh" });
+    qt_runtime_surface_cmd.step.dependOn(&installed_binary.step);
+    qt_runtime_surface_cmd.step.dependOn(&installed_runtime_data.step);
+    const qt_runtime_surface_step = b.step("qt-runtime-surface", "Report the current Star Studio Qt runtime and plugin surface");
+    qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
+
     const kde_free_step = b.step("check-kde-free", "Fail if the current Star Studio target surface uses KDE Frameworks");
     kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh", "--fail-on-violation" }).step);
 

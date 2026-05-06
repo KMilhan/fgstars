@@ -882,6 +882,104 @@ QT_DEBUG_PLUGINS=1 xvfb-run -a timeout 15s zig-out/bin/starstudio
 zig build test-ui
 ```
 
+#### SSB-10A: Freeze Qt Runtime And Plugin Surface
+
+**Purpose:** Make the Qt runtime bundle requirement measurable before wiring
+repository-owned Qt build outputs into the product graph.
+
+**Depends on:** SSB-09I.
+
+**Primary changes:**
+
+- Add a verifier that reports the Qt shared libraries required by
+  `zig-out/bin/starstudio`.
+- Report the plugin candidates needed by the first portable bundle:
+  platforms, image formats, SVG icon/image support, SQLite SQL driver, and XCB
+  GL integration plugins.
+- Keep the first gate in report mode because SSB-10B owns copying plugins into
+  `zig-out/`.
+
+**Acceptance:**
+
+- `zig build qt-runtime-surface` reports the current Qt library and plugin
+  surface.
+- The verifier can be switched to strict mode when `zig-out/plugins` becomes
+  part of the product bundle.
+- The plan names the plugin categories that must be bundled before SSB-10 is
+  complete.
+
+**Gate:**
+
+```bash
+zig build qt-runtime-surface
+zig build check
+```
+
+#### SSB-10B: Add Repository-Owned Qt Source Manifest
+
+**Purpose:** Track Qt source ownership before building Qt from source.
+
+**Depends on:** SSB-10A.
+
+**Primary changes:**
+
+- Add pinned source records for `qtbase`, `qtsvg`, and any additional module
+  still proven necessary by SSB-10A evidence.
+- Record checksums, licenses, local patch directories, and update commands in
+  `third_party/starstudio-dependencies.json`.
+- Add placeholder patch notes for each Qt module.
+
+**Acceptance:**
+
+- The dependency manifest identifies every Qt source archive required by the
+  product bundle.
+- `zig build check` fails if a required Qt source record or patch note is
+  missing.
+
+#### SSB-10C: Bundle Host Qt Runtime Plugins As A Transitional Gate
+
+**Purpose:** Prove the `zig-out/plugins` runtime layout before replacing host
+Qt binaries with repository-owned Qt build outputs.
+
+**Depends on:** SSB-10B.
+
+**Primary changes:**
+
+- Copy only the plugin categories required by the Star Studio executable into
+  `zig-out/plugins`.
+- Set or document the launch-time plugin search path used by the Star Studio
+  runner and release bundle.
+- Turn the Qt runtime verifier strict for missing bundled plugins.
+
+**Acceptance:**
+
+- `zig-out/plugins` contains the required platform, image, SVG/icon, SQLite,
+  and XCB/Wayland support plugins.
+- A strict Qt runtime plugin step passes after bundling is introduced.
+- Non-headless UI tests still pass using the bundled plugin layout.
+
+#### SSB-10D: Build Minimal Qt From Repository-Owned Sources
+
+**Purpose:** Replace host Qt development packages with repository-owned Qt
+build outputs for the Star Studio product target.
+
+**Depends on:** SSB-10C.
+
+**Primary changes:**
+
+- Build the minimal Qt module set from repository-owned Qt source inputs with
+  warnings treated as errors where the upstream build system supports it.
+- Point Star Studio configure at the repository-owned Qt prefix.
+- Keep the legacy host-Qt path explicit and non-default if it remains useful
+  for comparison.
+
+**Acceptance:**
+
+- `zig build` can build Star Studio against the repository-owned Qt prefix.
+- `ldd zig-out/bin/starstudio` resolves Qt libraries from `zig-out/` or the
+  repository-owned build prefix, not `/usr/lib`.
+- `zig build test-ui` passes non-headless with the repository-owned Qt runtime.
+
 ### SSB-11: Make Zig The Real Build Graph Owner
 
 **Purpose:** Move from Zig wrapping generated-code backends to Zig owning the
@@ -1038,4 +1136,5 @@ Append completed commits here as tickets land.
 | SSB-09F | this commit | Vendored LibRaw behind the existing LibRaw CMake variable contract |
 | SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |
 | SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |
-| SSB-09I | this commit | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
+| SSB-09I | 139e71d4a8 | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
+| SSB-10A | this commit | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
