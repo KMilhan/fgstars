@@ -37,7 +37,8 @@ if [[ -e "$binary" && ! -x "$binary" ]]; then
 fi
 check_file "$citydb" "citydb"
 
-if rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
+if rg -q 'target_link_libraries\((starstudio|starstudio_[A-Za-z0-9_]+)[^\n]*KStarsLib' \
+    kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt; then
     printf 'target_boundary=starstudio_links_kstarslib\n'
     printf 'legacy_starstudio_boundary=1\n' >&2
     fail=1

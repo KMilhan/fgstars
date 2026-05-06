@@ -6,12 +6,12 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/build-tests"}
 
-STARSTUDIO_REGEX='^(TestStarStudioSmoke|TestStarStudioTargetFinderJourney|TestStarStudioCenterTargetJourney|TestStarStudioShellJourney|TestStarStudioEssentialSimulator|TestStarStudioEssentialSimulatorCombinations|TestStarStudioFailureStates|TestStarStudioTargetVisibilityFailure)$'
+STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|TestStarStudioSmoke|TestStarStudioTargetFinderJourney|TestStarStudioCenterTargetJourney|TestStarStudioShellJourney|TestStarStudioEssentialSimulator|TestStarStudioEssentialSimulatorCombinations|TestStarStudioFailureStates|TestStarStudioTargetVisibilityFailure)$'
 STARSTUDIO_UI_FOREGROUND=${STARSTUDIO_UI_FOREGROUND:-0}
 STARSTUDIO_UI_PRIVATE_DBUS=${STARSTUDIO_UI_PRIVATE_DBUS:-0}
 STARSTUDIO_UI_SCREEN=${STARSTUDIO_UI_SCREEN:-1920x1200x24}
 
-cmake --build "${BUILD_DIR}" --target test_starstudio_smoke test_starstudio_targetfinder starstudio -- -j"$(nproc)"
+cmake --build "${BUILD_DIR}" --target test_starstudio_product test_starstudio_smoke test_starstudio_targetfinder starstudio -- -j"$(nproc)"
 
 run_acceptance() {
     ctest --test-dir "${BUILD_DIR}" -R "${STARSTUDIO_REGEX}" --output-on-failure

@@ -1,0 +1,23 @@
+add_library(starstudio_runtime STATIC
+    runtime.cpp
+    runtime.h
+)
+target_include_directories(starstudio_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_runtime PUBLIC Qt::Core)
+
+add_library(starstudio_ui STATIC
+    workspace.cpp
+    workspace.h
+)
+target_include_directories(starstudio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_ui PUBLIC Qt::Widgets)
+
+add_library(starstudio_shell STATIC
+    shellwindow.cpp
+    shellwindow.h
+)
+target_include_directories(starstudio_shell PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_shell PUBLIC Qt::Widgets starstudio_runtime starstudio_ui)
+
+add_executable(starstudio main.cpp)
+target_link_libraries(starstudio starstudio_runtime starstudio_shell)

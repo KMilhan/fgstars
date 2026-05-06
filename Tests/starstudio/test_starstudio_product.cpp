@@ -1,0 +1,128 @@
+/*
+    SPDX-FileCopyrightText: 2026 Star Studio contributors
+
+    SPDX-License-Identifier: AGPL-3.0-or-later
+*/
+
+#include "starstudio/runtime.h"
+#include "starstudio/shellwindow.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFrame>
+#include <QLabel>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+class TestStarStudioProduct : public QObject
+{
+        Q_OBJECT
+
+    private slots:
+        void appliesRuntimeIdentity();
+        void resolvesRuntimeDataInsideProductBoundary();
+        void exposesImageWorkspaceFirst();
+        void exposesDeviceConnectionSurface();
+        void capturesProductShell();
+};
+
+void TestStarStudioProduct::appliesRuntimeIdentity()
+{
+    auto *app = QCoreApplication::instance();
+    QVERIFY(app != nullptr);
+
+    StarStudio::applyRuntimeState(*app, StarStudio::defaultRuntimeState());
+
+    QCOMPARE(app->applicationName(), QStringLiteral("starstudio"));
+    QCOMPARE(app->applicationVersion(), QStringLiteral("0.1"));
+    QCOMPARE(app->property("starStudioEntrypoint").toBool(), true);
+}
+
+void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
+{
+    QTemporaryDir bundleRoot;
+    QVERIFY(bundleRoot.isValid());
+
+    auto bundleDir = QDir(bundleRoot.path());
+    QVERIFY(bundleDir.mkpath(QStringLiteral("share/kstars")));
+
+    QFile citydb(bundleDir.filePath(StarStudio::cityDatabaseRelativePath()));
+    QVERIFY(citydb.open(QIODevice::WriteOnly));
+    citydb.close();
+
+    const auto status = StarStudio::findRuntimeData({bundleRoot.path()});
+    QVERIFY(status.cityDatabasePresent);
+    QCOMPARE(status.cityDatabasePath, citydb.fileName());
+}
+
+void TestStarStudioProduct::exposesImageWorkspaceFirst()
+{
+    StarStudio::ShellWindow window;
+
+    QCOMPARE(window.objectName(), QStringLiteral("starStudioShell"));
+    QCOMPARE(window.windowTitle(), QStringLiteral("Star Studio"));
+
+    auto *workspace = window.findChild<QFrame *>(QStringLiteral("starStudioImageWorkspace"));
+    QVERIFY(workspace != nullptr);
+    QVERIFY(workspace->minimumWidth() >= 720);
+
+    auto *title = window.findChild<QLabel *>(QStringLiteral("workspaceTitleL"));
+    QVERIFY(title != nullptr);
+    QCOMPARE(title->text(), QStringLiteral("Image Workspace"));
+    QCOMPARE(title->accessibleName(), QStringLiteral("Image Workspace"));
+
+    auto *preview = window.findChild<QLabel *>(QStringLiteral("starStudioImagePreviewPlaceholder"));
+    QVERIFY(preview != nullptr);
+    QCOMPARE(preview->text(), QStringLiteral("No image loaded"));
+}
+
+void TestStarStudioProduct::exposesDeviceConnectionSurface()
+{
+    StarStudio::ShellWindow window;
+
+    auto *connect = window.findChild<QPushButton *>(QStringLiteral("starStudioConnectDevicesB"));
+    QVERIFY(connect != nullptr);
+    QCOMPARE(connect->text(), QStringLiteral("Connect Devices"));
+
+    auto *add = window.findChild<QPushButton *>(QStringLiteral("starStudioAddDeviceListB"));
+    QVERIFY(add != nullptr);
+    QCOMPARE(add->text(), QStringLiteral("Add Devices..."));
+
+    auto *detail = window.findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
+    QVERIFY(detail != nullptr);
+    QVERIFY(detail->text().contains(QStringLiteral("diagnostics")));
+
+    const auto labels = window.findChildren<QLabel *>();
+    QStringList visibleText;
+    visibleText.reserve(labels.size());
+    for (const auto *label : labels)
+    {
+        visibleText << label->text();
+    }
+
+    const auto joined = visibleText.join(QLatin1Char('\n'));
+    QVERIFY(!joined.contains(QStringLiteral("KStars")));
+    QVERIFY(!joined.contains(QStringLiteral("Ekos")));
+    QVERIFY(!joined.contains(QStringLiteral("INDI")));
+}
+
+void TestStarStudioProduct::capturesProductShell()
+{
+    StarStudio::ShellWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    const auto artifactDir = QStringLiteral("Tests/starstudio/.artifacts/starstudio-product");
+    QVERIFY(QDir().mkpath(artifactDir));
+
+    const auto screenshotPath = artifactDir + QStringLiteral("/starstudio-product-shell.png");
+    const auto pixmap = window.grab();
+    QVERIFY(!pixmap.isNull());
+    QVERIFY(pixmap.save(screenshotPath));
+}
+
+QTEST_MAIN(TestStarStudioProduct)
+
+#include "test_starstudio_product.moc"

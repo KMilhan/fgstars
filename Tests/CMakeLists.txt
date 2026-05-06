@@ -48,6 +48,10 @@ SET( TEST_KSLITE_LIBRARIES
         KStarsLiteLib
 )
 
+if(TARGET starstudio_shell)
+    add_subdirectory(starstudio)
+endif()
+
 if(StellarSolver_FOUND)
     SET( TEST_LIBRARIES
             ${TEST_LIBRARIES}

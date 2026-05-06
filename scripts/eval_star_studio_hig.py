@@ -10,7 +10,9 @@ BUILD_DIR = Path(os.environ.get("BUILD_DIR", REPO_ROOT / "cmake-build-debug"))
 MANAGER_CPP = REPO_ROOT / "kstars/ekos/manager.cpp"
 MANAGER_H = REPO_ROOT / "kstars/ekos/manager.h"
 TEST_CPP = REPO_ROOT / "Tests/kstars_ui/test_starstudio_targetfinder.cpp"
+PRODUCT_TEST_CPP = REPO_ROOT / "Tests/starstudio/test_starstudio_product.cpp"
 ARTIFACT_ROOT = BUILD_DIR / "Tests/kstars_ui/.artifacts"
+PRODUCT_ARTIFACT_ROOT = BUILD_DIR / "Tests/starstudio/.artifacts"
 
 
 def file_text(path: Path) -> str:
@@ -33,7 +35,8 @@ def main() -> int:
     manager = file_text(MANAGER_CPP)
     header = file_text(MANAGER_H)
     tests = file_text(TEST_CPP)
-    source = "\n".join([manager, header, tests])
+    product_tests = file_text(PRODUCT_TEST_CPP)
+    source = "\n".join([manager, header, tests, product_tests])
     checks: list[dict] = []
     score = 0
 
@@ -41,6 +44,7 @@ def main() -> int:
         ARTIFACT_ROOT / "star-studio-shell/star-studio-shell-1280x860.png",
         ARTIFACT_ROOT / "star-studio-shell/star-studio-device-details-1280x860.png",
         ARTIFACT_ROOT / "star-studio-essential-simulator/essential-simulator.png",
+        PRODUCT_ARTIFACT_ROOT / "starstudio-product/starstudio-product-shell.png",
     ]
     score += add_check(
         checks,
@@ -110,7 +114,8 @@ def main() -> int:
         checks,
         "regression_coverage",
         5,
-        all(token in tests for token in ["essentialSimulatorControlsB", "testEssentialSimulatorAllCombinations", "Session Setup"]),
+        all(token in tests for token in ["essentialSimulatorControlsB", "testEssentialSimulatorAllCombinations", "Session Setup"])
+        and all(token in product_tests for token in ["TestStarStudioProduct", "starStudioImageWorkspace", "starStudioConnectDevicesB"]),
         "Tests cover progressive disclosure and the simulator state matrix.",
     )
 

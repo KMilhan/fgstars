@@ -17,7 +17,8 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
 legacy_link=0
-if rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
+if rg -q 'target_link_libraries\((starstudio|starstudio_[A-Za-z0-9_]+)[^\n]*KStarsLib' \
+    kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt; then
     legacy_link=1
 fi
 
@@ -25,18 +26,19 @@ target_surface=starstudio-qt-shell
 if [[ "$legacy_link" -eq 1 ]]; then
     target_surface=current-starstudio-plus-kstarslib
     {
-        rg -n 'target_link_libraries\((starstudio|KStarsLib).*KF6::|KF6::' \
-            CMakeLists.txt kstars/CMakeLists.txt build.zig || true
+        rg -n 'target_link_libraries\((starstudio|starstudio_[A-Za-z0-9_]+|KStarsLib).*KF6::|KF6::' \
+            CMakeLists.txt kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt build.zig || true
         rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
             kstars CMakeLists.txt build.zig \
             -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g 'CMakeLists.txt' -g '*.cmake' || true
     } | sort -u > "$tmp"
 else
     {
-        rg -n 'target_link_libraries\(starstudio[^\n]*KF6::' kstars/CMakeLists.txt build.zig || true
+        rg -n 'target_link_libraries\((starstudio|starstudio_[A-Za-z0-9_]+)[^\n]*KF6::' \
+            kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt build.zig || true
         rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
             kstars/starstudio build.zig \
-            -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g '*.cmake' || true
+            -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g 'CMakeLists.txt' -g '*.cmake' || true
     } | sort -u > "$tmp"
 fi
 

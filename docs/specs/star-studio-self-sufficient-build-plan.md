@@ -275,8 +275,14 @@ boundary before doing broad KDE replacement work.
 zig build
 zig build native-scout
 zig build check-kde-free
+ctest --test-dir .zig-cache/cmake-debug -R TestStarStudioProductBoundary --output-on-failure
 zig build test-ui
 ```
+
+The product-boundary test must link `starstudio_runtime`, `starstudio_ui`, and
+`starstudio_shell` directly. Legacy KStars/Ekos UI tests may remain in
+`zig build test-ui`, but they are not sufficient evidence for this ticket
+without `TestStarStudioProductBoundary`.
 
 ### SSB-03: Replace KDE Translation Boundary
 
@@ -655,3 +661,4 @@ Append completed commits here as tickets land.
 | SSB-00 | this commit | Added runtime contract baseline, verifier, Zig step, and launch-smoke gate |
 | SSB-01 | this commit | Added report-mode KDE-free gate with optional fail mode |
 | SSB-02 | this commit | Added Qt-only Star Studio shell target and runtime boundary gate |
+| SSB-02A | this commit | Extracted Star Studio-owned runtime, UI, and shell product boundary libraries |
