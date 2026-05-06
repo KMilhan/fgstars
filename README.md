@@ -1,259 +1,125 @@
-# A Desktop Planetarium for KDE
+# Star Studio
 
-KStars is free, open source, cross-platform Astronomy Software.
+Star Studio is a desktop workspace for astrophotography. Its goal is to help
+people connect equipment, choose a target, center it, and review captured images
+without making them assemble the workflow from low-level astronomy modules.
 
-It provides an accurate graphical simulation of the night sky, from any location on Earth, at any date and time. The display includes up to 100 million stars, 13,000 deep-sky objects,all 8 planets, the Sun and Moon, and thousands of comets, asteroids, supernovae, and satellites.
+The project builds on the long-running KStars and Ekos codebase. We are grateful
+for that foundation. Star Studio is the capture-first product surface in this
+repository: the image workspace is central, the sky map supports target
+selection, and device details are presented as understandable session state.
 
-For students and teachers, it supports adjustable simulation speeds in order to view phenomena that happen over long timescales, the KStars Astrocalculator to predict conjunctions, and many common astronomical calculations. For the amateur astronomer, it provides an observation planner, a sky calendar tool, and an FOV editor to calculate field of view of equipment and display them. Find out interesting objects in the "What's up Tonight" tool, plot altitude vs. time graphs for any object, print high-quality sky charts, and gain access to lots of information and resources to help you explore the universe!
+## Design Direction
 
-Included with KStars is Ekos astrophotography suite, a complete astrophotography solution that can control all INDI devices including numerous telescopes, CCDs, DSLRs, focusers, filters, and a lot more. Ekos supports highly accurate tracking using online and offline astrometry solver, autofocus and autoguiding capabilities, and capture of single or multiple images using the powerful built in sequence manager.
+Star Studio follows a GNOME HIG-inspired product philosophy:
 
-## Downloads
+- keep the main task visible
+- use plain, human labels before subsystem jargon
+- make common actions easy and advanced controls discoverable
+- group changing information into calm, readable containers
+- explain device failures with next steps and diagnostics
+- keep the captured image as the primary workspace
 
-KStars is available for [Windows](https://apps.microsoft.com/detail/9pprz2qhlxtg), [MacOS](https://apps.apple.com/app/kstars-desktop-planetarium/id6759097263), and [Linux](https://kstars.kde.org/download/linux). You can download the latest version from [KStars official website](https://kstars.kde.org). Under Linux, it is recommened to use the official [KStars Flatpak](https://flathub.org/en/apps/org.kde.kstars).
+The design source of truth is
+[`docs/specs/star-studio-gnome-hig-philosophy.md`](docs/specs/star-studio-gnome-hig-philosophy.md).
+The implementation order is tracked in
+[`docs/specs/star-studio-implementation-blueprint.md`](docs/specs/star-studio-implementation-blueprint.md).
 
-## Important URLs and files.
+## User Experience Goals
 
-* The [KStars homepage](https://kstars.kde.org)
-* KStars [Git Repository](https://invent.kde.org/education/kstars)
-* KStars [Web Chat](https://webchat.kde.org/#/room/#kstars:kde.org)
-* Forum [where KStars is often discussed](https://indilib.org/forum.html)
+The first-run journey should be understandable to someone setting up an imaging
+session:
 
-## KStars documentation
+1. Add the devices they want to connect.
+2. See which devices are connected, disconnected, or blocked.
+3. Inspect diagnostics for each device without opening a separate legacy panel.
+4. Search for a target from the Star Studio shell.
+5. Prepare the mount, focus, align, center the target, and capture a preview.
 
-KStars [online documentation](https://kstars.kde.org/) is avaialble in several languages. It is writtetn using Restructured Text and maintain ined in the KStars [Documentation Repository](https://invent.kde.org/documentation/kstars-docs-kde-org).
+Advanced astronomy and device-control features remain available. They should not
+be the first thing a new user has to understand.
 
-We welcome any improvements to the online documentation!
+## Building
 
-In addition, there are the following README files:
+Star Studio currently uses Qt 6, KDE Frameworks 6, INDI, StellarSolver, OpenCV,
+and astronomy support libraries. The Forgejo CI package lists are the most
+current build reference for supported Linux targets:
 
-README:             This file; general information
-README.planetmath:  Explanation of algorithms used to compute planet positions
-README.customize:   Advanced customization options
-README.images:      Copyright information for images used in KStars.
-README.i18n:        Instructions for translators
+- Ubuntu 26.04 LTS
+- Fedora
+- Arch Linux
 
-## Development
+See [`scripts/ci_prepare_build_deps.sh`](scripts/ci_prepare_build_deps.sh) for
+distribution package names.
 
-Code can be cloned, viewed and merge requests can be made via the [KStars repository](https://invent.kde.org/education/kstars).
+Typical local build:
 
-### Integrated Development Environment IDE
-
-If you plan to develop KStars, it is highly recommended to utilize an Integrated Development Environment (IDE) You can use any IDE of your choice, but [Visual Studio Code](https://code.visualstudio.com/),  [Qt Creator](https://www.qt.io/product/development-tools) or [KDevelop](https://www.kdevelop.org) are recommended as they are more suited for Qt/KDE development.
-
-To open KStars in QtCreator, select the CMakeLists.txt file in the KStars source folder and then configure the build location and type.
-
-### Debugging with Visual Studio Code
-
-If you are using Visual Studio Code for development, KStars includes pre-configured debug configurations for both GDB and LLDB debuggers.
-
-#### Installing LLDB (Recommended)
-
-For the best debugging experience with custom formatters for KStars astronomy types (like `dms`, `SkyPoint`, `SkyObject`), we recommend using LLDB:
-
-**Debian/Ubuntu:**
 ```bash
-sudo apt-get install lldb
+cmake -S . -B cmake-build-debug -GNinja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DFIX_WARNINGS=ON \
+  -DBUILD_TESTING=ON \
+  -DBUILD_WITH_QT6=ON
+cmake --build cmake-build-debug --target starstudio -- -j"$(nproc)"
 ```
 
-**Arch Linux:**
+Run the app from the build tree:
+
 ```bash
-sudo pacman -S lldb
+cmake-build-debug/bin/starstudio
 ```
 
-**Other distributions:** Install the `lldb` package using your distribution's package manager.
+## Testing
 
-#### Visual Studio Code Setup
+For Star Studio product work, use the Star Studio acceptance gate:
 
-1. Install the recommended VS Code extensions (the editor will prompt you when opening the project)
-2. The CodeLLDB extension (`vadimcn.vscode-lldb`) is recommended for LLDB debugging
-3. Select the "Debug KStars" configuration from the Run and Debug panel
-4. Custom formatters in `.lldb/formatters/` will automatically display KStars types in human-readable format
-
-For more information about the custom formatters, see `.lldb/formatters/README.md`.
-
-### Building
-
-1. Prerequisite Packages
-
-To build and develop KStars, several packages may be required from your distribution. Here's a list.
-
-* Required dependencies
-    * GNU Make, GCC -- Essential tools for building
-    * cmake -- buildsystem used by KDE
-    * Qt Library > 6.6.0
-    * Several KDE Frameworks: KConfig, KGuiAddons, KWidgetsAddons, KNewStuff, KI18n, KInit, KIO, KXmlGui, KPlotting, KIconThemes
-    * eigen -- linear algebra library
-    * zlib -- compression library
-    * StellarSolver -- see [https://github.com/rlancaste/stellarsolver](https://github.com/rlancaste/stellarsolver)
-
-* Optional dependencies
-    * libcfitsio -- FITS library
-    * libindi -- Instrument Neutral Distributed Interface, for controlling equipment.
-    * xplanet
-    * astrometry.net
-    * libraw
-    * wcslib
-    * libgsl
-    * libxisf
-    * qtkeychain
-    * sentry
-
-
-2. Installing Prerequisites
-
-Debian/Ubuntu
-
-If your distribution does not provide `libstellarsolver-dev`, you will need to build and install it from https://github.com/rlancaste/stellarsolver. Remove `libstellarsolver-dev` from the `apt-get` command below if you plan to build it from source.
-```
-sudo apt-get -y install build-essential cmake ninja-build git libstellarsolver-dev libxisf-dev libeigen3-dev libcfitsio-dev zlib1g-dev libindi-dev extra-cmake-modules libkf6plotting-dev libqt6svg6-dev libkf6xmlgui-dev kio-dev kinit-dev libkf6newstuff-dev libkf6notifications-dev qt6-declarative-dev libkf6crash-dev gettext libnova-dev libgsl-dev libraw-dev libkf6notifyconfig-dev wcslib-dev libqt6websockets6-dev xplanet xplanet-images qtkeychain-qt6-dev libsecret-1-dev breeze-icon-theme libqt6datavisualization6-dev libcurl4-gnutls-dev
+```bash
+BUILD_DIR=cmake-build-debug scripts/eval_starstudio_acceptance.sh
 ```
 
-Fedora
+The gate runs Qt UI tests on an `xcb` display. By default it uses an isolated
+Xvfb display so non-headless UI tests do not take focus from the active GNOME
+session.
 
-Use Qt6 packages for Fedora builds. For optimal compatibility, use a recent Fedora release or another current distribution with KDE Frameworks 6 packages.
+Subsystem tests still matter, especially around astronomy calculations, device
+control, capture, focus, guiding, and plate solving. They are not a substitute
+for the Star Studio journey gate when changing the product surface.
 
-Arch Linux packages for Qt6:
-```
-sudo pacman -S base-devel cmake ninja git eigen cfitsio zlib extra-cmake-modules kplotting qt6-svg kxmlgui kio knewstuff kdoctools knotifications qt6-declarative kcrash gettext libxisf libnova gsl libraw knotifyconfig wcslib qt6-websockets xplanet qtkeychain-qt6 libsecret breeze-icons qt6-quick3d curl stellarsolver
-```
+## CI
 
-3. Compiling
+Forgejo Actions are the active CI entry point. Workflow files live under
+`.forgejo/workflows/`.
 
-Open a console and run in the following commands:
-```
-git clone https://invent.kde.org/education/kstars.git
-cd kstars
-mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo ..
-make -j$(nproc)
-```
+The build workflow runs on Ubuntu 26.04, Fedora, and Arch Linux containers. See
+[`README.cicd`](README.cicd) for the CI topology and local validation commands.
 
-To run KStars without installing, simply run the executable from the build directory:
-```
-./bin/kstars
-```
+## Code Style
 
-### Code Style
+C++ sources use the repository AStyle configuration:
 
-KStars uses [Artistic Style](http://astyle.sourceforge.net) to format all C++ source files. The repository includes a matching `.astylerc` and a helper script `tools/run_astyle.sh` which you can run from the repo root.
-Please ensure you run this script to format your code before submitting a Pull Request.
-
-```sh
-# Format all modified sources
+```bash
 bash tools/run_astyle.sh
 ```
 
-### Making Updates to the Manual
+Warnings are treated as errors in CI and should be treated the same way during
+local development.
 
-KStars online documentation is hosted 
-The source for the handbook is in kstars/doc.
-You can edit those files, include them in commits and MRs like you would c++ files (see below).
-You could figure out the markup by example, or learn from [online doc for docbook](https://opensource.com/article/17/9/docbook).
-In general, it is best to first copy the entire kstars/doc directory to a temporary directory, and edit and generate the handbook there,
-because if you ran meinproc in the main source directory, you would generate many .html files there,
-and you don't want to commit the generated files to your git repository.
+## Documentation
 
-```
-cp -pr kstars/doc ~/DOCBOOK
-cd ~/DOCBOOK
-meinproc6 index.docbook
-```
+Useful entry points:
 
-The above should generate html files. Then, in a browser, you can simply open DOCBOOK/index.html and navigate your way to the part you want, e.g. just type something similar to this in the url bar of chrome: file:///home/YOUR_USER_NAME/DOCBOOK/doc/tool-ekos.html
-Make changes to some of the .docbook files in ~/DOCBOOK/*.docbook. Regenerate the html files, and view your changes in the browser, as before. Iterate.
+- [`Tests/README.md`](Tests/README.md): test layout and Star Studio UI gate
+- [`docs/indi-vendoring.md`](docs/indi-vendoring.md): vendored INDI test runtime
+- [`README.cicd`](README.cicd): Forgejo CI
+- [`README.images`](README.images): image and catalog attribution inherited from
+  the upstream astronomy data set
 
-To check syntax, you might want to run:
+## Attribution
 
-```
-checkXML5 index.docbook
-```
+Star Studio stands on the work of the KStars, Ekos, INDI, KDE, Qt, and broader
+open astronomy communities. Much of the astronomy data and device-control
+infrastructure in this repository comes from that ecosystem.
 
-Once you're happy, copy your modified files back to kstars/doc, and treat the edited/new files as usual with git,
-including your modified files in a new commit and eventually a new merge request.
-
-### Pull Request Guidelines
-
-When creating a pull request, please keep the description focused and brief, clearly mentioning the benefits of the changes.
-
-We welcome AI-generated code contributions. However, we highly recommend using AI tools to "review" your code before submission. If you do so, please explicitly state which AI model was used for the code review in your PR description.
-
-## Writing Tests
-
-The test suite ensures code quality, prevents regressions, and helps document expected behavior.
-
-For comprehensive instructions on how to write, build, and run the unitary and UI tests, please refer to the [Test Suite Documentation](Tests/README.md).
-
-## Credits
-### The KStars Team
-KStars is developed and maintained by the KStars Team. We are deeply grateful to all contributors who have dedicated their time and effort to make KStars a powerful and feature-rich planetarium and astrophotography suite.
-
-### Data Sources:
-
- Most of the catalog data came from the Astronomical Data Center, run by
- NASA.  The website is:
- http://adc.gsfc.nasa.gov/
-
- NGC/IC data is compiled by Christian Dersch from OpenNGC database.
- https://github.com/mattiaverga/OpenNGC (CC-BY-SA-4.0 license)
-
- Supernovae data is from the Open Supernova Catalog project at https://sne.space
- Please refer to the published paper here: http://adsabs.harvard.edu/abs/2016arXiv160501054G
-
- KStars links to the excellent image collections and HTML pages put together
- by the Students for the Exploration and Development of Space, at:
- http://www.seds.org
-
- KStars links to the online Digitized Sky Survey images, which you can
- query at:
- http://archive.stsci.edu/cgi-bin/dss_form
-
- KStars links to images from the HST Heritage project, and from HST
- press releases:
- http://heritage.stsci.edu
- http://oposite.stsci.edu/pubinfo/pr.html
-
- KStars links to images from the Advanced Observer Program at
- Kitt Peak National Observatory.  If you are interested in astrophotography,
- you might consider checking out their program:
- http://www.noao.edu/outreach/aop/
-
- Credits for each image used in the program are listed in README.images
-
-
-# Original Acknowledgement from the Project Founder
-
- KStars is a labor of love.  It started as a personal hobby of mine, but
- very soon after I first posted the code on Sourceforge, it started to
- attract other developers.  I am just completely impressed and gratified
- by my co-developers.  I couldn't ask for a more talented, friendly crew.
- It goes without saying that KStars would be nowhere near what it is today
- without their efforts.  Together, we've made something we can all be
- proud of.
-
- We used (primarily) two books as a guide in writing the algorithms used
- in KStars:
- + "Practical Astronomy With Your Calculator" by Peter Duffett-Smith
- + "Astronomical Algorithms" by Jean Meeus
-
- Thanks to the developers of Qt and KDE whose peerless API made KStars
- possible.  Thanks also to the tireless efforts of the KDE translation
- teams, who bring KStars to a global audience.
-
- Thanks to everyone at the KDevelop message boards and on irc.kde.org,
- for answering my frequent questions.
-
- Thanks also to the many users who have submitted bug reports or other
- feedback.
-
-
-You're still reading this? :)
-Well, that's about it.  I hope you enjoy KStars!
-
-Jason Harris
-kstars@30doradus.org
-
-KStars Development Mailing list
-kstars-devel@kde.org
-
-Send us ideas and feedback!
+We keep those foundations visible because they matter. The product work in this
+repository focuses on making an astrophotography session easier to understand,
+more inclusive, and calmer to operate.

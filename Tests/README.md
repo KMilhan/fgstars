@@ -286,9 +286,9 @@ That gate runs these CTest entries:
 | `TestStarStudioFailureStates` | `star-studio;failure;ui;ux` | Covers no-target recovery UI. |
 | `TestStarStudioTargetVisibilityFailure` | `star-studio;e2e;failure;ui` | Covers a selected target that cannot be centered because it is below the horizon. |
 
-`scripts/eval_fgstars_workspace.sh` now delegates to the Star Studio gate. Keep
-legacy KStars/Ekos tests as subsystem coverage, but do not use them as proof
-that the Star Studio product journey is working.
+Keep legacy KStars/Ekos tests as subsystem coverage, but do not use them as
+proof that the Star Studio product journey is working. The Star Studio gate is
+the product-level acceptance path.
 
 ---
 

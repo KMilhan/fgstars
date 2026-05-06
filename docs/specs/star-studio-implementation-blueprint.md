@@ -2,302 +2,92 @@
 
 ## Status
 
-Draft implementation blueprint.
+Implementation-order source of truth.
 
-This document turns the Star Studio UX direction into an implementation order.
-It assumes the product direction in
-[`Star Studio UX Direction`](ekos-gnome-hig-ux-redesign.md) and the technical
-workspace plan in
-[`fgstars v1 Spec: Ekos Image-Centric Workspace`](fgstars-v1-ekos-image-centric-workspace.md).
+This document translates
+[`Star Studio GNOME HIG Philosophy`](star-studio-gnome-hig-philosophy.md) into
+workable engineering order. It intentionally describes the product as Star
+Studio, not as a transition milestone from another interface.
 
 ## Guiding Rule
 
-Do not rename or rearrange the UI faster than the simulator and journey tests
-can verify the new behavior.
+Keep user-facing improvements tied to simulator-backed, non-headless UI tests.
+The product may keep internal KStars and Ekos classes while the external
+experience becomes Star Studio.
 
-The safe order is:
+## Current Gate
 
-1. Make the simulator-backed test foundation trustworthy.
-2. Stabilize the image workspace as the primary working surface.
-3. Add Star Studio user-facing workflows on top of that foundation.
-4. Move legacy KStars/Ekos affordances behind advanced or fallback paths only
-   after the new workflow is covered.
+`scripts/eval_starstudio_acceptance.sh` is the product gate. It runs the
+Star Studio smoke, journey, failure-state, simulator, screenshot, and GNOME HIG
+checks on a Qt `xcb` display. By default it uses an isolated Xvfb display so the
+tests do not take focus from the active GNOME session.
 
-## Current Assessment
+The gate covers:
 
-KStars to FGStars has already improved the lower-level testable surface:
+- Star Studio opens as the primary shell.
+- The Sky Map is secondary and does not own process lifetime.
+- bundled data resolves from the installed Star Studio layout.
+- Target Finder and Center Target journeys stay in the capture context.
+- device connection and failure states remain visible.
+- essential simulator combinations cover camera, mount, optical train, site,
+  and guiding inputs.
+- screenshots are available for GNOME HIG review.
 
-- INDI simulator profiles can exercise Telescope, CCD, Focuser, Guide, Weather,
-  Rotator, and Light Panel paths.
-- `TestEkosWorkspaceCapture` covers embedded workspace host behavior, resize
-  priority, tab persistence, detached viewer fallback, capture session state,
-  and guide workspace context.
-- `TestEkosWorkspaceAlign` covers initial align annotations in the shared
-  workspace.
-- `TestEkosCaptureWorkflow` contains blackbox target-selection and repeated
-  capture journeys.
+## Implementation Order
 
-The Star Studio gate now verifies the product-level entry point directly:
-
-- `TestStarStudioSmoke` starts with the `starstudio` application identity,
-  verifies that the Star Studio shell opens first, keeps the Star Map behind it,
-  and reads bundled data from the installed KStars data set.
-- `TestStarStudioTargetFinderJourney` and
-  `TestStarStudioCenterTargetJourney` cover the product-facing
-  `Find Target -> Center Target` path without relying on a visible KStars-first
-  planetarium flow.
-- `TestStarStudioShellJourney`, `TestStarStudioFailureStates`, and
-  `TestStarStudioTargetVisibilityFailure` cover UX hierarchy and failure
-  recovery from the Star Studio shell.
-- `TestStarStudioEssentialSimulator` and
-  `TestStarStudioEssentialSimulatorCombinations` cover the essential simulator
-  surface that backs the first-run Star Studio workflow.
-- `scripts/eval_starstudio_acceptance.sh` is the current Smoke/E2E/UI/UX gate.
-  It runs the non-offscreen Qt UI tests on an isolated Xvfb display by default,
-  with `STARSTUDIO_UI_FOREGROUND=1` reserved for manual foreground inspection
-  and `STARSTUDIO_UI_PRIVATE_DBUS=1` available for private D-Bus isolation.
-  The legacy `scripts/eval_fgstars_workspace.sh` delegates to it so workspace
-  validation cannot silently fall back to KStars -> Ekos tests.
-
-## Blueprint Phases
-
-| Phase | Goal | Implementation focus | Validation gate |
+| Step | Goal | Primary files | Gate |
 | --- | --- | --- | --- |
-| 0 | Make simulator results trustworthy | Real CCD simulator star availability, blackbox capture flake reduction | No fake-green simulator setup |
-| 1 | Lock the image workspace foundation | Persistent `SummaryFITSView`, visual priority, default embedded preview | `TestEkosWorkspaceCapture` |
-| 2 | Make capture-first routing canonical | Preview, capture, history, and detached fallback behavior | Capture frames route to embedded workspace by default |
-| 3 | Introduce Target Finder | Product-facing target search and framing context over the existing KStars object search | Target search stays inside capture context |
-| 4 | Introduce Center Target | One user action for slew, solve, sync/correct, and verification | Simulator-backed Center Target journey |
-| 5 | Add the Star Studio shell | Capture-first first screen, task labels, advanced escape hatches | `TestStarStudioSmoke` plus screenshot and journey acceptance |
-| 6 | Mature failure paths | No stars, solve failure, weather alert, guide unavailable, target not visible | Recovery UI is covered by tests |
-| 7 | Decide default-on rollout | Feature flag cleanup, default migration, legacy path preservation | Full workspace eval gate |
-
-## Phase 0: Trustworthy Simulator Foundation
-
-### Goal
-
-Before the product shell changes, make simulator-based acceptance reliable
-enough to reject broken behavior.
-
-### Implementation Tasks
-
-- Replace placeholder star availability checks with a real CCD simulator
-  assertion.
-- Keep the check narrow: capture or load a simulator-backed frame, verify that
-  the image can support the star-dependent assertions that the test will make,
-  and return a useful skip/failure reason.
-- Reduce flakes in `TestEkosCaptureWorkflow` around modal dialogs, active
-  windows, INDI startup, and timing-sensitive capture completion checks.
-- Keep the existing simulator profile helper as the common setup path instead
-  of creating per-test profiles by hand.
-
-### Acceptance Criteria
-
-- A test that requires detectable stars cannot pass when the simulator has no
-  usable stars.
-- The blackbox target/capture journey has a clear path to move from
-  `unstable;ui` toward stable gating.
-- Skips are explicit and environmental; product regressions fail.
-
-## Phase 1: Image Workspace Foundation
-
-### Goal
-
-Make the embedded workspace the stable center of the application before new
-Star Studio affordances depend on it.
-
-### Implementation Tasks
-
-- Keep `Manager -> CapturePreviewWidget -> SummaryFITSView` as the initial
-  architectural seam.
-- Preserve the embedded workspace above image-heavy module switches.
-- Ensure the workspace stays visually larger than contextual side panels at
-  supported window sizes.
-- Keep `useSummaryPreview=true` and `useFITSViewer=false` as the intended
-  non-hardware-limited default path.
-
-### Acceptance Criteria
-
-- `TestEkosWorkspaceCapture` remains green.
-- The embedded workspace stays visible across Capture, Focus, Align, and Guide.
-- Detached FITS Viewer does not open during routine capture review.
-
-## Phase 2: Capture-First Routing
-
-### Goal
-
-Make preview, capture, latest-frame review, and history navigation use the
-embedded image workspace by default.
-
-### Implementation Tasks
-
-- Route routine capture frames into the workspace.
-- Preserve explicit `Open Advanced Viewer` behavior from workspace history.
-- Keep capture process overlays and session state tied to the current workspace
-  frame.
-- Keep the detached FITS Viewer as a fallback, not as the default review path.
-
-### Acceptance Criteria
-
-- Captured frames appear in `SummaryFITSView`.
-- History navigation updates the workspace frame.
-- Opening the detached FITS Viewer requires an explicit action.
-
-## Phase 3: Target Finder
-
-### Goal
-
-Reframe the planetarium role as a supporting target-selection workflow.
-
-### Implementation Tasks
-
-- Add a product-facing `Find Target` or `Target Finder` entry point without
-  removing the full sky map.
-- Start by wrapping the existing KStars object search and selected-object state.
-- Show capture-relevant target context first: visibility, altitude window,
-  current framing suitability, and available actions.
-- Drive visibility windows from the active capture site's IANA time zone ID,
-  not the host system time zone or `TZrules.dat`.
-- Add a narrow boundary for resolving GPS coordinates to an IANA time zone ID;
-  keep the resolver separable from the offset/DST calculator.
-- Keep the full interactive sky map available as a detail or advanced view.
-
-### Acceptance Criteria
-
-- The user can search for a target without leaving the capture context.
-- Target search exposes `Go To`, `Center Target`, and `Add to Capture Plan`
-  actions.
-- The selected target becomes visible to the capture workspace/session state.
-- The same target search can be evaluated for a site that differs from the
-  computer's current system time zone.
-
-## Phase 4: Center Target
-
-### Goal
-
-Turn the routine alignment flow into one user-facing action.
-
-### Implementation Tasks
-
-- Add a `Center Target` action that orchestrates the existing low-level steps:
-  capture solve frame, solve, sync or correct, slew if needed, re-capture, and
-  verify.
-- Keep `Align`, `Plate Solve`, `Sync`, and solver configuration visible in
-  advanced details and diagnostics, not as the default task labels.
-- Publish solve result, residual error, target frame, and verification image to
-  the shared workspace.
-- Add a dedicated `StarStudioCenterTargetJourney` test slice once the first
-  orchestration path lands.
-
-### Acceptance Criteria
-
-- A user can run `Center Target` without manually switching to the Align module.
-- The workspace shows the verification frame and relevant overlay state.
-- Failure produces a compact actionable state, not only a log line.
-
-## Phase 5: Star Studio Shell
-
-### Goal
-
-Make the first screen communicate that Star Studio is a capture application.
-
-### Implementation Tasks
-
-- Make the image workspace the dominant first-screen surface.
-- Move task labels toward `Find Target`, `Center Target`, `Capture Preview`,
-  `Start Sequence`, and `Open Advanced Viewer`.
-- Show active capture site and local site time as compact session context, not
-  as planetarium-first chrome.
-- Keep advanced Ekos module controls reachable without making them the primary
-  path.
-- Add screenshot-based or artifact-based review for supported window sizes.
-
-### Acceptance Criteria
-
-- Opening the app presents the image workspace as the dominant surface.
-- Target selection and capture controls are available without exposing all
-  module internals.
-- Text and controls fit at supported desktop window sizes.
-
-## Phase 6: Failure Path Maturity
-
-### Goal
-
-Make the simulator suite cover the places where real users lose trust.
-
-### Implementation Tasks
-
-- Cover no detectable stars.
-- Cover solve failure.
-- Cover weather alert blocking capture or scheduling.
-- Cover guide unavailable or guide context missing.
-- Cover target not visible or below constraints.
-
-### Acceptance Criteria
-
-- Failure states are visible in the Star Studio workflow.
-- The user sees what can be retried, changed, or opened in advanced details.
-- The tests distinguish product failure from unavailable local test resources.
-
-## Phase 7: Default-On Rollout
-
-### Goal
-
-Decide when the Star Studio path can become the normal path.
-
-### Implementation Tasks
-
-- Keep feature flags or guarded defaults until simulator-backed journeys are
-  stable.
-- Preserve the full sky map and detached FITS Viewer as advanced escape hatches.
-- Keep `scripts/eval_starstudio_acceptance.sh` aligned with the current
-  acceptance gate.
-- Promote Target Finder and Center Target tests into the initiative gate before
-  making them default expectations.
-
-### Acceptance Criteria
-
-- Stable regression targets remain green.
-- Workspace-specific acceptance targets remain green.
-- Star Studio target/capture journeys are stable enough to fail product
-  regressions rather than test harness noise.
-
-## First Implementation Slice
-
-The first PR-sized slice should be verification-first:
-
-1. Make CCD simulator star availability a real check.
-2. Reduce the most visible `TestEkosCaptureWorkflow` blackbox journey flakes.
-3. Add a skeleton acceptance target for Star Studio Target Finder or Center
-   Target journey.
-4. Keep product UI changes minimal until the new test can observe them.
-
-This slice intentionally improves the foundation before renaming or moving large
-parts of the UI.
-
-## Architecture Anchors
-
-Use the existing seams first:
-
-- `Ekos::Manager` owns the shell placement and shared workspace access.
-- `CapturePreviewWidget` owns embedded workspace hosting in the current setup.
-- `SummaryFITSView` remains the initial image workspace surface.
-- `WorkspaceSession` or an equivalent narrow bridge records the currently
-  published frame, overlays, and viewport state.
-- Capture, Focus, Align, and Guide should publish context into the shared
-  workspace before any broad module rewrite.
-
-Avoid introducing a parallel UI or image-rendering stack in the first pass.
+| 1 | Keep the image workspace visually dominant | `Manager`, `CapturePreviewWidget`, workspace host | Star Studio shell screenshots |
+| 2 | Make device connection obvious | Manager device rows, profile/device selection UI | failure-state and simulator tests |
+| 3 | Bring device diagnostics into Star Studio | INDI panel bridge, diagnostics containers | simulator combinations |
+| 4 | Make Target Finder the sky-map entry point | target search, sky map launch behavior | target finder journey |
+| 5 | Make Center Target the normal alignment action | align orchestration, solve feedback | center target journey |
+| 6 | Polish capture review | preview, history, image overlays | capture and shell journey |
+| 7 | Keep advanced tools available without owning the first screen | menu actions, advanced panels | smoke and screenshot checks |
+
+## Layout Rules
+
+- The image workspace stays central and larger than side panels.
+- The right panel contains session support, not a wall of raw properties.
+- Device rows use containers, labels, icons, and diagnostic affordances.
+- Primary actions use task language.
+- Advanced subsystem terms appear in details, logs, and diagnostics.
+- The Sky Map is opened intentionally and closing it does not close the shell.
+
+## Device Rules
+
+Each device category should expose the same understandable model:
+
+- desired device
+- connection state
+- blocking issue, if any
+- most important live value
+- settings changed from defaults
+- diagnostics link
+
+Priority device facts:
+
+- Camera: temperature, gain/noise relationship, focus effect, exposure state
+- Mount: tracking, parking, slew/sidereal state, target state
+- Optical Train: physical imaging set such as reducer, OTA, camera, filter
+- Site: manual versus GPS-resolved location and local time
+- Guiding: source, quality, availability, and last correction status
+
+## Testing Rules
+
+- UI tests are non-headless; offscreen tests are not the product gate.
+- `scripts/eval_starstudio_acceptance.sh` is the default acceptance command.
+- Screenshot review is required for layout or visual hierarchy changes.
+- Legacy KStars/Ekos tests remain subsystem coverage, not proof that the Star
+  Studio journey works.
 
 ## Definition of Done
 
-Star Studio is ready to become the normal path when:
+A Star Studio change is done when:
 
-- Simulator-backed journeys can verify target selection, centering, preview
-  capture, and image inspection.
-- Routine captures stay in the embedded workspace.
-- Center Target works as a single user action with useful success and failure
-  states.
-- The full sky map and detached FITS Viewer remain available as explicit
-  advanced tools.
-- The eval wrapper documents and runs the current acceptance gate.
+- the first visible experience is capture-first
+- the image workspace remains the main surface
+- users can understand device readiness without a separate INDI window
+- failed actions expose next steps and diagnostics
+- the relevant Star Studio acceptance slice passes
+- the implementation follows the GNOME HIG philosophy document
