@@ -13,22 +13,27 @@ Dependency package names are maintained in:
 
 Typical local build:
 
-    make build
+    zig build
 
 Run from the build tree:
 
-    make run
+    zig build run
 
 Install into the configured prefix:
 
-    make install
+    zig build install
 
 Common developer checks:
 
-    make test
-    make test-ui
-    make format
-    make check
+    zig build test
+    zig build test-ui
+    zig build format
+    zig build check
+    zig build native-scout
+
+The root Makefile remains as a compatibility layer for familiar commands such
+as `make build`, `make test`, and `make install`. Those targets delegate to the
+Zig build driver.
 
 The historical KStars and Ekos internals remain in the source tree because Star
 Studio builds on that codebase. The user-facing entry point for this repository

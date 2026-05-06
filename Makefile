@@ -7,15 +7,16 @@ CMAKE_GENERATOR ?= Ninja
 CMAKE_ARGS ?=
 INSTALL_ARGS ?=
 CTEST_ARGS ?=
-NPROC ?= $(shell nproc)
+ZIG ?= zig
+ZIG_ARGS ?= -Dbuild-dir="$(BUILD_DIR)" -Dbuild-type="$(BUILD_TYPE)" -Dcmake-generator="$(CMAKE_GENERATOR)" -Dcmake-args="$(CMAKE_ARGS)" -Dinstall-args="$(INSTALL_ARGS)" -Dctest-args="$(CTEST_ARGS)"
 
-.PHONY: help deps configure build install run test test-ui format format-check check clean
+.PHONY: help deps configure build install run test test-ui format format-check check native-scout clean
 
 help:
 	@printf '%s\n' 'Star Studio developer targets:'
 	@printf '%s\n' '  make deps          Install build dependencies for this distribution'
-	@printf '%s\n' '  make configure     Configure the local CMake build tree'
-	@printf '%s\n' '  make build         Build the starstudio executable'
+	@printf '%s\n' '  make configure     Configure the legacy CMake backend through Zig'
+	@printf '%s\n' '  make build         Build the starstudio executable through Zig'
 	@printf '%s\n' '  make install       Install the configured build'
 	@printf '%s\n' '  make run           Run starstudio from the build tree'
 	@printf '%s\n' '  make test          Run CTest from the build tree'
@@ -23,48 +24,41 @@ help:
 	@printf '%s\n' '  make format        Format C++ sources with the repository AStyle config'
 	@printf '%s\n' '  make format-check  Check formatting without modifying files'
 	@printf '%s\n' '  make check         Run lightweight repository validation checks'
+	@printf '%s\n' '  make native-scout  Report the native Zig migration boundary'
 	@printf '%s\n' '  make clean         Remove the local build tree'
 
 deps:
 	bash scripts/ci_prepare_build_deps.sh
 
 configure:
-	cmake -S . -B "$(BUILD_DIR)" -G"$(CMAKE_GENERATOR)" \
-		-DCMAKE_BUILD_TYPE="$(BUILD_TYPE)" \
-		-DFIX_WARNINGS=ON \
-		-DBUILD_TESTING=ON \
-		$(CMAKE_ARGS)
+	$(ZIG) build configure $(ZIG_ARGS)
 
-build: configure
-	cmake --build "$(BUILD_DIR)" --target starstudio -- -j"$(NPROC)"
+build:
+	$(ZIG) build starstudio $(ZIG_ARGS)
 
-install: build
-	cmake --install "$(BUILD_DIR)" $(INSTALL_ARGS)
+install:
+	$(ZIG) build install $(ZIG_ARGS)
 
-run: build
-	"$(BUILD_DIR)/bin/starstudio"
+run:
+	$(ZIG) build run $(ZIG_ARGS)
 
-test: build
-	ctest --test-dir "$(BUILD_DIR)" --output-on-failure $(CTEST_ARGS)
+test:
+	$(ZIG) build test $(ZIG_ARGS)
 
-test-ui: build
-	BUILD_DIR="$(BUILD_DIR)" scripts/eval_starstudio_acceptance.sh
+test-ui:
+	$(ZIG) build test-ui $(ZIG_ARGS)
 
 format:
-	bash tools/run_astyle.sh
+	$(ZIG) build format
 
 format-check:
-	bash tools/run_astyle.sh --check
+	$(ZIG) build format-check
 
 check:
-	git diff --check
-	bash scripts/eval_ci_topology.sh
-	bash tools/eval_qt6_only.sh
-	PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile \
-		scripts/ci_matrix.py \
-		scripts/ci_merge_junit.py \
-		scripts/eval_star_studio_hig.py \
-		scripts/check_ui_accessibility.py
+	$(ZIG) build check
+
+native-scout:
+	$(ZIG) build native-scout
 
 clean:
-	cmake -E rm -rf "$(BUILD_DIR)"
+	$(ZIG) build clean $(ZIG_ARGS)

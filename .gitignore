@@ -51,6 +51,8 @@ Makefile
 CMakeFiles
 cmake_install.cmake
 CTestTestfile.cmake
+.zig-cache/
+zig-out/
 ecm_uninstall.cmake
 cmake_uninstall.cmake
 CMakeCache.txt

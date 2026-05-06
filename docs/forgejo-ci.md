@@ -41,7 +41,7 @@ required Qt 6, KDE Frameworks, astronomy, and test packages inside each job:
 Run these checks from the repository root before changing CI topology:
 
 ```bash
-make check
+zig build check
 ```
 
 The equivalent script-level commands are:

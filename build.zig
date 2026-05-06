@@ -1,0 +1,95 @@
+const std = @import("std");
+
+const default_build_dir = "cmake-build-debug";
+
+pub fn build(b: *std.Build) void {
+    const build_dir = b.option([]const u8, "build-dir", "CMake build directory used by the legacy backend") orelse default_build_dir;
+    const build_type = b.option([]const u8, "build-type", "CMake build type") orelse "Debug";
+    const generator = b.option([]const u8, "cmake-generator", "CMake generator") orelse "Ninja";
+    const cmake_args = b.option([]const u8, "cmake-args", "Additional arguments passed to CMake configure") orelse "";
+    const install_args = b.option([]const u8, "install-args", "Additional arguments passed to CMake install") orelse "";
+    const ctest_args = b.option([]const u8, "ctest-args", "Additional arguments passed to CTest") orelse "";
+
+    const configure_cmd = b.addSystemCommand(&.{
+        "bash", "-lc",
+        b.fmt(
+            \\cmake -S . -B "{s}" -G"{s}" \
+            \\  -DCMAKE_BUILD_TYPE="{s}" \
+            \\  -DFIX_WARNINGS=ON \
+            \\  -DBUILD_TESTING=ON \
+            \\  {s}
+        , .{ build_dir, generator, build_type, cmake_args }),
+    });
+
+    const cmake_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --build \"{s}\" --target starstudio -- -j\"$(nproc)\"",
+        .{build_dir},
+    ) });
+    cmake_build_cmd.step.dependOn(&configure_cmd.step);
+
+    const configure_step = b.step("configure", "Configure the legacy CMake backend");
+    configure_step.dependOn(&configure_cmd.step);
+
+    const build_step = b.step("starstudio", "Build the Star Studio executable through the legacy CMake backend");
+    build_step.dependOn(&cmake_build_cmd.step);
+    b.default_step = build_step;
+
+    const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --install \"{s}\" {s}",
+        .{ build_dir, install_args },
+    ) });
+    install_cmd.step.dependOn(&cmake_build_cmd.step);
+    b.getInstallStep().dependOn(&install_cmd.step);
+
+    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("\"{s}/bin/starstudio\"", .{build_dir}) });
+    run_cmd.step.dependOn(&cmake_build_cmd.step);
+    if (b.args) |args| {
+        run_cmd.addArgs(args);
+    }
+    const run_step = b.step("run", "Run Star Studio from the build tree");
+    run_step.dependOn(&run_cmd.step);
+
+    const test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "ctest --test-dir \"{s}\" --output-on-failure {s}",
+        .{ build_dir, ctest_args },
+    ) });
+    test_cmd.step.dependOn(&cmake_build_cmd.step);
+    const test_step = b.step("test", "Run CTest through the legacy backend");
+    test_step.dependOn(&test_cmd.step);
+
+    const ui_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "BUILD_DIR=\"{s}\" scripts/eval_starstudio_acceptance.sh",
+        .{build_dir},
+    ) });
+    ui_cmd.step.dependOn(&cmake_build_cmd.step);
+    const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
+    ui_step.dependOn(&ui_cmd.step);
+
+    const format_step = b.step("format", "Format C++ sources with the repository AStyle config");
+    format_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh" }).step);
+
+    const format_check_step = b.step("format-check", "Check formatting without modifying files");
+    format_check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh", "--check" }).step);
+
+    const check_step = b.step("check", "Run lightweight repository validation checks");
+    check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
+    check_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_ci_topology.sh" }).step);
+    check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_qt6_only.sh" }).step);
+    check_step.dependOn(&b.addSystemCommand(&.{
+        "bash", "-lc",
+        \\PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile \
+        \\  scripts/ci_matrix.py \
+        \\  scripts/ci_merge_junit.py \
+        \\  scripts/eval_star_studio_hig.py \
+        \\  scripts/check_ui_accessibility.py
+    }).step);
+
+    const native_scout_step = b.step("native-scout", "Report the Qt/KDE generated-code boundary for a native Zig Star Studio build");
+    native_scout_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_zig_native_scout.sh" }).step);
+
+    const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
+    clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "rm -rf \"{s}\" .zig-cache zig-out",
+        .{build_dir},
+    ) }).step);
+}

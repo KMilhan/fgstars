@@ -52,34 +52,43 @@ current build reference for supported Linux targets:
 See [`scripts/ci_prepare_build_deps.sh`](scripts/ci_prepare_build_deps.sh) for
 distribution package names.
 
+Zig is the primary local build driver. CMake remains as the legacy backend for
+Qt/KDE generated code while Star Studio moves native build ownership one
+boundary at a time.
+
 Typical local build:
 
 ```bash
-make build
+zig build
 ```
 
 Run the app from the build tree:
 
 ```bash
-make run
+zig build run
 ```
 
-The `Makefile` is the developer entry point for common tasks:
+Common developer tasks:
 
 ```bash
-make test
-make test-ui
-make format
-make check
-make install
+zig build test
+zig build test-ui
+zig build format
+zig build check
+zig build install
+zig build native-scout
 ```
+
+The root `Makefile` is a compatibility layer for familiar commands such as
+`make build`, `make test`, and `make install`; those targets delegate to
+`zig build`.
 
 ## Testing
 
 For Star Studio product work, use the Star Studio acceptance gate:
 
 ```bash
-make test-ui
+zig build test-ui
 ```
 
 The gate runs Qt UI tests on an `xcb` display. By default it uses an isolated
@@ -113,7 +122,7 @@ third-party assets, and data files with their own SPDX identifiers.
 C++ sources use the repository AStyle configuration:
 
 ```bash
-make format
+zig build format
 ```
 
 Warnings are treated as errors in CI and should be treated the same way during

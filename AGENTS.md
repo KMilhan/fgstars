@@ -1,6 +1,7 @@
 Use $(nproc) when compiling
 Run UI tests non-headless mode, as headless mode is currently unstable
 For Star Studio UI/UX work, use docs/specs/star-studio-gnome-hig-philosophy.md as the product design source of truth and docs/specs/star-studio-implementation-blueprint.md as the implementation-order source of truth
+Use `zig build` as the primary developer build entry point; CMake is the legacy backend for Qt/KDE generated code and should stay behind Zig or Make compatibility targets unless a task explicitly requires direct CMake inspection
 Treat all compiler warnings as errors
 When C++26 and Qt6 expose a compiler warning in touched code, fix the code or the type/include boundary that caused it; do not add broad warning suppressions or downgrade the language standard
 For this repository, all commits must use gitmoji prefixes regardless of upstream conventions
