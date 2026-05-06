@@ -62,7 +62,7 @@ required_plugins=(
     xcbglintegrations/libqxcb-glx-integration.so
 )
 
-optional_plugins=(
+omitted_optional_plugins=(
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
 )
@@ -98,8 +98,10 @@ for relative_plugin in "${required_plugins[@]}"; do
     copy_plugin "$relative_plugin" "required"
 done
 
-for relative_plugin in "${optional_plugins[@]}"; do
-    copy_plugin "$relative_plugin" "optional"
+for relative_plugin in "${omitted_optional_plugins[@]}"; do
+    destination_plugin="${destination}/${relative_plugin}"
+    rm -f "$destination_plugin"
+    printf 'omitted_optional_plugin=%s\n' "$destination_plugin"
 done
 
 for relative_plugin in "${excluded_plugins[@]}"; do

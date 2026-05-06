@@ -1129,6 +1129,9 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   Qt library stems required by the Star Studio shell and bundled desktop
   plugins. This keeps EGLFS/KMS and other unused Qt support libraries out of the
   default portable desktop bundle.
+- Land `SSB-12.9` by keeping optional platform input context plugins out of the
+  default portable bundle. They may be added later by an explicit desktop
+  integration profile, but they should not expand the baseline runtime surface.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1282,4 +1285,5 @@ Append completed commits here as tickets land.
 | SSB-12.5 | 3f2316a5a | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
 | SSB-12.6 | 53a4cf30a | Added a release gate for Qt prefix `config.summary` bundled-library regressions |
 | SSB-12.7 | f5f37f1b | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |
-| SSB-12.8 | this commit | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
+| SSB-12.8 | 301c2f6b | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
+| SSB-12.9 | this commit | Omitted optional platform input context plugins from the default portable desktop bundle |
