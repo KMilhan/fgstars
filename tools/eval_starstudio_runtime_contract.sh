@@ -37,16 +37,23 @@ if [[ -e "$binary" && ! -x "$binary" ]]; then
 fi
 check_file "$citydb" "citydb"
 
-printf 'target_boundary=starstudio_links_kstarslib\n'
-if ! rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
-    printf 'missing_target_boundary=target_link_libraries(starstudio KStarsLib)\n' >&2
+if rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
+    printf 'target_boundary=starstudio_links_kstarslib\n'
+    printf 'legacy_starstudio_boundary=1\n' >&2
     fail=1
+else
+    printf 'target_boundary=starstudio_qt_only_shell\n'
 fi
 
 if [[ -x "$binary" ]]; then
+    kde_runtime=$(ldd "$binary" | awk '{print $1}' | rg '^libKF6' | sort -u || true)
     printf 'runtime_kde_frameworks_begin\n'
-    ldd "$binary" | awk '{print $1}' | rg '^libKF6' | sort -u || true
+    printf '%s\n' "$kde_runtime"
     printf 'runtime_kde_frameworks_end\n'
+    if [[ -n "$kde_runtime" ]]; then
+        printf 'runtime_kde_frameworks_present=1\n' >&2
+        fail=1
+    fi
 
     printf 'runtime_qt_libraries_begin\n'
     ldd "$binary" | awk '{print $1}' | rg '^libQt6' | sort -u || true

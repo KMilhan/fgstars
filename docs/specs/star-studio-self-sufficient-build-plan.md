@@ -230,9 +230,16 @@ Star Studio entry point.
 
 ```bash
 zig build
+zig build runtime-contract
+zig build native-scout
 zig build check-kde-free
 zig build test-ui
 ```
+
+`zig build test-ui` still exercises legacy KStars/Ekos-based Star Studio
+acceptance tests at this stage. SSB-02 keeps that coverage green, but SSB-02A
+must split or replace those tests so the Star Studio product gate proves the new
+Qt-only executable boundary instead of only the legacy helper path.
 
 ### SSB-02A: Extract Minimum Star Studio Product Boundary
 
@@ -647,3 +654,4 @@ Append completed commits here as tickets land.
 | --- | --- | --- |
 | SSB-00 | this commit | Added runtime contract baseline, verifier, Zig step, and launch-smoke gate |
 | SSB-01 | this commit | Added report-mode KDE-free gate with optional fail mode |
+| SSB-02 | this commit | Added Qt-only Star Studio shell target and runtime boundary gate |

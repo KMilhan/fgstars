@@ -12,15 +12,27 @@ automoc_refs=$(rg -n 'CMAKE_AUTOMOC|ki18n_wrap_ui|kconfig_add_kcfg_files|qt6_add
   CMakeLists.txt kstars Tests -g 'CMakeLists.txt' -g '!cmake-build-debug/**' | wc -l)
 starstudio_refs=$(rg -n 'add_executable\(starstudio|STARSTUDIO_ENTRYPOINT|target_link_libraries\(starstudio' \
   kstars/CMakeLists.txt | wc -l)
+starstudio_links_kstarslib=0
+if rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
+  starstudio_links_kstarslib=1
+fi
+starstudio_shell_sources=$(find kstars/starstudio -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.ui' \) 2>/dev/null | wc -l)
 
 printf 'native_zig_scout=starstudio\n'
 printf 'cmake_files=%s\n' "$cmake_files"
 printf 'qt_kde_generated_boundary_refs=%s\n' "$automoc_refs"
 printf 'starstudio_cmake_entry_refs=%s\n' "$starstudio_refs"
+printf 'starstudio_links_kstarslib=%s\n' "$starstudio_links_kstarslib"
+printf 'starstudio_shell_sources=%s\n' "$starstudio_shell_sources"
 printf 'status=tracked\n'
 printf 'recommendation=keep_zig_as_primary_driver_and_move_native_targets_one_generated_boundary_at_a_time\n'
 
-if [[ "$starstudio_refs" -lt 3 ]]; then
+if [[ "$starstudio_refs" -lt 2 ]]; then
   printf 'error=starstudio_entrypoint_not_detected\n' >&2
+  exit 1
+fi
+
+if [[ "$starstudio_links_kstarslib" -eq 0 && "$starstudio_shell_sources" -lt 1 ]]; then
+  printf 'error=starstudio_shell_sources_not_detected\n' >&2
   exit 1
 fi

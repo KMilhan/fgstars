@@ -139,6 +139,7 @@ else()
         Concurrent
         WebSockets
         DBus
+        Widgets
     )
 endif()
 

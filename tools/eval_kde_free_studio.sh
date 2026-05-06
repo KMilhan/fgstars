@@ -16,23 +16,35 @@ fi
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
-{
-    rg -n 'target_link_libraries\((starstudio|KStarsLib).*KF6::|KF6::' \
-        CMakeLists.txt kstars/CMakeLists.txt build.zig || true
-    rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
-        kstars CMakeLists.txt build.zig \
-        -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g 'CMakeLists.txt' -g '*.cmake' || true
-} | sort -u > "$tmp"
-
-violation_count=$(wc -l < "$tmp")
 legacy_link=0
 if rg -q 'target_link_libraries\(starstudio KStarsLib\)' kstars/CMakeLists.txt; then
     legacy_link=1
 fi
 
+target_surface=starstudio-qt-shell
+if [[ "$legacy_link" -eq 1 ]]; then
+    target_surface=current-starstudio-plus-kstarslib
+    {
+        rg -n 'target_link_libraries\((starstudio|KStarsLib).*KF6::|KF6::' \
+            CMakeLists.txt kstars/CMakeLists.txt build.zig || true
+        rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
+            kstars CMakeLists.txt build.zig \
+            -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g 'CMakeLists.txt' -g '*.cmake' || true
+    } | sort -u > "$tmp"
+else
+    {
+        rg -n 'target_link_libraries\(starstudio[^\n]*KF6::' kstars/CMakeLists.txt build.zig || true
+        rg -n '#[[:space:]]*include[[:space:]]*[<"][K][A-Za-z0-9_/.-]+[>"]|KLocalizedString|KConfigDialog|KMessageBox|KNotification|KNewStuff|KIO/|KIO::|KDEInstallDirs|ECM|kconfig_add_kcfg_files' \
+            kstars/starstudio build.zig \
+            -g '*.h' -g '*.hpp' -g '*.cpp' -g '*.cc' -g '*.cxx' -g '*.cmake' || true
+    } | sort -u > "$tmp"
+fi
+
+violation_count=$(wc -l < "$tmp")
+
 printf 'kde_free_check=starstudio\n'
 printf 'mode=%s\n' "$([[ "$fail_on_violation" -eq 1 ]] && printf fail || printf report)"
-printf 'target_surface=current-starstudio-plus-kstarslib\n'
+printf 'target_surface=%s\n' "$target_surface"
 printf 'starstudio_links_kstarslib=%s\n' "$legacy_link"
 printf 'forbidden_refs_count=%s\n' "$violation_count"
 printf 'forbidden_refs_begin\n'
