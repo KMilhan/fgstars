@@ -143,6 +143,8 @@ Useful entry points:
 - [`Tests/README.md`](Tests/README.md): test layout and Star Studio UI gate
 - [`docs/indi-vendoring.md`](docs/indi-vendoring.md): vendored INDI test runtime
 - [`docs/forgejo-ci.md`](docs/forgejo-ci.md): Forgejo CI
+- [`docs/specs/star-studio-self-sufficient-build-plan.md`](docs/specs/star-studio-self-sufficient-build-plan.md):
+  sequential KDE removal and repository-owned dependency plan
 - [`README.images`](README.images): image and catalog attribution inherited from
   the upstream astronomy data set
 

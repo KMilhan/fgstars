@@ -1,0 +1,538 @@
+# Star Studio Self-Sufficient Build Plan
+
+## Status
+
+Sequential execution plan. Use this document as the issue-ticket replacement
+for removing KDE dependencies and making Star Studio build from repository-owned
+sources.
+
+## Goal
+
+Star Studio should build and run from a fresh checkout with deterministic,
+repository-owned source inputs. The user-facing output should be a portable
+Star Studio bundle produced by `zig build`, with the executable at
+`zig-out/bin/starstudio` and runtime assets under `zig-out/`.
+
+## Scope
+
+This plan covers:
+
+- removing KDE Frameworks from the Star Studio product target
+- keeping Qt as the UI toolkit while making its source input repository-owned
+- vendoring INDI and selected INDI 3rd-party runtime sources
+- moving dependency orchestration into Zig
+- keeping legacy KStars/KDE code behind explicit legacy targets until it can be
+  deleted
+- proving each step with build, runtime, and UI gates
+
+This plan does not require a single statically linked Linux executable. The
+target is a self-sufficient source tree and a portable `zig-out/` runtime
+layout. A single-file executable is a separate packaging problem after KDE is
+gone and Qt runtime bundling is stable.
+
+## Non-Negotiable Gates
+
+Run the relevant gates after every completed ticket:
+
+```bash
+zig build
+zig build check
+zig build native-scout
+```
+
+Run the product gate for any user-facing shell, device, image-workspace, or
+runtime-data change:
+
+```bash
+zig build test-ui
+```
+
+Warnings remain errors. Do not weaken `FIX_WARNINGS=ON`, C++26, or Qt6-only
+validation to make a ticket pass.
+
+## Completion Definition
+
+This plan is complete when:
+
+- `zig build` succeeds from a clean checkout without system KDE Frameworks
+- `zig build check-kde-free` fails on any KDE include or `KF6::` link in the
+  Star Studio target
+- Star Studio uses Qt-only shell, settings, dialogs, notifications, file IO,
+  network IO, and translation boundaries
+- INDI and required INDI 3rd-party simulator/runtime sources are under
+  `third_party/`
+- Qt source inputs are repository-owned or copied from repository-owned
+  archives without network access
+- `zig-out/bin/starstudio` launches without missing data, plugin, or driver
+  dialogs
+- `zig-out/` contains the required runtime data, Qt plugins, INDI runtime, and
+  Star Studio assets
+- the legacy KStars/KDE build is optional and not used by the default
+  `starstudio` Zig step
+
+## Ticket Sequence
+
+### SSB-00: Freeze The Current Contract
+
+**Purpose:** Record the current working baseline before removing KDE or
+vendoring more dependencies.
+
+**Depends on:** none.
+
+**Primary changes:**
+
+- Add a small manifest under `docs/specs/` or `tools/` that records current
+  Star Studio runtime outputs.
+- Ensure `zig build` emits `zig-out/bin/starstudio` and
+  `zig-out/share/kstars/citydb.sqlite`.
+- Record current KDE, Qt, INDI, and astronomy dependency surfaces.
+
+**Acceptance:**
+
+- The current Star Studio binary still starts without the `citydb.sqlite`
+  critical file dialog.
+- The dependency inventory lists every linked KDE Framework used by the
+  Star Studio target.
+
+**Gate:**
+
+```bash
+zig build
+zig build check
+xvfb-run -a timeout 10s zig-out/bin/starstudio
+```
+
+### SSB-01: Add KDE-Free Enforcement Gate
+
+**Purpose:** Create the gate that will make KDE removal measurable instead of
+aspirational.
+
+**Depends on:** SSB-00.
+
+**Primary changes:**
+
+- Add `tools/eval_kde_free_studio.sh`.
+- Add `zig build check-kde-free`.
+- Make the gate inspect only the Star Studio target surface at first; legacy
+  KStars may still fail the rule.
+
+**Forbidden in Star Studio target:**
+
+- `KF6::`
+- `<K...>` includes such as `KXmlGuiWindow`, `KConfigDialog`,
+  `KLocalizedString`, `KIO`, `KNotification`, `KNewStuff`
+- `KDEInstallDirs`, `ECM*`, and KConfig-generated files in the Star Studio
+  target path
+
+**Acceptance:**
+
+- The gate reports current violations with file paths and counts.
+- The gate can be switched from report mode to fail mode per target.
+
+**Gate:**
+
+```bash
+zig build check-kde-free
+zig build check
+```
+
+### SSB-02: Create Qt-Only Star Studio Shell Target
+
+**Purpose:** Stop using the legacy `KStars`/`KXmlGuiWindow` shell as the
+Star Studio entry point.
+
+**Depends on:** SSB-01.
+
+**Primary changes:**
+
+- Add a Qt-only shell target for `starstudio`.
+- Use `QApplication`, `QMainWindow` or a dedicated Qt Widgets shell, and plain
+  Qt actions/menus.
+- Keep the image workspace as the first visible surface.
+- Keep legacy KStars shell as an explicit legacy target.
+
+**Acceptance:**
+
+- `starstudio` no longer constructs `KStars` as its top-level window.
+- Closing auxiliary sky-map or legacy windows does not end the Star Studio
+  process.
+- The shell opens without KDE XML GUI, KActionCollection, or KAboutData.
+
+**Gate:**
+
+```bash
+zig build
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-03: Replace KDE Translation Boundary
+
+**Purpose:** Remove `KLocalizedString` from Star Studio-visible code.
+
+**Depends on:** SSB-02.
+
+**Primary changes:**
+
+- Add a Star Studio translation wrapper backed by Qt translation primitives.
+- Replace `i18n`, `xi18n`, and `KLocalizedString` only in files reachable from
+  the Star Studio shell.
+- Leave legacy KStars translation calls untouched until their code is no longer
+  linked into Star Studio.
+
+**Acceptance:**
+
+- Star Studio target builds without `KF6::I18n`.
+- User-visible labels still render correctly.
+
+**Gate:**
+
+```bash
+zig build
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-04: Replace Settings And Generated KConfig
+
+**Purpose:** Remove KConfig and `.kcfg` generated settings from the Star Studio
+target.
+
+**Depends on:** SSB-03.
+
+**Primary changes:**
+
+- Add a Star Studio settings model backed by `QSettings` or a small explicit
+  JSON/SQLite settings store.
+- Move Star Studio shell, device list, optical train, and capture workspace
+  preferences to the new model.
+- Keep an import path from legacy KStars settings only if it is one-way and
+  isolated.
+
+**Acceptance:**
+
+- Star Studio target no longer depends on `KConfig`, `KConfigGui`, or
+  `kconfig_add_kcfg_files`.
+- Settings persist across two launches.
+- Defaults and user-changed values are distinguishable in device diagnostics.
+
+**Gate:**
+
+```bash
+zig build
+zig build check-kde-free
+ctest --test-dir .zig-cache/cmake-debug -R StarStudioSettings --output-on-failure
+```
+
+### SSB-05: Replace KDE Dialogs And Notifications
+
+**Purpose:** Make Star Studio dialogs match the GNOME HIG philosophy without
+KDE widgets.
+
+**Depends on:** SSB-04.
+
+**Primary changes:**
+
+- Replace `KMessageBox` with a Star Studio dialog wrapper backed by Qt Widgets.
+- Replace `KConfigDialog` pages used by Star Studio with inline panels,
+  popovers, or Star Studio preferences containers.
+- Replace `KNotification` and `KNotifyConfig` with a portal/libnotify-capable
+  abstraction, initially allowed to be a quiet in-app notification model.
+
+**Acceptance:**
+
+- Star Studio target no longer links `KF6::WidgetsAddons`,
+  `KF6::Notifications`, or `KF6::NotifyConfig`.
+- Error dialogs use Star Studio language and do not mention KStars setup.
+- Device and data failures show next steps.
+
+**Gate:**
+
+```bash
+zig build
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-06: Replace KIO And KNewStuff
+
+**Purpose:** Remove KDE network/file transfer and catalog-download surfaces.
+
+**Depends on:** SSB-05.
+
+**Primary changes:**
+
+- Replace `KIO` usage with `QFile`, `QSaveFile`, and
+  `QNetworkAccessManager`.
+- Replace `KNewStuff` catalog download with a Star Studio catalog/runtime data
+  manager or remove it from the first product surface.
+- Ensure all download paths are optional and do not block first launch.
+
+**Acceptance:**
+
+- Star Studio target no longer links `KF6::KIOFileWidgets` or
+  `KF6::NewStuffWidgets`.
+- First launch never opens legacy download or setup wizards for bundled data.
+
+**Gate:**
+
+```bash
+zig build
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-07: Split Star Studio Core From Legacy KStars Core
+
+**Purpose:** Stop linking the entire legacy `KStarsLib` into Star Studio.
+
+**Depends on:** SSB-06.
+
+**Primary changes:**
+
+- Create smaller libraries such as `starstudio_astro`, `starstudio_devices`,
+  `starstudio_capture`, and `starstudio_ui`.
+- Move only the code Star Studio needs into those targets.
+- Keep planetarium-heavy and legacy tools behind explicit legacy targets.
+
+**Acceptance:**
+
+- Star Studio link graph excludes KStars shell, legacy tools, KDE XML GUI, and
+  unused setup wizards.
+- `zig build native-scout` reports a smaller generated-code boundary than the
+  baseline in SSB-00.
+
+**Gate:**
+
+```bash
+zig build
+zig build native-scout
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-08: Vendor INDI Runtime Sources
+
+**Purpose:** Make device runtime and simulator behavior repository-owned.
+
+**Depends on:** SSB-07.
+
+**Primary changes:**
+
+- Move INDI source ownership to `third_party/indi` using `git subtree`.
+- Add `third_party/indi-3rdparty` using `git subtree`.
+- Build the minimum runtime set first: server, camera simulator, telescope
+  simulator, focuser simulator, wheel simulator, guider simulator, weather,
+  rotator, dome, light panel, and GPS simulator.
+- Keep optional hardware drivers off until explicitly enabled.
+
+**Acceptance:**
+
+- `zig build` does not require system `indiserver` or simulator drivers.
+- Star Studio device connection tests use the vendored runtime.
+- INDI 3rd-party source exists but only selected targets build by default.
+
+**Gate:**
+
+```bash
+zig build
+zig build test-ui
+ctest --test-dir .zig-cache/cmake-debug -R StarStudio.*Simulator --output-on-failure
+```
+
+### SSB-09: Vendor Astronomy And Image Dependencies
+
+**Purpose:** Remove system dependency drift for core astronomy and image
+processing libraries.
+
+**Depends on:** SSB-08.
+
+**Primary changes:**
+
+- Add repository-owned sources or archives for CFITSIO, WCSLIB, libnova, ERFA,
+  StellarSolver, LibRaw, LibXISF, and the OpenCV components actually used.
+- Build only required OpenCV modules.
+- Track licenses and source origins in a vendored dependency manifest.
+
+**Acceptance:**
+
+- `zig build` can build these libraries from repository-owned source inputs.
+- `zig build check` reports no accidental system resolution for vendored
+  libraries unless explicitly requested.
+
+**Gate:**
+
+```bash
+zig build
+zig build check
+ldd zig-out/bin/starstudio
+```
+
+### SSB-10: Vendor Minimal Qt Source Inputs
+
+**Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
+Qt modules.
+
+**Depends on:** SSB-09.
+
+**Primary changes:**
+
+- Add minimal Qt source inputs under `third_party/qt` or repository-owned
+  source archives.
+- Start with required modules only: `qtbase`, `qtsvg`, `qttools`, and any
+  module still proven necessary by the current link graph.
+- Build required plugins: platform, image formats, SQL SQLite driver, SVG, and
+  accessibility support where applicable.
+
+**Acceptance:**
+
+- `zig build` can build against repository-owned Qt inputs.
+- `zig-out/` contains required Qt plugins.
+- Star Studio starts on a clean target image without system Qt packages.
+
+**Gate:**
+
+```bash
+zig build
+QT_DEBUG_PLUGINS=1 xvfb-run -a timeout 15s zig-out/bin/starstudio
+zig build test-ui
+```
+
+### SSB-11: Make Zig The Real Build Graph Owner
+
+**Purpose:** Move from Zig wrapping generated-code backends to Zig owning the
+default product graph.
+
+**Depends on:** SSB-10.
+
+**Primary changes:**
+
+- Keep small helper invocations for `moc`, `uic`, and `rcc`, but define their
+  inputs and outputs in `build.zig`.
+- Remove default product dependence on CMake target discovery.
+- Leave CMake only as a legacy compatibility path.
+
+**Acceptance:**
+
+- `zig build --help` shows the product steps without CMake wording in default
+  descriptions.
+- `zig build starstudio` compiles and links the Star Studio product graph from
+  Zig-owned source and generated-code steps.
+- `legacy-cmake-*` targets are optional.
+
+**Gate:**
+
+```bash
+zig build
+zig build check
+zig build check-kde-free
+zig build test-ui
+```
+
+### SSB-12: Produce The Portable Star Studio Bundle
+
+**Purpose:** Make the output usable without installing system Star Studio data,
+KDE Frameworks, INDI runtime, or Qt plugins.
+
+**Depends on:** SSB-11.
+
+**Primary changes:**
+
+- Add `zig build release`.
+- Produce a deterministic portable layout:
+
+```text
+zig-out/
+  bin/starstudio
+  lib/
+  plugins/
+  share/starstudio/
+  share/indi/
+```
+
+- Rename remaining product runtime data from `share/kstars` to
+  `share/starstudio`, keeping a compatibility lookup only while legacy code is
+  still linked.
+
+**Acceptance:**
+
+- A copied `zig-out/` directory runs on a clean supported Linux target with no
+  system KDE Frameworks.
+- Missing runtime data errors mention Star Studio assets and diagnostics, not
+  broken KStars setup.
+- `ldd zig-out/bin/starstudio` shows no KDE Frameworks.
+
+**Gate:**
+
+```bash
+zig build release
+ldd zig-out/bin/starstudio
+xvfb-run -a timeout 15s zig-out/bin/starstudio
+zig build test-ui
+```
+
+## Dependency Policy
+
+Use `third_party/` for repository-owned source inputs:
+
+```text
+third_party/
+  indi/
+  indi-3rdparty/
+  qt/
+  cfitsio/
+  wcslib/
+  libnova/
+  erfa/
+  stellarsolver/
+  libraw/
+  libxisf/
+  opencv/
+```
+
+Each vendored dependency must include:
+
+- upstream URL
+- source revision or archive checksum
+- license summary
+- local patches directory, if any
+- Zig build entry point or adapter
+- update command
+- verification command
+
+Do not vendor optional dependencies until a Star Studio product path needs
+them.
+
+## KDE Removal Map
+
+| KDE surface | Star Studio replacement |
+| --- | --- |
+| `KXmlGuiWindow` | Qt-only Star Studio shell |
+| `KActionCollection`, `KActionMenu` | `QAction`, `QMenu`, explicit command model |
+| `KAboutData` | Star Studio about metadata |
+| `KLocalizedString`, `i18n` | Qt translation wrapper |
+| `KConfig`, `.kcfg`, `KConfigDialog` | Star Studio settings model |
+| `KMessageBox` | Star Studio dialog wrapper |
+| `KIO`, `KJob` | `QFile`, `QSaveFile`, `QNetworkAccessManager` |
+| `KNotifications`, `KNotifyConfig` | Star Studio notification abstraction |
+| `KNewStuff` | Star Studio catalog/runtime data manager |
+| `KDEInstallDirs`, ECM install helpers | Zig install layout |
+
+## Stop Conditions
+
+Pause and update this document before continuing if:
+
+- a ticket requires weakening warnings-as-errors
+- a ticket makes Star Studio require a system KDE Framework again
+- a vendored dependency makes the default build impractically slow without a
+  cache strategy
+- a license obligation changes product distribution requirements
+- a Star Studio acceptance gate no longer represents the user journey
+
+## Progress Log
+
+Append completed commits here as tickets land.
+
+| Ticket | Commit | Notes |
+| --- | --- | --- |
+| SSB-00 | pending | Baseline inventory and current runtime contract |
