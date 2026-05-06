@@ -1,11 +1,16 @@
 add_executable(test_starstudio_product test_starstudio_product.cpp)
-target_link_libraries(test_starstudio_product Qt6::Test starstudio_runtime starstudio_shell)
+target_link_libraries(test_starstudio_product Qt6::Test starstudio_runtime starstudio_settings starstudio_shell)
 
 add_test(NAME TestStarStudioProductBoundary COMMAND test_starstudio_product)
+add_test(NAME StarStudioSettings COMMAND test_starstudio_product settingsPersistAcrossTwoLaunches)
 set_tests_properties(TestStarStudioProductBoundary PROPERTIES
     LABELS "star-studio;product;ui;ux"
     TIMEOUT 120
     RESOURCE_LOCK "kstars-ui"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     ENVIRONMENT "QT_QPA_PLATFORM=xcb;GDK_BACKEND=x11;XDG_SESSION_TYPE=x11"
+)
+set_tests_properties(StarStudioSettings PROPERTIES
+    LABELS "star-studio;settings"
+    TIMEOUT 120
 )

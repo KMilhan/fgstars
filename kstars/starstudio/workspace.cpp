@@ -6,6 +6,7 @@
 
 #include "workspace.h"
 
+#include "settings.h"
 #include "translation.h"
 
 #include <QFrame>
@@ -49,7 +50,7 @@ QFrame *deviceRow(const QString &name, const QString &state)
 
 namespace StarStudio
 {
-QWidget *createWorkspaceWidget()
+QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
 {
     auto *root = new QWidget;
     auto *rootLayout = new QHBoxLayout(root);
@@ -105,16 +106,16 @@ QWidget *createWorkspaceWidget()
     auto *editButton = new QPushButton(StarStudio::userText("Edit List..."));
     editButton->setObjectName(QStringLiteral("starStudioEditDeviceListB"));
 
-    auto *deviceList = new QWidget;
-    deviceList->setObjectName(QStringLiteral("starStudioDeviceListW"));
-    auto *deviceLayout = new QVBoxLayout(deviceList);
+    auto *deviceListWidget = new QWidget;
+    deviceListWidget->setObjectName(QStringLiteral("starStudioDeviceListW"));
+    auto *deviceLayout = new QVBoxLayout(deviceListWidget);
     deviceLayout->setContentsMargins(0, 0, 0, 0);
     deviceLayout->setSpacing(8);
     deviceLayout->addWidget(deviceRow(StarStudio::userText("Camera"), StarStudio::userText("Not connected")));
     deviceLayout->addWidget(deviceRow(StarStudio::userText("Mount"), StarStudio::userText("Not connected")));
     deviceLayout->addWidget(deviceRow(StarStudio::userText("GPS"), StarStudio::userText("Not connected")));
 
-    auto *detailLabel = panelLabel(StarStudio::userText("Select or connect a device list to see diagnostics."));
+    auto *detailLabel = panelLabel(deviceDiagnosticsText(devicePreference));
     detailLabel->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
 
     sessionLayout->addWidget(equipmentLabel);
@@ -122,7 +123,7 @@ QWidget *createWorkspaceWidget()
     sessionLayout->addWidget(connectButton);
     sessionLayout->addWidget(addButton);
     sessionLayout->addWidget(editButton);
-    sessionLayout->addWidget(deviceList);
+    sessionLayout->addWidget(deviceListWidget);
     sessionLayout->addWidget(detailLabel);
     sessionLayout->addStretch(1);
 

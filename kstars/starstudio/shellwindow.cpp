@@ -7,6 +7,7 @@
 #include "shellwindow.h"
 
 #include "runtime.h"
+#include "settings.h"
 #include "workspace.h"
 
 namespace StarStudio
@@ -18,6 +19,7 @@ ShellWindow::ShellWindow(QWidget *parent)
     setObjectName(QStringLiteral("starStudioShell"));
     setWindowTitle(runtime.windowTitle);
     resize(1180, 720);
-    setCentralWidget(createWorkspaceWidget());
+    const SettingsStore settings;
+    setCentralWidget(createWorkspaceWidget(settings.deviceListPreference()));
 }
 }

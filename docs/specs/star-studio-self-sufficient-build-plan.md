@@ -340,8 +340,10 @@ target.
 
 ```bash
 zig build
+zig build native-scout
 zig build check-kde-free
 ctest --test-dir .zig-cache/cmake-debug -R StarStudioSettings --output-on-failure
+zig build test-ui
 ```
 
 ### SSB-05: Replace KDE Dialogs And Notifications
@@ -665,3 +667,4 @@ Append completed commits here as tickets land.
 | SSB-02 | this commit | Added Qt-only Star Studio shell target and runtime boundary gate |
 | SSB-02A | this commit | Extracted Star Studio-owned runtime, UI, and shell product boundary libraries |
 | SSB-03 | this commit | Added Qt-backed Star Studio translation boundary and verifier coverage |
+| SSB-04 | this commit | Added QSettings-backed Star Studio settings model and diagnostics coverage |

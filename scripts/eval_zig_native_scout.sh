@@ -12,8 +12,10 @@ automoc_refs=$(rg -n 'CMAKE_AUTOMOC|ki18n_wrap_ui|kconfig_add_kcfg_files|qt6_add
   CMakeLists.txt kstars Tests -g 'CMakeLists.txt' -g '!cmake-build-debug/**' | wc -l)
 starstudio_refs=$(rg -n 'add_executable\(starstudio|STARSTUDIO_ENTRYPOINT|target_link_libraries\(starstudio' \
   kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt | wc -l)
-starstudio_owned_libraries=$(rg -n 'add_library\(starstudio_(translation|runtime|ui|shell)' \
+starstudio_owned_libraries=$(rg -n 'add_library\(starstudio_(translation|runtime|settings|ui|shell)' \
   kstars/CMakeLists.txt kstars/starstudio/CMakeLists.txt | wc -l)
+starstudio_settings_target=$(rg -n 'add_library\(starstudio_settings' \
+  kstars/starstudio/CMakeLists.txt | wc -l)
 starstudio_translation_target=$(rg -n 'add_library\(starstudio_translation' \
   kstars/starstudio/CMakeLists.txt | wc -l)
 starstudio_translation_calls=$(rg -n 'userText\(' \
@@ -30,6 +32,7 @@ printf 'cmake_files=%s\n' "$cmake_files"
 printf 'qt_kde_generated_boundary_refs=%s\n' "$automoc_refs"
 printf 'starstudio_cmake_entry_refs=%s\n' "$starstudio_refs"
 printf 'starstudio_owned_libraries=%s\n' "$starstudio_owned_libraries"
+printf 'starstudio_settings_target=%s\n' "$starstudio_settings_target"
 printf 'starstudio_translation_target=%s\n' "$starstudio_translation_target"
 printf 'starstudio_translation_calls=%s\n' "$starstudio_translation_calls"
 printf 'starstudio_links_kstarslib=%s\n' "$starstudio_links_kstarslib"
@@ -59,5 +62,10 @@ fi
 
 if [[ "$starstudio_links_kstarslib" -eq 0 && "$starstudio_translation_calls" -lt 2 ]]; then
   printf 'error=starstudio_translation_boundary_not_detected\n' >&2
+  exit 1
+fi
+
+if [[ "$starstudio_links_kstarslib" -eq 0 && "$starstudio_settings_target" -lt 1 ]]; then
+  printf 'error=starstudio_settings_target_not_detected\n' >&2
   exit 1
 fi

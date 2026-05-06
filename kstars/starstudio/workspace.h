@@ -10,5 +10,7 @@ class QWidget;
 
 namespace StarStudio
 {
-QWidget *createWorkspaceWidget();
+struct DeviceListPreference;
+
+QWidget *createWorkspaceWidget(const DeviceListPreference &deviceList);
 }

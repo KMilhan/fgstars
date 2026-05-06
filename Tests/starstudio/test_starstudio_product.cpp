@@ -5,6 +5,7 @@
 */
 
 #include "starstudio/runtime.h"
+#include "starstudio/settings.h"
 #include "starstudio/shellwindow.h"
 #include "starstudio/translation.h"
 
@@ -24,6 +25,7 @@ class TestStarStudioProduct : public QObject
     private slots:
         void appliesRuntimeIdentity();
         void keepsVisibleTextOnQtTranslationBoundary();
+        void settingsPersistAcrossTwoLaunches();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void exposesDeviceConnectionSurface();
@@ -46,6 +48,29 @@ void TestStarStudioProduct::keepsVisibleTextOnQtTranslationBoundary()
 {
     QCOMPARE(StarStudio::userText("Image Workspace"), QStringLiteral("Image Workspace"));
     QCOMPARE(StarStudio::userText("Connect Devices"), QStringLiteral("Connect Devices"));
+}
+
+void TestStarStudioProduct::settingsPersistAcrossTwoLaunches()
+{
+    QTemporaryDir configRoot;
+    QVERIFY(configRoot.isValid());
+
+    const auto settingsPath = QDir(configRoot.path()).filePath(QStringLiteral("settings.ini"));
+    const auto customName = QStringLiteral("Backyard refractor");
+
+    StarStudio::SettingsStore firstLaunch(settingsPath);
+    auto defaultPreference = firstLaunch.deviceListPreference();
+    QCOMPARE(defaultPreference.name, QStringLiteral("Starter device list"));
+    QCOMPARE(defaultPreference.source, StarStudio::SettingSource::DriverDefault);
+    QVERIFY(StarStudio::deviceDiagnosticsText(defaultPreference).contains(QStringLiteral("driver default")));
+
+    firstLaunch.setDeviceListName(customName);
+
+    StarStudio::SettingsStore secondLaunch(settingsPath);
+    const auto restoredPreference = secondLaunch.deviceListPreference();
+    QCOMPARE(restoredPreference.name, customName);
+    QCOMPARE(restoredPreference.source, StarStudio::SettingSource::User);
+    QVERIFY(StarStudio::deviceDiagnosticsText(restoredPreference).contains(QStringLiteral("changed from driver default")));
 }
 
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
@@ -100,7 +125,7 @@ void TestStarStudioProduct::exposesDeviceConnectionSurface()
 
     auto *detail = window.findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
     QVERIFY(detail != nullptr);
-    QVERIFY(detail->text().contains(QStringLiteral("diagnostics")));
+    QVERIFY(detail->text().contains(QStringLiteral("driver default")));
 
     const auto labels = window.findChildren<QLabel *>();
     QStringList visibleText;
