@@ -25,6 +25,28 @@ required_libs=(
     libindilx200.so
 )
 
+forbidden_runtime_lib_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libtheora|libtheoradec|libtheoraenc|libogg)'
+
+audit_runtime_links() {
+    local path=$1
+    local key=$2
+    local bad_links
+
+    bad_links=$(ldd "$path" | awk -v pattern="$forbidden_runtime_lib_regex" '
+        /not found/ { print }
+        $1 ~ pattern && $3 ~ "^/usr/(lib|lib64)/" { print }
+    ' || true)
+
+    if [[ -n "$bad_links" ]]; then
+        printf 'forbidden_%s_system_link_begin\n' "$key" >&2
+        printf '%s\n' "$bad_links" >&2
+        printf 'forbidden_%s_system_link_end\n' "$key" >&2
+        exit 1
+    fi
+
+    printf '%s_core_dependency_surface=repo_owned_or_static\n' "$key"
+}
+
 printf 'indi_runtime_bundle=starstudio\n'
 printf 'source_prefix=%s\n' "$source_prefix"
 printf 'destination=%s\n' "$destination"
@@ -55,13 +77,17 @@ for binary in "${required_bins[@]}"; do
         printf 'nonportable_bundled_indi_runpath=%s %s\n' "$binary" "$runpath" >&2
         exit 1
     fi
+
+    audit_runtime_links "$path" "bundled_indi_bin_${binary}"
 done
 
 for library in "${required_libs[@]}"; do
-    if [[ -e "$destination/lib/$library" ]]; then
-        printf 'bundled_indi_lib=%s/%s\n' "$destination/lib" "$library"
+    path="$destination/lib/$library"
+    if [[ -e "$path" ]]; then
+        printf 'bundled_indi_lib=%s\n' "$path"
+        audit_runtime_links "$path" "bundled_indi_lib_${library}"
     else
-        printf 'missing_bundled_indi_lib=%s/%s\n' "$destination/lib" "$library" >&2
+        printf 'missing_bundled_indi_lib=%s\n' "$path" >&2
         exit 1
     fi
 done

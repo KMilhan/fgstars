@@ -29,6 +29,8 @@ required_libs=(
     libindilx200.so
 )
 
+forbidden_runtime_lib_regex='^(libnova|libcfitsio|libgsl|libgslcblas|libXISF|libtheora|libtheoradec|libtheoraenc|libogg)'
+
 fail=0
 
 check_file() {
@@ -44,6 +46,26 @@ check_file() {
     printf '%s=%s\n' "$key" "$path"
 }
 
+audit_runtime_links() {
+    local path=$1
+    local key=$2
+    local bad_links
+
+    bad_links=$(ldd "$path" | awk -v pattern="$forbidden_runtime_lib_regex" '
+        /not found/ { print }
+        $1 ~ pattern && $3 ~ "^/usr/(lib|lib64)/" { print }
+    ' || true)
+
+    if [[ -n "$bad_links" ]]; then
+        printf 'forbidden_%s_system_link_begin\n' "$key" >&2
+        printf '%s\n' "$bad_links" >&2
+        printf 'forbidden_%s_system_link_end\n' "$key" >&2
+        fail=1
+    else
+        printf '%s_core_dependency_surface=repo_owned_or_static\n' "$key"
+    fi
+}
+
 printf 'vendored_indi_runtime=starstudio\n'
 check_file "$source_dir/CMakeLists.txt" "source_cmake"
 check_file "$source_dir/drivers.xml" "source_drivers_xml"
@@ -55,11 +77,17 @@ for binary in "${required_bins[@]}"; do
     if [[ -e "$path" && ! -x "$path" ]]; then
         printf 'not_executable=%s\n' "$path" >&2
         fail=1
+    elif [[ -x "$path" ]]; then
+        audit_runtime_links "$path" "runtime_bin_${binary}"
     fi
 done
 
 for library in "${required_libs[@]}"; do
-    check_file "$prefix/lib/$library" "runtime_lib_${library}"
+    path="$prefix/lib/$library"
+    check_file "$path" "runtime_lib_${library}"
+    if [[ -e "$path" ]]; then
+        audit_runtime_links "$path" "runtime_lib_${library}"
+    fi
 done
 
 if rg -q '<driver name="CCD Simulator">indi_simulator_ccd</driver>' "$prefix/share/indi/drivers.xml" \

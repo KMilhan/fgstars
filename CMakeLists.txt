@@ -232,6 +232,7 @@ else()
             f77_wrap4.c)
         set_property(TARGET cfitsio PROPERTY SOURCES ${KSTARS_VENDORED_CFITSIO_SOURCES})
         set_property(TARGET cfitsio PROPERTY AUTOMOC OFF)
+        set_property(TARGET cfitsio PROPERTY POSITION_INDEPENDENT_CODE ON)
         target_compile_definitions(cfitsio PRIVATE
             BYTEORDER=1234
             HAVE_BZIP2=0
@@ -323,10 +324,27 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
     externalproject_add(kstars_indi_test_runtime
         SOURCE_DIR "${CMAKE_SOURCE_DIR}/submodules/indi"
         BINARY_DIR "${KSTARS_VENDORED_INDI_BINARY_DIR}"
+        LIST_SEPARATOR |
         CMAKE_ARGS
             -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
             "-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib"
             -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+            -DCMAKE_DISABLE_FIND_PACKAGE_OggTheora=TRUE
+            -DCFITSIO_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/cfitsio
+            -DCFITSIO_LIBRARIES=${CMAKE_BINARY_DIR}/lib/libcfitsio.a
+            -DNOVA_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/libnova/src
+            -DNOVA_LIBRARIES=${CMAKE_BINARY_DIR}/lib/libkstars_vendored_nova.a
+            -DGSL_FOUND=TRUE
+            -DGSL_ROOT_DIR=${CMAKE_BINARY_DIR}/third_party/gsl-install
+            -DGSL_INCLUDE_DIR=${CMAKE_BINARY_DIR}/third_party/gsl-install/include
+            -DGSL_INCLUDE_DIRS=${CMAKE_BINARY_DIR}/third_party/gsl-install/include
+            -DGSL_LIBRARY=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgsl.a
+            -DGSL_LIBRARY_DEBUG=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgsl.a
+            -DGSL_CBLAS_LIBRARY=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgslcblas.a
+            -DGSL_CBLAS_LIBRARY_DEBUG=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgslcblas.a
+            "-DGSL_LIBRARIES=${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgsl.a|${CMAKE_BINARY_DIR}/third_party/gsl-install/lib/libgslcblas.a|m"
+            -DLibXISF_INCLUDE_DIR=${CMAKE_SOURCE_DIR}/third_party/libxisf
+            -DLibXISF_LIBRARY=${CMAKE_BINARY_DIR}/lib/libXISF.a
             -DINDI_BUILD_SERVER=ON
             -DINDI_BUILD_CLIENT=ON
             -DINDI_BUILD_QT_CLIENT=OFF
@@ -471,6 +489,7 @@ if(KSTARS_USE_VENDORED_NOVA AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libnova/
         "#define VERSION \"0.16.0\"\n"
         "#define HAVE_ROUND 1\n")
     add_library(kstars_vendored_nova STATIC ${KSTARS_VENDORED_NOVA_SOURCES})
+    set_property(TARGET kstars_vendored_nova PROPERTY POSITION_INDEPENDENT_CODE ON)
     target_include_directories(kstars_vendored_nova PUBLIC
         "${CMAKE_BINARY_DIR}/third_party/libnova/src"
         "${CMAKE_SOURCE_DIR}/third_party/libnova/src")
@@ -938,6 +957,7 @@ if(KSTARS_USE_VENDORED_LIBXISF AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libxi
     set(LIBXISF_BUILD_TESTING OFF)
     add_subdirectory(third_party/libxisf EXCLUDE_FROM_ALL)
     set_property(TARGET XISF PROPERTY AUTOMOC OFF)
+    set_property(TARGET XISF PROPERTY POSITION_INDEPENDENT_CODE ON)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(XISF PRIVATE -fexceptions -Werror)
     endif()
@@ -963,6 +983,18 @@ else()
 endif()
 set_package_properties(LibXISF PROPERTIES DESCRIPTION "Library for loading and saving XISF images" URL "https://nouspiro.space" TYPE OPTIONAL)
 MACRO_BOOL_TO_01(LibXISF_FOUND HAVE_XISF)
+
+if(TARGET kstars_indi_test_runtime)
+    foreach(KSTARS_VENDORED_INDI_DEPENDENCY
+            cfitsio
+            kstars_vendored_nova
+            kstars_vendored_gsl
+            XISF)
+        if(TARGET ${KSTARS_VENDORED_INDI_DEPENDENCY})
+            add_dependencies(kstars_indi_test_runtime ${KSTARS_VENDORED_INDI_DEPENDENCY})
+        endif()
+    endforeach()
+endif()
 
 ## Astrometry.net
 #find_package(AstrometryNet)
