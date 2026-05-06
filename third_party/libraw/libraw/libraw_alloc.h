@@ -59,9 +59,9 @@ public:
   }
   void *realloc(void *ptr, size_t newsz)
   {
-    void *ret = ::realloc(ptr, newsz + extra_bytes);
     forget_ptr(ptr);
-    mem_ptr(ret);
+    void *ret = ::realloc(ptr, newsz + extra_bytes);
+    mem_ptr(ret ? ret : ptr);
     return ret;
   }
   void free(void *ptr)

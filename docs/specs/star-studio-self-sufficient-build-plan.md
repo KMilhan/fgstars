@@ -729,8 +729,10 @@ Star Studio shell before it owns that workflow.
 - `zig build astro-deps` builds a repository-owned LibRaw target.
 - `tools/eval_vendored_dependency_surface.sh` reports no system LibRaw cache or
   Ninja references.
-- RAW-capable FITS tests or a new focused RAW fixture test exercise
-  `FITSData::loadRAWImage`.
+- A focused RAW loader smoke test exercises `FITSData::loadRAWImage` through a
+  `.cr2` file extension and verifies LibRaw rejects invalid data clearly.
+- A later fixture slice must add a small redistributable RAW success fixture
+  before Star Studio claims end-user RAW workflow coverage.
 - `ldd zig-out/bin/starstudio` does not gain `libraw.so`.
 
 **Gate:**
@@ -997,3 +999,4 @@ Append completed commits here as tickets land.
 | SSB-09C | this commit | Vendored CFITSIO behind the existing CFITSIO CMake variable contract |
 | SSB-09D | 2a71113bba | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
 | SSB-09E | this commit | Vendored LibXISF behind the existing LibXISF CMake target and variable contract |
+| SSB-09F | this commit | Vendored LibRaw behind the existing LibRaw CMake variable contract |

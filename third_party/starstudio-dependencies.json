@@ -60,6 +60,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/libxisf https://gitea.nouspiro.space/nou/libXISF.git <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "libraw",
+      "status": "vendored",
+      "upstreamUrl": "https://github.com/LibRaw/LibRaw.git",
+      "sourceRevision": "0.22.1 / b860248a89d9082b8e0a1e202e516f46af9adb29",
+      "archiveChecksum": null,
+      "licenseSummary": "LGPL-2.1-or-later OR CDDL-1.0; see third_party/libraw/LICENSE.LGPL and third_party/libraw/LICENSE.CDDL",
+      "localPatchesDir": "third_party/patches/libraw",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/libraw https://github.com/LibRaw/LibRaw.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }

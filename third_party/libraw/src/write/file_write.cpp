@@ -75,8 +75,9 @@ void LibRaw::tiff_head(struct tiff_hdr *th, int full)
   strncpy(th->t_model, model, 64);
   strcpy(th->soft, "dcraw v" DCRAW_VERSION);
   t = localtime(&timestamp);
-  sprintf(th->date, "%04d:%02d:%02d %02d:%02d:%02d", t->tm_year + 1900,
-          t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+  snprintf(th->date, sizeof(th->date), "%04d:%02d:%02d %02d:%02d:%02d",
+           t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour,
+           t->tm_min, t->tm_sec);
   strncpy(th->t_artist, artist, 64);
   if (full)
   {

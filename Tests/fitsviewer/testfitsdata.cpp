@@ -11,6 +11,7 @@
 #endif
 
 #include <memory>
+#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include "testfitsdata.h"
@@ -146,6 +147,29 @@ void TestFitsData::testBahtinovFocusHFR()
     QCOMPARE(d->getDetectedStars(), NSTARS);
     QCOMPARE(d->getStarCenters().count(), 1);
     QVERIFY(abs(d->getHFR() - HFR) < 0.01);
+#endif
+}
+
+void TestFitsData::testLoadRawRejectsInvalidData()
+{
+#if !defined(HAVE_LIBRAW)
+    QSKIP("Skipping RAW loader test without LibRaw support.");
+#else
+    QTemporaryDir rawDir;
+    QVERIFY(rawDir.isValid());
+
+    const QString rawPath = rawDir.filePath("invalid.cr2");
+    QFile rawFile(rawPath);
+    QVERIFY(rawFile.open(QIODevice::WriteOnly));
+    QCOMPARE(rawFile.write("not a raw image"), qsizetype(15));
+    rawFile.close();
+
+    auto rawData = std::make_unique<FITSData>(FITS_NORMAL);
+    QFuture<bool> worker = rawData->loadFromFile(rawPath);
+    QTRY_VERIFY_WITH_TIMEOUT(worker.isFinished(), 10000);
+    QVERIFY(!worker.result());
+    QVERIFY2(rawData->getLastError().contains("Cannot open file"),
+             qPrintable(rawData->getLastError()));
 #endif
 }
 

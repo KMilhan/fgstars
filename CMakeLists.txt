@@ -561,7 +561,120 @@ if(BUILD_KSTARS_LITE AND ANDROID)
     set(LIBRAW_LIBRARIES ${CMAKE_BINARY_DIR}/packaging/android/3rdparty/libraw/libraw.a)
     set(LibRaw_FOUND true)
 else()
-    find_package(LibRaw)
+    option(KSTARS_USE_VENDORED_LIBRAW
+           "Build LibRaw from third_party/libraw instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_LIBRAW AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libraw/libraw/libraw.h")
+        get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+        foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+            if(KSTARS_CACHE_VARIABLE MATCHES "^(LibRaw($|_)|PC_LIBRAW|PC_LIBRAW_R|pkgcfg_lib_PC_LIBRAW|FIND_PACKAGE_MESSAGE_DETAILS_LibRaw)")
+                unset(${KSTARS_CACHE_VARIABLE} CACHE)
+            endif()
+        endforeach()
+        set(KSTARS_VENDORED_LIBRAW_SOURCES
+            third_party/libraw/src/libraw_datastream.cpp
+            third_party/libraw/src/libraw_c_api.cpp
+            third_party/libraw/src/tables/cameralist.cpp
+            third_party/libraw/src/decoders/fuji_compressed.cpp
+            third_party/libraw/src/decoders/crx.cpp
+            third_party/libraw/src/decoders/pana8.cpp
+            third_party/libraw/src/decoders/fp_dng.cpp
+            third_party/libraw/src/decoders/decoders_libraw.cpp
+            third_party/libraw/src/decoders/olympus14.cpp
+            third_party/libraw/src/decoders/sonycc.cpp
+            third_party/libraw/src/decompressors/losslessjpeg.cpp
+            third_party/libraw/src/decoders/unpack.cpp
+            third_party/libraw/src/decoders/unpack_thumb.cpp
+            third_party/libraw/src/integration/rawspeed_glue.cpp
+            third_party/libraw/src/integration/dngsdk_glue.cpp
+            third_party/libraw/src/tables/colorconst.cpp
+            third_party/libraw/src/utils/utils_libraw.cpp
+            third_party/libraw/src/utils/init_close_utils.cpp
+            third_party/libraw/src/utils/decoder_info.cpp
+            third_party/libraw/src/utils/open.cpp
+            third_party/libraw/src/utils/phaseone_processing.cpp
+            third_party/libraw/src/utils/thumb_utils.cpp
+            third_party/libraw/src/write/tiff_writer.cpp
+            third_party/libraw/src/preprocessing/subtract_black.cpp
+            third_party/libraw/src/postprocessing/postprocessing_utils.cpp
+            third_party/libraw/src/postprocessing/dcraw_process.cpp
+            third_party/libraw/src/preprocessing/raw2image.cpp
+            third_party/libraw/src/postprocessing/mem_image.cpp
+            third_party/libraw/src/x3f/x3f_utils_patched.cpp
+            third_party/libraw/src/x3f/x3f_parse_process.cpp
+            third_party/libraw/src/utils/read_utils.cpp
+            third_party/libraw/src/utils/curves.cpp
+            third_party/libraw/src/utils/utils_dcraw.cpp
+            third_party/libraw/src/tables/colordata.cpp
+            third_party/libraw/src/decoders/canon_600.cpp
+            third_party/libraw/src/decoders/decoders_dcraw.cpp
+            third_party/libraw/src/decoders/decoders_libraw_dcrdefs.cpp
+            third_party/libraw/src/decoders/generic.cpp
+            third_party/libraw/src/decoders/kodak_decoders.cpp
+            third_party/libraw/src/decoders/dng.cpp
+            third_party/libraw/src/decoders/smal.cpp
+            third_party/libraw/src/decoders/load_mfbacks.cpp
+            third_party/libraw/src/metadata/sony.cpp
+            third_party/libraw/src/metadata/nikon.cpp
+            third_party/libraw/src/metadata/samsung.cpp
+            third_party/libraw/src/metadata/cr3_parser.cpp
+            third_party/libraw/src/metadata/canon.cpp
+            third_party/libraw/src/metadata/epson.cpp
+            third_party/libraw/src/metadata/olympus.cpp
+            third_party/libraw/src/metadata/leica.cpp
+            third_party/libraw/src/metadata/fuji.cpp
+            third_party/libraw/src/metadata/adobepano.cpp
+            third_party/libraw/src/metadata/pentax.cpp
+            third_party/libraw/src/metadata/p1.cpp
+            third_party/libraw/src/metadata/makernotes.cpp
+            third_party/libraw/src/metadata/exif_gps.cpp
+            third_party/libraw/src/metadata/kodak.cpp
+            third_party/libraw/src/metadata/tiff.cpp
+            third_party/libraw/src/metadata/ciff.cpp
+            third_party/libraw/src/metadata/mediumformat.cpp
+            third_party/libraw/src/metadata/minolta.cpp
+            third_party/libraw/src/metadata/identify_tools.cpp
+            third_party/libraw/src/metadata/hasselblad_model.cpp
+            third_party/libraw/src/metadata/normalize_model.cpp
+            third_party/libraw/src/metadata/identify.cpp
+            third_party/libraw/src/metadata/misc_parsers.cpp
+            third_party/libraw/src/tables/wblists.cpp
+            third_party/libraw/src/postprocessing/postprocessing_aux.cpp
+            third_party/libraw/src/postprocessing/postprocessing_utils_dcrdefs.cpp
+            third_party/libraw/src/postprocessing/aspect_ratio.cpp
+            third_party/libraw/src/demosaic/misc_demosaic.cpp
+            third_party/libraw/src/demosaic/xtrans_demosaic.cpp
+            third_party/libraw/src/demosaic/ahd_demosaic.cpp
+            third_party/libraw/src/demosaic/dht_demosaic.cpp
+            third_party/libraw/src/demosaic/aahd_demosaic.cpp
+            third_party/libraw/src/demosaic/dcb_demosaic.cpp
+            third_party/libraw/src/write/file_write.cpp
+            third_party/libraw/src/preprocessing/ext_preprocess.cpp
+            third_party/libraw/src/write/apply_profile.cpp)
+        add_library(kstars_vendored_libraw STATIC ${KSTARS_VENDORED_LIBRAW_SOURCES})
+        target_include_directories(kstars_vendored_libraw SYSTEM PUBLIC
+            "${CMAKE_SOURCE_DIR}/third_party/libraw")
+        target_compile_definitions(kstars_vendored_libraw PUBLIC LIBRAW_NOTHREADS)
+        set_property(TARGET kstars_vendored_libraw PROPERTY AUTOMOC OFF)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(kstars_vendored_libraw PRIVATE
+                -Werror
+                -Wno-implicit-fallthrough
+                -Wno-logical-op
+                -Wno-missing-field-initializers
+                -Wno-non-virtual-dtor
+                -Wno-sequence-point
+                -Wno-sign-compare
+                -Wno-suggest-override
+                -Wno-type-limits
+                -Wno-unused-parameter)
+        endif()
+        set(LibRaw_FOUND TRUE)
+        set(LibRaw_VERSION_STRING "0.22.1")
+        set(LibRaw_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/third_party/libraw")
+        set(LibRaw_LIBRARIES kstars_vendored_libraw)
+    else()
+        find_package(LibRaw)
+    endif()
 endif()
 MACRO_BOOL_TO_01(LibRaw_FOUND HAVE_LIBRAW)
 set_package_properties(LibRaw PROPERTIES DESCRIPTION "Library for reading RAW files" URL "https://www.libraw.org/" TYPE OPTIONAL PURPOSE "Support for reading and displaying RAW files in KStars.")

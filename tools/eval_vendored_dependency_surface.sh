@@ -35,6 +35,10 @@ check_file "third_party/wcslib/COPYING.LESSER" "wcslib_lgpl_license"
 check_file "third_party/wcslib/C/wcs.h" "wcslib_header"
 check_file "third_party/libxisf/LICENSE" "libxisf_license"
 check_file "third_party/libxisf/libxisf.h" "libxisf_header"
+check_file "third_party/libraw/LICENSE.LGPL" "libraw_lgpl_license"
+check_file "third_party/libraw/LICENSE.CDDL" "libraw_cddl_license"
+check_file "third_party/libraw/libraw/libraw.h" "libraw_header"
+check_file "third_party/patches/libraw/README.md" "libraw_local_patches"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -70,6 +74,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_libxisf_config=on\n'
     else
         printf 'vendored_libxisf_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_LIBRAW:BOOL=ON$' "$cache"; then
+        printf 'vendored_libraw_config=on\n'
+    else
+        printf 'vendored_libraw_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -117,8 +128,25 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_libxisf_cache_refs=0\n'
     fi
+
+    if rg -q '^(LibRaw($|_)|PC_LIBRAW|PC_LIBRAW_R|pkgcfg_lib_PC_LIBRAW|FIND_PACKAGE_MESSAGE_DETAILS_LibRaw).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_libraw_cache_refs_begin\n' >&2
+        rg -n '^(LibRaw($|_)|PC_LIBRAW|PC_LIBRAW_R|pkgcfg_lib_PC_LIBRAW|FIND_PACKAGE_MESSAGE_DETAILS_LibRaw).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_libraw_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_libraw_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
+    fail=1
+fi
+
+config_header="${build_dir}/config-kstars.h"
+if [[ -f "$config_header" ]] && rg -q '^#define HAVE_LIBRAW 1$' "$config_header"; then
+    printf 'libraw_feature_contract=enabled\n'
+else
+    printf 'libraw_feature_contract=missing\n' >&2
     fail=1
 fi
 
@@ -154,6 +182,13 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libXISF\.a|kstars_vendored_libx
     printf 'vendored_libxisf_build_target=present\n'
 else
     printf 'vendored_libxisf_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_libraw\.a|kstars_vendored_libraw|third_party/libraw' "${build_dir}/build.ninja"; then
+    printf 'vendored_libraw_build_target=present\n'
+else
+    printf 'vendored_libraw_build_target=missing\n' >&2
     fail=1
 fi
 
@@ -200,6 +235,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libXISF\.so|/u
     fail=1
 else
     printf 'system_libxisf_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "${build_dir}/build.ninja"; then
+    printf 'system_libraw_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_libraw_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_libraw_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

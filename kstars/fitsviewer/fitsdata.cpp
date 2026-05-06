@@ -1866,10 +1866,10 @@ bool FITSData::privateLoad(const QByteArray &buffer)
         return loadFITSImage(buffer);
     if (m_Extension.contains("xisf"))
         return loadXISFImage(buffer);
+    if (RAWFormats.contains(m_Extension))
+        return loadRAWImage(buffer);
     if (QImageReader::supportedImageFormats().contains(m_Extension.toLatin1()))
         return loadCanonicalImage(buffer);
-    else if (RAWFormats.contains(m_Extension))
-        return loadRAWImage(buffer);
 
     return false;
 }

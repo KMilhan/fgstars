@@ -21,6 +21,9 @@ it under the terms of the one of two licenses as you choose:
 #include "../../internal/losslessjpeg.h"
 #include <string.h>
 
+#ifdef ZERO
+#undef ZERO
+#endif
 #define ZERO(a) do { memset(a,0,sizeof(a));} while(0)
 
 bool ByteStreamBE::skip_to_marker() // true: success, false - no marker

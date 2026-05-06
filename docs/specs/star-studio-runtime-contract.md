@@ -140,41 +140,26 @@ system:
 
 ## Astronomy, Device, And Image Dependency Surface
 
-`ldd zig-out/bin/starstudio` currently resolves these astronomy, device, and
-image-processing libraries from the system:
+`ldd zig-out/bin/starstudio` currently does not resolve astronomy, device, or
+domain image-processing libraries such as INDI, StellarSolver, OpenCV, LibRaw,
+LibXISF, CFITSIO, WCSLIB, or libnova. The remaining `ldd` image-compression
+surface comes through Qt and system libraries:
 
-- `libXISF.so.0`
-- `libcblas.so.3`
-- `libcfitsio.so.10`
-- `libcurl.so.4`
-- `libgsl.so.28`
-- `libindiclient.so.2`
-- `libnova-0.16.so.0`
-- `libopencv_calib3d.so.413`
-- `libopencv_core.so.413`
-- `libopencv_features2d.so.413`
-- `libopencv_flann.so.413`
-- `libopencv_imgcodecs.so.413`
-- `libopencv_imgproc.so.413`
-- `libopencv_photo.so.413`
-- `libraw.so.25`
-- `libstellarsolver6.so.2`
-- `libwcs.so.8`
 - `libz.so.1`
 - `libzstd.so.1`
 
 The configure cache still resolves several core source inputs from `/usr`,
-including INDI client libraries, LibRaw, OpenCV, StellarSolver, GSL, CURL,
-ZLIB, and Qt/KDE package directories. ERFA, libnova, CFITSIO, WCSLIB, and
-LibXISF now have repository-owned source inputs under `third_party/` for their
+including INDI client libraries, OpenCV, StellarSolver, GSL, CURL, ZLIB, and
+Qt/KDE package directories. ERFA, libnova, CFITSIO, WCSLIB, LibXISF, and
+LibRaw now have repository-owned source inputs under `third_party/` for their
 validated build paths.
 
-The runtime `ldd` surface can still show StellarSolver-owned astronomy stack
-entries while the product uses the system StellarSolver shared library because
-that library has its own runtime dependencies. The Star Studio direct CMake and
+KStarsLib-based tests can still expose StellarSolver-owned astronomy stack
+entries while they use the system StellarSolver shared library because that
+library has its own runtime dependencies. The Star Studio direct CMake and
 Ninja link surface is guarded by `zig build astro-deps`; removing the remaining
-runtime CFITSIO or WCSLIB entries depends on vendoring StellarSolver and its
-astronomy/image stack.
+test-side StellarSolver stack entries depends on vendoring StellarSolver and
+its astronomy/image stack.
 
 ## INDI Runtime Boundary
 
