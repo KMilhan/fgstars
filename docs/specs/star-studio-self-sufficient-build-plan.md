@@ -1055,6 +1055,9 @@ default product graph.
   compiles the current Star Studio product sources with Zig `Compile` steps,
   links them to the repository-owned Qt prefix, and audits the resulting
   binary for host Qt and KDE Frameworks.
+- Land `SSB-11.1` by making the default `zig build` product install that Zig
+  `Compile` output at `zig-out/bin/starstudio`, while keeping the CMake-backed
+  `qt-prefix-product` step available as an explicit compatibility comparison.
 - Keep small helper invocations for `moc`, `uic`, and `rcc`, but define their
   inputs and outputs in `build.zig`.
 - Remove default product dependence on CMake target discovery.
@@ -1064,11 +1067,12 @@ default product graph.
 
 - `zig build --help` shows the product steps without CMake wording in default
   descriptions.
-- `zig build zig-native-product` writes `zig-out/native/bin/starstudio` from
+- `zig build zig-native-product` writes `zig-out/bin/starstudio` from
   Zig-owned C++ source inputs and fails if `ldd` resolves Qt from `/usr/lib` or
   finds any `libKF6*`.
-- `zig build starstudio` compiles and links the Star Studio product graph from
-  Zig-owned source and generated-code steps.
+- `zig build starstudio`, `zig build runtime-contract`, and `zig build
+  qt-runtime-surface` use that Zig-owned product path instead of the
+  CMake-backed `qt-prefix-product` output.
 - `legacy-cmake-*` targets are optional.
 
 **Gate:**
@@ -1217,4 +1221,5 @@ Append completed commits here as tickets land.
 | SSB-10D.4 | 4828138923 | Promoted QtSvg into the repository-owned Qt prefix and bundled plugins from that prefix |
 | SSB-10D.5 | 5f871d0fcc | Added a standalone Star Studio product build that links against the repository-owned Qt prefix |
 | SSB-10D.6 | 155c587d60 | Promoted the default Zig product and runtime gates to the repository-owned Qt prefix path |
-| SSB-11.0 | this commit | Added an opt-in Zig Compile product graph for the Star Studio Qt-only shell |
+| SSB-11.0 | 102998062e | Added an opt-in Zig Compile product graph for the Star Studio Qt-only shell |
+| SSB-11.1 | this commit | Promoted the default Star Studio product path to the Zig Compile output |

@@ -200,27 +200,28 @@ pub fn build(b: *std.Build) void {
     });
     zig_native_product_exe.step.dependOn(&qt_prefix_cmd.step);
     const install_zig_native_product = b.addInstallArtifact(zig_native_product_exe, .{
-        .dest_dir = .{ .override = .{ .custom = "native/bin" } },
         .dest_sub_path = "starstudio",
     });
     const zig_native_product_audit_cmd = b.addSystemCommand(&.{
         "bash",
         "tools/eval_starstudio_zig_native_product.sh",
-        "zig-out/native/bin/starstudio",
+        "zig-out/bin/starstudio",
     });
+    zig_native_product_audit_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
     zig_native_product_audit_cmd.step.dependOn(&install_zig_native_product.step);
+    zig_native_product_audit_cmd.step.dependOn(&installed_runtime_data.step);
     const zig_native_product_step = b.step("zig-native-product", "Build the Star Studio product graph with Zig Compile steps");
     zig_native_product_step.dependOn(&zig_native_product_audit_cmd.step);
     const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
-    build_step.dependOn(&qt_prefix_product_cmd.step);
+    build_step.dependOn(&zig_native_product_audit_cmd.step);
     b.default_step = build_step;
-    b.getInstallStep().dependOn(&qt_prefix_product_cmd.step);
-    run_cmd.step.dependOn(&qt_prefix_product_cmd.step);
+    b.getInstallStep().dependOn(&zig_native_product_audit_cmd.step);
+    run_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
     const qt_prefix_plugin_bundle_cmd = b.addSystemCommand(&.{
         "bash", "-lc",
         "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/eval_starstudio_qt_runtime_surface.sh --fail-on-missing-bundle",
     });
-    qt_prefix_plugin_bundle_cmd.step.dependOn(&qt_prefix_product_cmd.step);
+    qt_prefix_plugin_bundle_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
     const qt_prefix_runtime_bundle_step = b.step("qt-prefix-runtime-bundle", "Bundle Star Studio Qt plugins from the repository-owned Qt prefix");
     qt_prefix_runtime_bundle_step.dependOn(&qt_prefix_plugin_bundle_cmd.step);
 
@@ -243,12 +244,12 @@ pub fn build(b: *std.Build) void {
     native_scout_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_zig_native_scout.sh" }).step);
 
     const runtime_contract_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_runtime_contract.sh" });
-    runtime_contract_cmd.step.dependOn(&qt_prefix_product_cmd.step);
+    runtime_contract_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
     const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
     runtime_contract_step.dependOn(&runtime_contract_cmd.step);
 
     const qt_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh" });
-    qt_runtime_surface_cmd.step.dependOn(&qt_prefix_product_cmd.step);
+    qt_runtime_surface_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
     const qt_runtime_surface_step = b.step("qt-runtime-surface", "Report the current Star Studio Qt runtime and plugin surface");
     qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
 

@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
 
-binary=${1:-zig-out/native/bin/starstudio}
+binary=${1:-zig-out/bin/starstudio}
 prefix=${2:-.zig-cache/qt-prefix}
 absolute_prefix=$(realpath -m "$prefix")
 
