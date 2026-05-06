@@ -136,6 +136,19 @@ in touched code, treat it as a correctness issue and update the code rather than
 disabling the warning. Compatibility shims for Qt or standard-library transition
 gaps must be narrow, documented in code, and kept out of product logic.
 
+## Planning Workflow
+
+Star Studio uses topic plan documents in `docs/specs/` as the working
+replacement for an external issue tracker on multi-step engineering themes.
+Each plan should be executable in order and should contain ticket-style IDs,
+dependencies, primary changes, acceptance criteria, verification gates, stop
+conditions, and a progress log.
+
+When a theme is too broad for one commit, start by creating or updating a
+`*-plan.md` document, then land each ticket-sized change against that document.
+The progress log in the plan records completed commits and replaces issue
+comments for that theme.
+
 ## Documentation
 
 Useful entry points:
