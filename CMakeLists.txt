@@ -205,20 +205,79 @@ if(ANDROID)
     set(CFITSIO_INCLUDE_DIR PUBLIC ${CMAKE_BINARY_DIR}/packaging/android/3rdparty/cfitsio)
     set(CFITSIO_LIBRARIES ${CMAKE_BINARY_DIR}/packaging/android/3rdparty/cfitsio/libcfitsio.a)
 else()
-    if(BUILD_KSTARS_LITE)
-        find_package(CFitsio REQUIRED)
+    option(KSTARS_USE_VENDORED_CFITSIO
+           "Build CFITSIO from third_party/cfitsio instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_CFITSIO AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/cfitsio/fitsio.h")
+        get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+        foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+            if(KSTARS_CACHE_VARIABLE MATCHES "^(CFITSIO($|_)|CFitsio($|_)|PC_CFITSIO|pkgcfg_lib_PC_CFITSIO|FIND_PACKAGE_MESSAGE_DETAILS_CFitsio)")
+                unset(${KSTARS_CACHE_VARIABLE} CACHE)
+            endif()
+        endforeach()
+        set(KSTARS_PREVIOUS_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+        set(KSTARS_PREVIOUS_CFITSIO_TESTS ${TESTS})
+        set(KSTARS_PREVIOUS_CFITSIO_UTILS ${UTILS})
+        set(KSTARS_PREVIOUS_CFITSIO_ITERPROGS ${ITERPROGS})
+        set(BUILD_SHARED_LIBS OFF)
+        set(TESTS OFF)
+        set(UTILS OFF)
+        set(ITERPROGS OFF)
+        add_subdirectory(third_party/cfitsio EXCLUDE_FROM_ALL)
+        get_target_property(KSTARS_VENDORED_CFITSIO_SOURCES cfitsio SOURCES)
+        list(REMOVE_ITEM KSTARS_VENDORED_CFITSIO_SOURCES
+            f77_wrap1.c
+            f77_wrap2.c
+            f77_wrap3.c
+            f77_wrap4.c)
+        set_property(TARGET cfitsio PROPERTY SOURCES ${KSTARS_VENDORED_CFITSIO_SOURCES})
+        set_property(TARGET cfitsio PROPERTY AUTOMOC OFF)
+        target_compile_definitions(cfitsio PRIVATE
+            BYTEORDER=1234
+            HAVE_BZIP2=0
+            NOALLIGN=0
+            _FILE_OFFSET_BITS=64)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(cfitsio PRIVATE
+                -Werror
+                -Wno-discarded-qualifiers
+                -Wno-format-truncation
+                -Wno-implicit-fallthrough
+                -Wno-sign-compare
+                -Wno-stringop-truncation
+                -Wno-unused-but-set-parameter
+                -Wno-unused-but-set-variable
+                -Wno-unused-function
+                -Wno-unused-parameter
+                -Wno-unused-value)
+        endif()
+        add_custom_target(kstars_vendored_cfitsio DEPENDS cfitsio)
+        set(BUILD_SHARED_LIBS ${KSTARS_PREVIOUS_BUILD_SHARED_LIBS})
+        set(TESTS ${KSTARS_PREVIOUS_CFITSIO_TESTS})
+        set(UTILS ${KSTARS_PREVIOUS_CFITSIO_UTILS})
+        set(ITERPROGS ${KSTARS_PREVIOUS_CFITSIO_ITERPROGS})
+        set(CFITSIO_FOUND TRUE)
+        set(CFITSIO_INCLUDE_DIR
+            "${CMAKE_SOURCE_DIR}/third_party/cfitsio"
+            "${CMAKE_BINARY_DIR}/third_party/cfitsio")
+        set(CFITSIO_LIBRARIES cfitsio)
     else()
-        find_package(CFitsio)
+        if(BUILD_KSTARS_LITE)
+            find_package(CFitsio REQUIRED)
+        else()
+            find_package(CFitsio)
+        endif()
     endif()
 endif()
 MACRO_BOOL_TO_01(CFITSIO_FOUND HAVE_CFITSIO)
 set_package_properties(CFitsio PROPERTIES DESCRIPTION "FITS IO Library" URL "https://heasarc.gsfc.nasa.gov/fitsio/fitsio.html" TYPE OPTIONAL PURPOSE "Support for the FITS (Flexible Image Transport System) data format in KStars.")
 
 ## cfitsio cURL dependency
-if(CFITSIO_FOUND)
+if(CFITSIO_FOUND AND NOT TARGET cfitsio)
     find_package(CURL)
-    set(CFITSIO_LIBRARIES ${CFITSIO_LIBRARIE} CURL::libcurl)
-endif(CFITSIO_FOUND)
+    if(CURL_FOUND)
+        list(APPEND CFITSIO_LIBRARIES CURL::libcurl)
+    endif()
+endif()
 
 ## INDI Library
 if (ANDROID)
@@ -359,6 +418,16 @@ endif()
 
 if (NOT ANDROID)
     find_package(StellarSolver REQUIRED 2.6)
+    if(TARGET StellarSolver::stellarsolver AND TARGET cfitsio)
+        get_target_property(KSTARS_STELLARSOLVER_LINK_LIBRARIES
+                            StellarSolver::stellarsolver INTERFACE_LINK_LIBRARIES)
+        if(KSTARS_STELLARSOLVER_LINK_LIBRARIES)
+            list(FILTER KSTARS_STELLARSOLVER_LINK_LIBRARIES EXCLUDE REGEX ".*libcfitsio\\.so.*")
+            list(PREPEND KSTARS_STELLARSOLVER_LINK_LIBRARIES cfitsio)
+            set_property(TARGET StellarSolver::stellarsolver
+                         PROPERTY INTERFACE_LINK_LIBRARIES "${KSTARS_STELLARSOLVER_LINK_LIBRARIES}")
+        endif()
+    endif()
 endif(NOT ANDROID)
 MACRO_BOOL_TO_01(StellarSolver_FOUND HAVE_STELLARSOLVER)
 

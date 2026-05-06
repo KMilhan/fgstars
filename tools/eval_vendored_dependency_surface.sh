@@ -29,6 +29,8 @@ check_file "third_party/erfa/src/erfa.h" "erfa_header"
 check_file "third_party/erfa/src/erfaversion.c" "erfa_version_source"
 check_file "third_party/libnova/COPYING" "libnova_license"
 check_file "third_party/libnova/src/libnova/libnova.h" "libnova_header"
+check_file "third_party/cfitsio/licenses/License.txt" "cfitsio_license"
+check_file "third_party/cfitsio/fitsio.h" "cfitsio_header"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -43,6 +45,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_nova_config=on\n'
     else
         printf 'vendored_nova_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_CFITSIO:BOOL=ON$' "$cache"; then
+        printf 'vendored_cfitsio_config=on\n'
+    else
+        printf 'vendored_cfitsio_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -63,6 +72,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_nova_cache_refs=0\n'
     fi
+
+    if rg -q '^(CFITSIO($|_)|CFitsio($|_)|PC_CFITSIO|pkgcfg_lib_PC_CFITSIO|FIND_PACKAGE_MESSAGE_DETAILS_CFitsio).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_cfitsio_cache_refs_begin\n' >&2
+        rg -n '^(CFITSIO($|_)|CFitsio($|_)|PC_CFITSIO|pkgcfg_lib_PC_CFITSIO|FIND_PACKAGE_MESSAGE_DETAILS_CFitsio).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_cfitsio_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_cfitsio_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -82,6 +100,13 @@ else
     fail=1
 fi
 
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libcfitsio\.a|kstars_vendored_cfitsio|third_party/cfitsio' "${build_dir}/build.ninja"; then
+    printf 'vendored_cfitsio_build_target=present\n'
+else
+    printf 'vendored_cfitsio_build_target=missing\n' >&2
+    fail=1
+fi
+
 if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja"; then
     printf 'system_erfa_ninja_refs_begin\n' >&2
     rg -n '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja" >&2 || true
@@ -98,6 +123,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libnova\.so|/u
     fail=1
 else
     printf 'system_nova_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "${build_dir}/build.ninja"; then
+    printf 'system_cfitsio_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_cfitsio_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_cfitsio_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

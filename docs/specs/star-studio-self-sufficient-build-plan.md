@@ -573,6 +573,46 @@ ctest --test-dir .zig-cache/cmake-debug -R TestSkyPoint --output-on-failure
 zig build check
 ```
 
+#### SSB-09C: Vendor CFITSIO CMake Target
+
+**Purpose:** Move FITS file I/O to repository-owned CFITSIO source while
+preserving the legacy `CFITSIO_*` CMake variable contract used by FITS viewer,
+INDI camera, scheduler, and tests.
+
+**Depends on:** SSB-09B.
+
+**Primary changes:**
+
+- Add CFITSIO source under `third_party/cfitsio` using `git subtree`.
+- Add CFITSIO to `third_party/starstudio-dependencies.json`.
+- Build upstream CFITSIO as a static vendored target through
+  `kstars_vendored_cfitsio`.
+- Remove the unused Fortran wrapper sources from the vendored C target.
+- Keep warnings as errors for the target and record only target-local warning
+  families that are upstream/generated-code compatibility exceptions.
+- Set `CFITSIO_INCLUDE_DIR` and `CFITSIO_LIBRARIES` to the vendored target so
+  existing consumers need no source changes.
+- Sanitize the system StellarSolver imported target link interface so direct
+  `libcfitsio.so` link entries do not re-enter the Star Studio link surface.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds `libcfitsio.a`.
+- `tools/eval_vendored_dependency_surface.sh` reports no system CFITSIO cache
+  or Ninja references.
+- FITS data tests build and run against the vendored CFITSIO target.
+- Runtime contract notes that system StellarSolver may still load its own
+  `libcfitsio.so` until StellarSolver is vendored.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target testfitsdata -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
+zig build check
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
@@ -686,6 +726,7 @@ third_party/
   indi-3rdparty/
   qt/
   cfitsio/
+    patches recorded in third_party/patches/cfitsio/
   wcslib/
   libnova/
   erfa/
@@ -752,3 +793,4 @@ Append completed commits here as tickets land.
 | SSB-08 | this commit | Added a Zig vendored INDI runtime gate and moved test driver metadata to the runtime prefix |
 | SSB-09A | this commit | Vendored ERFA as the first astronomy dependency slice and added a system-resolution guard |
 | SSB-09B | this commit | Vendored libnova behind the existing NOVA CMake variable contract |
+| SSB-09C | this commit | Vendored CFITSIO behind the existing CFITSIO CMake variable contract |

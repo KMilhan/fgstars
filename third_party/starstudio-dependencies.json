@@ -24,6 +24,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/libnova https://git.code.sf.net/p/libnova/libnova <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "cfitsio",
+      "status": "vendored",
+      "upstreamUrl": "https://github.com/HEASARC/cfitsio.git",
+      "sourceRevision": "cfitsio-4.6.4 / 7768589025af98f2ed49c6818bb62bd7c0bfddb2",
+      "archiveChecksum": null,
+      "licenseSummary": "NASA permissive; see third_party/cfitsio/licenses/License.txt",
+      "localPatchesDir": "third_party/patches/cfitsio",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/cfitsio https://github.com/HEASARC/cfitsio.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }

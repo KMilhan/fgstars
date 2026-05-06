@@ -1802,7 +1802,7 @@ int ffiter(int n_cols,
           break;
 
          case TINT:
-          cols[jj].array = calloc(sizeof(int), ntodo + 1);
+          cols[jj].array = calloc(ntodo + 1, sizeof(int));
           col[jj].nullsize  = sizeof(int);  /* number of bytes per value */
 
           if (abs(typecode) == TBYTE || abs(typecode) == TSHORT || abs(typecode) == TLONG
@@ -2204,4 +2204,3 @@ cleanup:
     free(col);   /* the structure containing the null values */
     return(*status);
 }
-
