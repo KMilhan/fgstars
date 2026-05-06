@@ -15,17 +15,32 @@ fi
 
 mkdir -p "$destination"
 
-shopt -s nullglob
-qt_libraries=("$source_dir"/libQt6*.so*)
-shopt -u nullglob
+qt_library_stems=(
+    libQt6Core
+    libQt6DBus
+    libQt6Gui
+    libQt6Sql
+    libQt6Svg
+    libQt6WaylandClient
+    libQt6Widgets
+    libQt6XcbQpa
+)
 
-if [[ "${#qt_libraries[@]}" -eq 0 ]]; then
-    printf 'missing_qt_runtime_libraries=%s\n' "$source_dir" >&2
-    exit 1
-fi
+find "$destination" -maxdepth 1 -name 'libQt6*.so*' -delete
 
-for qt_library in "${qt_libraries[@]}"; do
-    cp -a "$qt_library" "$destination/"
+for qt_library_stem in "${qt_library_stems[@]}"; do
+    shopt -s nullglob
+    qt_libraries=("$source_dir/${qt_library_stem}".so*)
+    shopt -u nullglob
+
+    if [[ "${#qt_libraries[@]}" -eq 0 ]]; then
+        printf 'missing_qt_runtime_libraries=%s/%s.so*\n' "$source_dir" "$qt_library_stem" >&2
+        exit 1
+    fi
+
+    for qt_library in "${qt_libraries[@]}"; do
+        cp -a "$qt_library" "$destination/"
+    done
 done
 
 mapfile -t copied_libraries < <(find "$destination" -maxdepth 1 -type f -o -type l | awk -F/ '/libQt6.*\.so/ {print $NF}' | sort -u)
@@ -33,7 +48,7 @@ for copied_library in "${copied_libraries[@]}"; do
     printf 'copied_qt_runtime_lib=%s/%s\n' "$destination" "$copied_library"
 done
 
-for required_library in libQt6Core.so.6 libQt6Gui.so.6 libQt6Widgets.so.6 libQt6DBus.so.6; do
+for required_library in "${qt_library_stems[@]/%/.so.6}"; do
     if [[ -e "$destination/$required_library" ]]; then
         printf 'required_qt_runtime_lib=%s:present\n' "$required_library"
     else

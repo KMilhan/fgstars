@@ -1125,6 +1125,10 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   still reports warnings while building upstream Qt sources even with
   `-warnings-are-errors`; track that as external-source warning debt before
   claiming the whole self-sufficient build goal complete.
+- Land `SSB-12.8` by replacing the broad `libQt6*.so*` release copy with the
+  Qt library stems required by the Star Studio shell and bundled desktop
+  plugins. This keeps EGLFS/KMS and other unused Qt support libraries out of the
+  default portable desktop bundle.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1277,4 +1281,5 @@ Append completed commits here as tickets land.
 | SSB-12.4 | 7e87946824 | Excluded the GTK3 Qt platform theme plugin from the default portable bundle |
 | SSB-12.5 | 3f2316a5a | Preferred bundled Qt 3rd-party libraries and disabled host CUPS/GTK3 in the repository-owned Qt prefix |
 | SSB-12.6 | 53a4cf30a | Added a release gate for Qt prefix `config.summary` bundled-library regressions |
-| SSB-12.7 | this commit | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |
+| SSB-12.7 | f5f37f1b | Removed additional host GLib, ICU, libb2, libmd4c, and zstd pressure from the repository-owned Qt prefix |
+| SSB-12.8 | this commit | Trimmed the release Qt runtime copy to the Star Studio shell and bundled desktop plugin library stems |
