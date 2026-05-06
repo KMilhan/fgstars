@@ -982,6 +982,9 @@ build outputs for the Star Studio product target.
 
 **Primary changes:**
 
+- First land `SSB-10D.0` by caching the Qt source archives under
+  `third_party/qt/sources`, verifying their SHA-256 values offline, and
+  reporting product host-Qt runtime debt separately from legacy UI-test debt.
 - Build the minimal Qt module set from repository-owned Qt source inputs with
   warnings treated as errors where the upstream build system supports it.
 - Point Star Studio configure at the repository-owned Qt prefix.
@@ -990,10 +993,21 @@ build outputs for the Star Studio product target.
 
 **Acceptance:**
 
+- `zig build qt-archive-cache` proves each Qt archive is present locally and
+  matches the manifest checksum.
+- `zig build qt-runtime-surface` reports `product_host_qt_library_remains` and
+  `product_test_host_qt_library_remains` separately from legacy UI tests.
 - `zig build` can build Star Studio against the repository-owned Qt prefix.
 - `ldd zig-out/bin/starstudio` resolves Qt libraries from `zig-out/` or the
   repository-owned build prefix, not `/usr/lib`.
 - `zig build test-ui` passes non-headless with the repository-owned Qt runtime.
+
+**Gate:**
+
+```bash
+zig build qt-archive-cache
+zig build qt-runtime-surface
+```
 
 ### SSB-11: Make Zig The Real Build Graph Owner
 
@@ -1154,4 +1168,5 @@ Append completed commits here as tickets land.
 | SSB-09I | 139e71d4a8 | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
 | SSB-10A | 3562117bae | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
 | SSB-10B | c567ecceb0 | Added pinned Qt source archive records and patch-note gates |
-| SSB-10C | this commit | Bundled transitional Qt runtime plugins under `zig-out/plugins` and added a strict plugin gate |
+| SSB-10C | 026f057ff1 | Bundled transitional Qt runtime plugins under `zig-out/plugins` and added a strict plugin gate |
+| SSB-10D.0 | this commit | Cached repository-owned Qt source archives and split product host-Qt debt from legacy test debt |

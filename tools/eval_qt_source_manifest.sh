@@ -11,6 +11,7 @@ printf 'qt_source_manifest=starstudio\n'
 printf 'manifest=%s\n' "$manifest"
 
 python3 - <<'PY' || fail=1
+import hashlib
 import json
 from pathlib import Path
 
@@ -35,13 +36,25 @@ for name, checksum in required.items():
 
     print(f"qt_manifest_entry={name}")
     expected_url = f"https://download.qt.io/archive/qt/6.11/6.11.0/submodules/{name}-everywhere-src-6.11.0.tar.xz"
+    expected_archive = f"third_party/qt/sources/{name}-everywhere-src-6.11.0.tar.xz"
     expected_patch_dir = f"third_party/patches/{name}"
+    archive = Path(expected_archive)
+    archive_checksum = ""
+    if archive.is_file():
+        digest = hashlib.sha256()
+        with archive.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        archive_checksum = digest.hexdigest()
 
     checks = {
         "status": item.get("status") == "source-pinned",
         "url": item.get("upstreamUrl") == expected_url,
         "revision": item.get("sourceRevision") == "6.11.0",
         "checksum": item.get("archiveChecksum") == f"sha256:{checksum}",
+        "local_archive": item.get("localArchive") == expected_archive,
+        "local_archive_present": archive.is_file(),
+        "local_archive_checksum": archive_checksum == checksum,
         "patch_dir": item.get("localPatchesDir") == expected_patch_dir,
         "zig_entry": item.get("zigBuildEntryPoint") == "zig build qt-source-manifest",
         "verification": item.get("verificationCommand") == "zig build qt-source-manifest",

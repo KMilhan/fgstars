@@ -5,13 +5,23 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
 
 fail_on_missing_bundle=0
+fail_on_host_qt=0
 
-if [[ "${1:-}" == "--fail-on-missing-bundle" ]]; then
-    fail_on_missing_bundle=1
-elif [[ $# -gt 0 ]]; then
-    printf 'usage: %s [--fail-on-missing-bundle]\n' "$0" >&2
-    exit 2
-fi
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --fail-on-missing-bundle)
+            fail_on_missing_bundle=1
+            ;;
+        --fail-on-host-qt)
+            fail_on_host_qt=1
+            ;;
+        *)
+            printf 'usage: %s [--fail-on-missing-bundle] [--fail-on-host-qt]\n' "$0" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
 
 binary="zig-out/bin/starstudio"
 product_test=".zig-cache/cmake-debug/bin/test_starstudio_product"
@@ -84,6 +94,62 @@ print_qt_libraries_for_binary() {
     printf '%s_kde_frameworks_end\n' "$label"
 }
 
+report_host_qt_libraries_for_binary() {
+    local path=$1
+    local label=$2
+
+    if [[ ! -x "$path" ]]; then
+        printf '%s_host_qt_library_remains=unknown\n' "$label"
+        return
+    fi
+
+    mapfile -t host_qt_libraries < <(
+        ldd "$path" | awk '/libQt6/ && $3 ~ /^\/usr\/(lib|lib64)\// {print $1 " " $3}' | sort -u
+    )
+
+    if [[ "${#host_qt_libraries[@]}" -eq 0 ]]; then
+        printf '%s_host_qt_library_remains=0\n' "$label"
+        return
+    fi
+
+    printf '%s_host_qt_library_remains=1\n' "$label"
+    printf '%s_host_qt_libraries_begin\n' "$label"
+    for host_qt_library in "${host_qt_libraries[@]}"; do
+        printf '%s_host_qt_library=%s\n' "$label" "$host_qt_library"
+    done
+    printf '%s_host_qt_libraries_end\n' "$label"
+
+    if [[ "$fail_on_host_qt" -eq 1 && "$label" != legacy_* ]]; then
+        fail=1
+    fi
+}
+
+report_legacy_host_kde_frameworks_for_binary() {
+    local path=$1
+    local label=$2
+
+    if [[ ! -x "$path" ]]; then
+        printf '%s_host_kde_framework_remains=unknown\n' "$label"
+        return
+    fi
+
+    mapfile -t host_kde_frameworks < <(
+        ldd "$path" | awk '/libKF6/ && $3 ~ /^\/usr\/(lib|lib64)\// {print $1 " " $3}' | sort -u
+    )
+
+    if [[ "${#host_kde_frameworks[@]}" -eq 0 ]]; then
+        printf '%s_host_kde_framework_remains=0\n' "$label"
+        return
+    fi
+
+    printf '%s_host_kde_framework_remains=1\n' "$label"
+    printf '%s_host_kde_frameworks_begin\n' "$label"
+    for host_kde_framework in "${host_kde_frameworks[@]}"; do
+        printf '%s_host_kde_framework=%s\n' "$label" "$host_kde_framework"
+    done
+    printf '%s_host_kde_frameworks_end\n' "$label"
+}
+
 check_plugin_candidate() {
     local relative_plugin=$1
     local requirement=$2
@@ -113,7 +179,9 @@ printf 'qt_runtime_surface=starstudio\n'
 printf 'binary=%s\n' "$binary"
 printf 'plugin_root=%s\n' "$plugin_root"
 printf 'system_plugin_root=%s\n' "$system_plugin_root"
-printf 'mode=%s\n' "$([[ "$fail_on_missing_bundle" -eq 1 ]] && printf strict || printf report)"
+printf 'mode=%s\n' "$([[ "$fail_on_missing_bundle" -eq 1 || "$fail_on_host_qt" -eq 1 ]] && printf strict || printf report)"
+printf 'missing_bundle_policy=%s\n' "$([[ "$fail_on_missing_bundle" -eq 1 ]] && printf fail || printf report)"
+printf 'host_qt_policy=%s\n' "$([[ "$fail_on_host_qt" -eq 1 ]] && printf fail || printf report)"
 
 if [[ ! -x "$binary" ]]; then
     printf 'missing_executable=%s\n' "$binary" >&2
@@ -121,6 +189,7 @@ if [[ ! -x "$binary" ]]; then
 fi
 
 print_qt_libraries_for_binary "$binary" "product"
+report_host_qt_libraries_for_binary "$binary" "product"
 
 for lib in "${required_runtime_libs[@]}"; do
     if ldd "$binary" | awk '{print $1}' | rg -qx "$lib"; then
@@ -148,10 +217,13 @@ done
 printf 'optional_bundle_candidates_end\n'
 
 print_qt_libraries_for_binary "$product_test" "product_test"
+report_host_qt_libraries_for_binary "$product_test" "product_test"
 
 for legacy_ui_test in "${legacy_ui_tests[@]}"; do
     legacy_label=$(basename "$legacy_ui_test" | tr '-' '_')
     print_qt_libraries_for_binary "$legacy_ui_test" "legacy_${legacy_label}"
+    report_host_qt_libraries_for_binary "$legacy_ui_test" "legacy_${legacy_label}"
+    report_legacy_host_kde_frameworks_for_binary "$legacy_ui_test" "legacy_${legacy_label}"
 done
 
 if [[ -d "$plugin_root" ]]; then

@@ -117,6 +117,8 @@ pub fn build(b: *std.Build) void {
     const qt_source_manifest_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_qt_source_manifest.sh" });
     const qt_source_manifest_step = b.step("qt-source-manifest", "Verify pinned Qt source archive records");
     qt_source_manifest_step.dependOn(&qt_source_manifest_cmd.step);
+    const qt_archive_cache_step = b.step("qt-archive-cache", "Verify repository-owned Qt source archives and checksums");
+    qt_archive_cache_step.dependOn(&qt_source_manifest_cmd.step);
 
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
