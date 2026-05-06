@@ -20,6 +20,53 @@ QString kstarsInstallFilePath(const QString &fileName)
     return QDir(QStringLiteral("kstars")).filePath(fileName);
 }
 
+bool isInstalledDataLocation(QStandardPaths::StandardLocation location)
+{
+    switch(location)
+    {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+        case QStandardPaths::DataLocation:
+#else
+        case QStandardPaths::AppLocalDataLocation:
+#endif
+        case QStandardPaths::AppDataLocation:
+        case QStandardPaths::GenericDataLocation:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+bool candidateMatches(const QString &path, QStandardPaths::LocateOptions options)
+{
+    const QFileInfo candidate(path);
+    return options == QStandardPaths::LocateDirectory ? candidate.isDir() : candidate.isFile();
+}
+
+QStringList bundledKStarsDataRoots()
+{
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    return
+    {
+        QDir::cleanPath(appDir.filePath(QStringLiteral("../share/kstars"))),
+        QDir::cleanPath(appDir.filePath(QStringLiteral("../Resources/share/kstars"))),
+        QDir::cleanPath(appDir.filePath(QStringLiteral("../Resources/kstars"))),
+    };
+}
+
+QStringList bundledKStarsMatches(const QString &fileName, QStandardPaths::LocateOptions options)
+{
+    QStringList matches;
+    for (const QString &root : bundledKStarsDataRoots())
+    {
+        const QString candidate = QDir(root).filePath(fileName);
+        if (candidateMatches(candidate, options) && !matches.contains(candidate))
+            matches.append(candidate);
+    }
+    return matches;
+}
+
 [[maybe_unused]] static bool isTestDataLocation(QStandardPaths::StandardLocation location)
 {
     switch (location)
@@ -69,6 +116,13 @@ QString KSPaths::locate(QStandardPaths::StandardLocation location, const QString
 
             default:
                 break;
+        }
+
+        if (findings.isEmpty() && isInstalledDataLocation(location))
+        {
+            const QStringList bundleMatches = bundledKStarsMatches(fileName, options);
+            if (!bundleMatches.isEmpty())
+                findings = bundleMatches.constFirst();
         }
 
 #if defined(KSTARS_BUILD_TESTING)
@@ -130,6 +184,9 @@ QStringList KSPaths::locateAll(QStandardPaths::StandardLocation location, const 
                 break;
         }
 
+        if (findings.isEmpty() && isInstalledDataLocation(location))
+            findings = bundledKStarsMatches(fileName, options);
+
 #if defined(KSTARS_BUILD_TESTING)
         if (findings.isEmpty() && isTestDataLocation(location))
         {
@@ -155,6 +212,20 @@ QStringList KSPaths::locateAll(QStandardPaths::StandardLocation location, const 
 #endif
 
     return findings;
+}
+
+QStringList KSPaths::standardLocations(QStandardPaths::StandardLocation type)
+{
+    QStringList locations = QStandardPaths::standardLocations(type);
+    if (shouldUseKStarsInstallFallback() && isInstalledDataLocation(type))
+    {
+        for (const QString &root : bundledKStarsDataRoots())
+        {
+            if (!locations.contains(root))
+                locations.append(root);
+        }
+    }
+    return locations;
 }
 
 QString KSPaths::writableLocation(QStandardPaths::StandardLocation type)

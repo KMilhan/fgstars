@@ -53,7 +53,7 @@ void fatalErrorMessage(QString fname)
                                "KStars searches for this file in following locations:\n\n\t"
                                "%2\n\n"
                                "It appears that your setup is broken.",
-                               fname, QStandardPaths::standardLocations(QStandardPaths::AppDataLocation).join("\n\t")),
+                               fname, KSPaths::standardLocations(QStandardPaths::AppDataLocation).join("\n\t")),
                           i18n("Critical File Not Found: %1", fname)); // FIXME: Must list locations depending on file type
 
     qApp->exit(1);

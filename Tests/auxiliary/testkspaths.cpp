@@ -1,7 +1,9 @@
-#include <QTemporaryFile>
 #include "testkspaths.h"
 
 #include "../testhelpers.h"
+
+#include <QFile>
+#include <QTemporaryFile>
 
 #include <algorithm>
 
@@ -184,6 +186,19 @@ void TestKSPaths::testStarStudioUsesKStarsSharedData()
     {
         return path.contains(QStringLiteral("/kstars/"));
     }), qPrintable(allCityDbs.join(QLatin1Char('\n'))));
+
+    const QString bundledProbeDir = QDir(QCoreApplication::applicationDirPath())
+                                    .filePath(QStringLiteral("../share/kstars"));
+    QVERIFY(QDir().mkpath(bundledProbeDir));
+    const QString bundledProbePath = QDir(bundledProbeDir).filePath(QStringLiteral("starstudio-bundle-probe.dat"));
+    QFile bundledProbe(bundledProbePath);
+    QVERIFY(bundledProbe.open(QIODevice::WriteOnly));
+    QVERIFY(bundledProbe.write("starstudio") > 0);
+    bundledProbe.close();
+    QCOMPARE(KSPaths::locate(QStandardPaths::AppLocalDataLocation, QStringLiteral("starstudio-bundle-probe.dat")),
+             QDir::cleanPath(bundledProbePath));
+    QVERIFY(KSPaths::standardLocations(QStandardPaths::AppDataLocation).contains(QDir::cleanPath(bundledProbeDir)));
+    QVERIFY(QFile::remove(bundledProbePath));
 
     KTEST_CLEAN_TEST(false);
     QCoreApplication::setApplicationName(QStringLiteral("kstars"));

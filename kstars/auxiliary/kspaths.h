@@ -7,6 +7,7 @@
 #define KSPATHS_H_
 #include <QStandardPaths>
 #include <QDir>
+#include <QStringList>
 
 /**
  *@class KSPaths
@@ -24,6 +25,7 @@ class KSPaths
                               QStandardPaths::LocateOptions options = QStandardPaths::LocateFile);
         static QStringList locateAll(QStandardPaths::StandardLocation, const QString &fileNames,
                                      QStandardPaths::LocateOptions options = QStandardPaths::LocateFile);
+        static QStringList standardLocations(QStandardPaths::StandardLocation type);
         static QString writableLocation(QStandardPaths::StandardLocation type);
 };
 #endif
