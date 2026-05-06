@@ -359,9 +359,11 @@ void ExternalExtractorSolver::abort()
             QFile file(cancelfn);
             if(QFileInfo(file).dir().exists())
             {
-                file.open(QIODevice::WriteOnly);
-                file.write("Cancel");
-                file.close();
+                if(file.open(QIODevice::WriteOnly))
+                {
+                    file.write("Cancel");
+                    file.close();
+                }
             }
         }
     }

@@ -72,6 +72,18 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/libraw https://github.com/LibRaw/LibRaw.git <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "stellarsolver",
+      "status": "vendored",
+      "upstreamUrl": "https://github.com/rlancaste/stellarsolver.git",
+      "sourceRevision": "2.7 / 5902126c7a0ac01877c29f1189bda23f0837cf58",
+      "archiveChecksum": null,
+      "licenseSummary": "GPL-3.0-or-later; see third_party/stellarsolver/LICENSE",
+      "localPatchesDir": "third_party/patches/stellarsolver",
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/stellarsolver https://github.com/rlancaste/stellarsolver.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
     }
   ]
 }

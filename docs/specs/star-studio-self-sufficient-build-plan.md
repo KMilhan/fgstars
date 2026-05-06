@@ -761,8 +761,10 @@ through the imported `StellarSolver::stellarsolver` target.
 - Replace the system imported target with a repository-owned static or bundled
   target while preserving `StellarSolver::stellarsolver`.
 - Link the vendored target to repository-owned CFITSIO and WCSLIB targets.
-- Decide whether GSL and CURL become their own vendored slices before this
-  target lands or remain documented stop conditions.
+- Keep GSL as a documented system solver dependency for this slice and track it
+  as a separate follow-up because StellarSolver 2.7 exposes it directly.
+- Keep CURL/ZLIB in the runtime contract as remaining system support libraries;
+  they are not reintroduced by the vendored StellarSolver shared-library path.
 - Extend the dependency-surface evaluator to fail on
   `/usr/lib/libstellarsolver*`, `/usr/include/libstellarsolver`, and any
   reintroduced system CFITSIO/WCSLIB references.
@@ -770,7 +772,8 @@ through the imported `StellarSolver::stellarsolver` target.
 **Acceptance:**
 
 - `zig build astro-deps` builds a repository-owned StellarSolver target.
-- Solver and FITS tests link without system StellarSolver, CFITSIO, or WCSLIB.
+- Solver and FITS tests link without system StellarSolver, CFITSIO, or WCSLIB;
+  GSL remains an explicit documented follow-up.
 - Runtime contract no longer lists StellarSolver as the reason system CFITSIO
   or WCSLIB can appear.
 
@@ -816,12 +819,43 @@ zig build check
 ldd zig-out/bin/starstudio
 ```
 
+#### SSB-09I: Vendor GSL And CBLAS For The Solver Stack
+
+**Purpose:** Remove the remaining direct system GSL and CBLAS dependency from
+the vendored StellarSolver target.
+
+**Depends on:** SSB-09H.
+
+**Primary changes:**
+
+- Add repository-owned GSL source input pinned to a specific release.
+- Build only the GSL and CBLAS surfaces used by StellarSolver.
+- Replace `find_package(GSL REQUIRED)` resolution in the vendored
+  StellarSolver path with repository-owned targets.
+- Extend the dependency-surface evaluator to fail on `/usr/include/gsl`,
+  `/usr/lib/libgsl.so`, and `/usr/lib/libgslcblas.so` for the Star Studio
+  solver stack.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds the vendored GSL/CBLAS targets.
+- Solver and FITS tests link without system GSL or CBLAS.
+- Runtime contract no longer lists GSL as a remaining system solver dependency.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+zig build check
+ldd zig-out/bin/starstudio
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
 Qt modules.
 
-**Depends on:** SSB-09.
+**Depends on:** SSB-09I.
 
 **Primary changes:**
 
@@ -1000,3 +1034,4 @@ Append completed commits here as tickets land.
 | SSB-09D | 2a71113bba | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
 | SSB-09E | this commit | Vendored LibXISF behind the existing LibXISF CMake target and variable contract |
 | SSB-09F | this commit | Vendored LibRaw behind the existing LibRaw CMake variable contract |
+| SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |

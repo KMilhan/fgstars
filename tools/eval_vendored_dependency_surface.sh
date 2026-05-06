@@ -39,6 +39,9 @@ check_file "third_party/libraw/LICENSE.LGPL" "libraw_lgpl_license"
 check_file "third_party/libraw/LICENSE.CDDL" "libraw_cddl_license"
 check_file "third_party/libraw/libraw/libraw.h" "libraw_header"
 check_file "third_party/patches/libraw/README.md" "libraw_local_patches"
+check_file "third_party/stellarsolver/LICENSE" "stellarsolver_license"
+check_file "third_party/stellarsolver/stellarsolver/stellarsolver.h" "stellarsolver_header"
+check_file "third_party/patches/stellarsolver/README.md" "stellarsolver_local_patches"
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
@@ -81,6 +84,13 @@ if [[ -f "$cache" ]]; then
         printf 'vendored_libraw_config=on\n'
     else
         printf 'vendored_libraw_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_STELLARSOLVER:BOOL=ON$' "$cache"; then
+        printf 'vendored_stellarsolver_config=on\n'
+    else
+        printf 'vendored_stellarsolver_config=missing_or_off\n' >&2
         fail=1
     fi
 
@@ -137,6 +147,15 @@ if [[ -f "$cache" ]]; then
     else
         printf 'system_libraw_cache_refs=0\n'
     fi
+
+    if rg -q '^(StellarSolver($|_)|STELLARSOLVER($|_)|PC_STELLARSOLVER|pkgcfg_lib_PC_STELLARSOLVER|FIND_PACKAGE_MESSAGE_DETAILS_StellarSolver).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
+        printf 'system_stellarsolver_cache_refs_begin\n' >&2
+        rg -n '^(StellarSolver($|_)|STELLARSOLVER($|_)|PC_STELLARSOLVER|pkgcfg_lib_PC_STELLARSOLVER|FIND_PACKAGE_MESSAGE_DETAILS_StellarSolver).*[/\[]/usr/(include|lib|lib64)' "$cache" >&2 || true
+        printf 'system_stellarsolver_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_stellarsolver_cache_refs=0\n'
+    fi
 else
     printf 'missing_cmake_cache=%s\n' "$cache" >&2
     fail=1
@@ -192,6 +211,13 @@ else
     fail=1
 fi
 
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libstellarsolver6\.a|kstars_vendored_stellarsolver|third_party/stellarsolver' "${build_dir}/build.ninja"; then
+    printf 'vendored_stellarsolver_build_target=present\n'
+else
+    printf 'vendored_stellarsolver_build_target=missing\n' >&2
+    fail=1
+fi
+
 if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja"; then
     printf 'system_erfa_ninja_refs_begin\n' >&2
     rg -n '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja" >&2 || true
@@ -244,6 +270,15 @@ if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libraw(_r)?\.s
     fail=1
 else
     printf 'system_libraw_ninja_refs=0\n'
+fi
+
+if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "${build_dir}/build.ninja"; then
+    printf 'system_stellarsolver_ninja_refs_begin\n' >&2
+    rg -n '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "${build_dir}/build.ninja" >&2 || true
+    printf 'system_stellarsolver_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_stellarsolver_ninja_refs=0\n'
 fi
 
 if [[ "$fail" -eq 0 ]]; then

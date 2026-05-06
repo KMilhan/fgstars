@@ -417,21 +417,6 @@ if(BUILD_TESTING AND UNIX AND NOT APPLE AND KSTARS_BUILD_VENDORED_INDI_TEST_RUNT
     endif()
 endif()
 
-if (NOT ANDROID)
-    find_package(StellarSolver REQUIRED 2.6)
-    if(TARGET StellarSolver::stellarsolver AND TARGET cfitsio)
-        get_target_property(KSTARS_STELLARSOLVER_LINK_LIBRARIES
-                            StellarSolver::stellarsolver INTERFACE_LINK_LIBRARIES)
-        if(KSTARS_STELLARSOLVER_LINK_LIBRARIES)
-            list(FILTER KSTARS_STELLARSOLVER_LINK_LIBRARIES EXCLUDE REGEX ".*libcfitsio\\.so.*")
-            list(PREPEND KSTARS_STELLARSOLVER_LINK_LIBRARIES cfitsio)
-            set_property(TARGET StellarSolver::stellarsolver
-                         PROPERTY INTERFACE_LINK_LIBRARIES "${KSTARS_STELLARSOLVER_LINK_LIBRARIES}")
-        endif()
-    endif()
-endif(NOT ANDROID)
-MACRO_BOOL_TO_01(StellarSolver_FOUND HAVE_STELLARSOLVER)
-
 option(KSTARS_USE_VENDORED_NOVA
        "Build libnova from third_party/libnova instead of resolving a system package" ON)
 if(KSTARS_USE_VENDORED_NOVA AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libnova/src/libnova/libnova.h")
@@ -761,17 +746,79 @@ if(KSTARS_USE_VENDORED_WCSLIB AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/wcslib
 else()
     find_package(WCSLIB)
 endif()
-if(TARGET StellarSolver::stellarsolver AND TARGET WCSLIB::WCSLIB)
-    get_target_property(KSTARS_STELLARSOLVER_LINK_LIBRARIES
-                        StellarSolver::stellarsolver INTERFACE_LINK_LIBRARIES)
-    if(KSTARS_STELLARSOLVER_LINK_LIBRARIES)
-        list(FILTER KSTARS_STELLARSOLVER_LINK_LIBRARIES EXCLUDE REGEX ".*libwcs\\.so.*")
-        list(PREPEND KSTARS_STELLARSOLVER_LINK_LIBRARIES WCSLIB::WCSLIB)
-        set_property(TARGET StellarSolver::stellarsolver
-                     PROPERTY INTERFACE_LINK_LIBRARIES "${KSTARS_STELLARSOLVER_LINK_LIBRARIES}")
-    endif()
-endif()
 set_package_properties(WCSLIB PROPERTIES DESCRIPTION "World Coordinate System library" URL "https://www.atnf.csiro.au/people/mcalabre/WCS" TYPE REQUIRED PURPOSE "WCS enables KStars to read and process world coordinate systems in FITS header.")
+
+if (NOT ANDROID)
+    option(KSTARS_USE_VENDORED_STELLARSOLVER
+           "Build StellarSolver from third_party/stellarsolver instead of resolving a system package" ON)
+    if(KSTARS_USE_VENDORED_STELLARSOLVER AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/stellarsolver/CMakeLists.txt")
+        get_cmake_property(KSTARS_CACHE_VARIABLES CACHE_VARIABLES)
+        foreach(KSTARS_CACHE_VARIABLE ${KSTARS_CACHE_VARIABLES})
+            if(KSTARS_CACHE_VARIABLE MATCHES "^(StellarSolver($|_)|STELLARSOLVER($|_)|PC_STELLARSOLVER|pkgcfg_lib_PC_STELLARSOLVER|FIND_PACKAGE_MESSAGE_DETAILS_StellarSolver)")
+                unset(${KSTARS_CACHE_VARIABLE} CACHE)
+            endif()
+        endforeach()
+        set(CFITSIO_VERSION_MAJOR 4)
+        string(CONCAT KSTARS_STELLARSOLVER_QT_SELECT_OPTION "USE_QT" "5")
+        set(KSTARS_PREVIOUS_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_QT_SELECT ${${KSTARS_STELLARSOLVER_QT_SELECT_OPTION}})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_TESTER ${BUILD_TESTER})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_BATCH_SOLVER ${BUILD_BATCH_SOLVER})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_DEMOS ${BUILD_DEMOS})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_TESTS ${BUILD_TESTS})
+        set(KSTARS_PREVIOUS_STELLARSOLVER_CLI ${BUILD_CLI})
+        set(BUILD_SHARED_LIBS OFF)
+        set(${KSTARS_STELLARSOLVER_QT_SELECT_OPTION} OFF CACHE BOOL "Build vendored StellarSolver with Qt 6" FORCE)
+        set(BUILD_TESTER OFF CACHE BOOL "Build the StellarSolver tester" FORCE)
+        set(BUILD_BATCH_SOLVER OFF CACHE BOOL "Build the StellarSolver batch solver" FORCE)
+        set(BUILD_DEMOS OFF CACHE BOOL "Build StellarSolver demos" FORCE)
+        set(BUILD_TESTS OFF CACHE BOOL "Build StellarSolver tests" FORCE)
+        set(BUILD_CLI OFF CACHE BOOL "Build StellarSolver command line interface" FORCE)
+        add_subdirectory(third_party/stellarsolver EXCLUDE_FROM_ALL)
+        set_property(TARGET stellarsolver PROPERTY AUTOMOC ON)
+        include(TestBigEndian)
+        test_big_endian(KSTARS_STELLARSOLVER_IS_BIG_ENDIAN)
+        target_compile_definitions(stellarsolver PRIVATE
+            IS_BIG_ENDIAN=$<IF:$<BOOL:${KSTARS_STELLARSOLVER_IS_BIG_ENDIAN}>,1,0>)
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(stellarsolver PRIVATE
+                -Werror
+                -Wno-array-bounds
+                -Wno-sign-compare
+                -Wno-suggest-attribute=format
+                -Wno-type-limits
+                -Wno-unused-but-set-variable
+                -Wno-unused-function
+                -Wno-unused-parameter
+                $<$<COMPILE_LANGUAGE:C>:-Wno-discarded-qualifiers>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-address>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-empty-body>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-format-overflow>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-implicit-fallthrough>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-pointer-arith>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-undef>
+                $<$<COMPILE_LANGUAGE:C>:-Wno-unused-variable>
+                $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>
+                $<$<COMPILE_LANGUAGE:CXX>:-Wno-zero-as-null-pointer-constant>)
+        endif()
+        add_library(StellarSolver::stellarsolver ALIAS stellarsolver)
+        add_custom_target(kstars_vendored_stellarsolver DEPENDS stellarsolver)
+        set(BUILD_SHARED_LIBS ${KSTARS_PREVIOUS_BUILD_SHARED_LIBS})
+        set(${KSTARS_STELLARSOLVER_QT_SELECT_OPTION} ${KSTARS_PREVIOUS_STELLARSOLVER_QT_SELECT} CACHE BOOL "Build vendored StellarSolver with Qt 6" FORCE)
+        set(BUILD_TESTER ${KSTARS_PREVIOUS_STELLARSOLVER_TESTER} CACHE BOOL "Build the StellarSolver tester" FORCE)
+        set(BUILD_BATCH_SOLVER ${KSTARS_PREVIOUS_STELLARSOLVER_BATCH_SOLVER} CACHE BOOL "Build the StellarSolver batch solver" FORCE)
+        set(BUILD_DEMOS ${KSTARS_PREVIOUS_STELLARSOLVER_DEMOS} CACHE BOOL "Build StellarSolver demos" FORCE)
+        set(BUILD_TESTS ${KSTARS_PREVIOUS_STELLARSOLVER_TESTS} CACHE BOOL "Build StellarSolver tests" FORCE)
+        set(BUILD_CLI ${KSTARS_PREVIOUS_STELLARSOLVER_CLI} CACHE BOOL "Build StellarSolver command line interface" FORCE)
+        set(StellarSolver_FOUND TRUE)
+        set(StellarSolver_VERSION "2.7")
+        set(StellarSolver_VERSION_STRING "2.7")
+    else()
+        find_package(StellarSolver REQUIRED 2.6)
+    endif()
+endif(NOT ANDROID)
+MACRO_BOOL_TO_01(StellarSolver_FOUND HAVE_STELLARSOLVER)
+set_package_properties(StellarSolver PROPERTIES DESCRIPTION "Internal astrometric solver" URL "https://github.com/rlancaste/stellarsolver" TYPE REQUIRED PURPOSE "StellarSolver enables KStars star extraction and local plate-solving workflows.")
 
 ## XPlanet
 find_package(Xplanet)

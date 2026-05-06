@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.16)
+cmake_policy(SET CMP0077 NEW)
 PROJECT(StellarSolver C CXX)
 set(CMAKE_CXX_STANDARD 17)
 if(APPLE)
@@ -25,9 +26,10 @@ set(TARGET_EXPORT_CONFIG ${PROJECT_NAME}Config)
 # See download progress
 Set(FETCHCONTENT_QUIET FALSE)
 
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stellarsolver")
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/version.h.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/version.h
+    ${CMAKE_CURRENT_BINARY_DIR}/stellarsolver/version.h
 )
 
 set(CMAKE_AUTOMOC ON)
@@ -65,6 +67,12 @@ if (WIN32)
 
 else(WIN32)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    file(APPEND "${config_FN}" "#define NEED_DECLARE_QSORT_R 0\n")
+    file(APPEND "${config_FN}" "#define NEED_QSORT_R 0\n")
+    file(APPEND "${config_FN}" "#define NEED_SWAP_QSORT_R 0\n")
+else()
+
 try_run(RUN_RESULT_2 COMPILE_SUCCESS_2 ${CMAKE_CURRENT_BINARY_DIR} ${config_SRCS} COMPILE_DEFINITIONS -DTEST_DECLARE_QSORT_R=ON)
 if(COMPILE_SUCCESS_2 AND (RUN_RESULT_2 EQUAL 0))
     SET(VAR_2 0)
@@ -89,6 +97,7 @@ else()
 endif()
 file(APPEND "${config_FN}" "#define NEED_SWAP_QSORT_R ${VAR_4}\n")
 
+endif()
 endif(WIN32)
 
 # We aren't using netpbm in this program, so set this to 0 no matter what
@@ -111,7 +120,7 @@ if(USE_QT5)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Gui Widgets Core Concurrent Network)
     set(LIBRARY_NAME stellarsolver)
 else()
-    message(WARNING "QT6 support is fairly new and not fully vetted yet.  Currently there is an issue with partitioning in StellarSolver in QT6.")
+    message(STATUS "Building StellarSolver with Qt 6; partitioning remains disabled by upstream runtime guards.")
     find_package(Qt6 REQUIRED COMPONENTS Gui Widgets Core Concurrent Network)
     set(LIBRARY_NAME stellarsolver6)
 endif()
@@ -249,11 +258,11 @@ set(ALL_SRCS
     ${qfits_SRCS}
     )
 
-if (WIN32)
+if (WIN32 OR NOT BUILD_SHARED_LIBS)
     add_library(stellarsolver STATIC ${ALL_SRCS})
-else(WIN32)
+else()
     add_library(stellarsolver SHARED ${ALL_SRCS})
-endif(WIN32)
+endif()
 
 target_link_libraries(stellarsolver PUBLIC
     ${CFITSIO_LIBRARIES}
@@ -616,8 +625,11 @@ export(TARGETS stellarsolver
     NAMESPACE ${PROJECT_NAME}::
     FILE ${TARGET_EXPORT_NAME}.cmake)
 # 3. Configure the Include Directories
-target_include_directories(stellarsolver PUBLIC
+target_include_directories(stellarsolver SYSTEM PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stellarsolver>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stellarsolver/astrometry/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_PREFIX}/include/libstellarsolver>)
 
 # 4. Install StellarSolver Config

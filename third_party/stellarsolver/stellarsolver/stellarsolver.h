@@ -13,7 +13,7 @@
 #include "wcsdata.h"
 
 #include "parameters.h"
-#include "version.h"
+#include "stellarsolver/version.h"
 
 //QT Includes
 #include <QDir>
@@ -786,4 +786,3 @@ class StellarSolver : public QObject
         void finished();
 
 };
-
