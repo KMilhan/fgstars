@@ -5,7 +5,7 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
 
 binary="zig-out/bin/starstudio"
-citydb="zig-out/share/kstars/citydb.sqlite"
+citydb="zig-out/share/starstudio/citydb.sqlite"
 launch_smoke=0
 
 if [[ "${1:-}" == "--launch-smoke" ]]; then

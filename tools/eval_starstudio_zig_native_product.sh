@@ -5,7 +5,7 @@ REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"
 
 binary=${1:-zig-out/bin/starstudio}
-prefix=${2:-.zig-cache/qt-prefix}
+prefix=${2:-zig-out/lib}
 absolute_prefix=$(realpath -m "$prefix")
 
 printf 'zig_native_product=starstudio\n'
@@ -17,6 +17,21 @@ if [[ ! -x "$binary" ]]; then
     exit 1
 fi
 
+qt_conf="$(dirname "$binary")/qt.conf"
+if [[ -f "$qt_conf" ]]; then
+    printf 'portable_qt_conf=%s\n' "$qt_conf"
+else
+    printf 'missing_portable_qt_conf=%s\n' "$qt_conf" >&2
+    exit 1
+fi
+
+runpath=$(readelf -d "$binary" | awk '/RPATH|RUNPATH/ {print $0}' || true)
+printf 'zig_native_product_runpath=%s\n' "$runpath"
+if [[ "$runpath" == *".zig-cache"* || "$runpath" == *"/usr/lib"* ]]; then
+    printf 'nonportable_zig_native_product_runpath=%s\n' "$runpath" >&2
+    exit 1
+fi
+
 mapfile -t qt_libraries < <(ldd "$binary" | awk '/libQt6/ {print $1 " " $3}' | sort -u)
 if [[ "${#qt_libraries[@]}" -eq 0 ]]; then
     printf 'missing_zig_native_product_qt_libraries=%s\n' "$binary" >&2
@@ -24,13 +39,16 @@ if [[ "${#qt_libraries[@]}" -eq 0 ]]; then
 fi
 
 for qt_library in "${qt_libraries[@]}"; do
-    printf 'zig_native_product_qt_library=%s\n' "$qt_library"
-    if [[ "$qt_library" == *" /usr/"* ]]; then
-        printf 'host_qt_zig_native_product_library=%s\n' "$qt_library" >&2
+    qt_library_name=${qt_library%% *}
+    qt_library_path=${qt_library#* }
+    canonical_qt_library_path=$(realpath -m "$qt_library_path")
+    printf 'zig_native_product_qt_library=%s %s\n' "$qt_library_name" "$canonical_qt_library_path"
+    if [[ "$canonical_qt_library_path" == /usr/* ]]; then
+        printf 'host_qt_zig_native_product_library=%s %s\n' "$qt_library_name" "$canonical_qt_library_path" >&2
         exit 1
     fi
-    if [[ "$qt_library" != *" ${absolute_prefix}/"* ]]; then
-        printf 'unexpected_zig_native_product_qt_library=%s\n' "$qt_library" >&2
+    if [[ "$canonical_qt_library_path" != "$absolute_prefix/"* ]]; then
+        printf 'unexpected_zig_native_product_qt_library=%s %s\n' "$qt_library_name" "$canonical_qt_library_path" >&2
         exit 1
     fi
 done

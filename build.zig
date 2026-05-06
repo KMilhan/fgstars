@@ -35,9 +35,10 @@ pub fn build(b: *std.Build) void {
     const installed_runtime_data = b.addInstallDirectory(.{
         .source_dir = b.path("kstars/data"),
         .install_dir = .prefix,
-        .install_subdir = "share/kstars",
+        .install_subdir = "share/starstudio",
         .exclude_extensions = &.{ ".cmake", ".pl", ".py", ".sh" },
     });
+    const installed_qt_conf = b.addInstallBinFile(b.path("tools/starstudio-qt.conf"), "qt.conf");
     b.getInstallStep().dependOn(&installed_runtime_data.step);
 
     const qt_plugin_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_plugins.sh", "zig-out/plugins" });
@@ -130,6 +131,8 @@ pub fn build(b: *std.Build) void {
         "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/copy_starstudio_qt_plugins.sh zig-out/plugins",
     });
     qt_prefix_plugin_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
+    const qt_runtime_lib_copy_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_runtime_libs.sh", ".zig-cache/qt-prefix/lib", "zig-out/lib" });
+    qt_runtime_lib_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_smoke_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_smoke.sh", ".zig-cache/qt-prefix", ".zig-cache/starstudio-qt-prefix-smoke" });
     qt_prefix_smoke_cmd.step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_smoke_step = b.step("qt-prefix-smoke", "Build and run Star Studio product code against the repository-owned Qt prefix");
@@ -187,7 +190,7 @@ pub fn build(b: *std.Build) void {
         zig_native_product_module.addSystemIncludePath(b.path(qt_include));
     }
     zig_native_product_module.addLibraryPath(b.path(".zig-cache/qt-prefix/lib"));
-    zig_native_product_module.addRPath(b.path(".zig-cache/qt-prefix/lib"));
+    zig_native_product_module.addRPathSpecial("$ORIGIN/../lib");
     inline for (&.{ "Qt6Widgets", "Qt6Gui", "Qt6Core", "Qt6DBus" }) |qt_library| {
         zig_native_product_module.linkSystemLibrary(qt_library, .{
             .use_pkg_config = .no,
@@ -198,6 +201,7 @@ pub fn build(b: *std.Build) void {
         .name = "starstudio",
         .root_module = zig_native_product_module,
     });
+    zig_native_product_exe.each_lib_rpath = false;
     zig_native_product_exe.step.dependOn(&qt_prefix_cmd.step);
     const install_zig_native_product = b.addInstallArtifact(zig_native_product_exe, .{
         .dest_sub_path = "starstudio",
@@ -207,8 +211,10 @@ pub fn build(b: *std.Build) void {
         "tools/eval_starstudio_zig_native_product.sh",
         "zig-out/bin/starstudio",
     });
+    zig_native_product_audit_cmd.step.dependOn(&qt_runtime_lib_copy_cmd.step);
     zig_native_product_audit_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
     zig_native_product_audit_cmd.step.dependOn(&install_zig_native_product.step);
+    zig_native_product_audit_cmd.step.dependOn(&installed_qt_conf.step);
     zig_native_product_audit_cmd.step.dependOn(&installed_runtime_data.step);
     const zig_native_product_step = b.step("zig-native-product", "Build the Star Studio product graph with Zig Compile steps");
     zig_native_product_step.dependOn(&zig_native_product_audit_cmd.step);
@@ -260,6 +266,12 @@ pub fn build(b: *std.Build) void {
 
     const kde_free_step = b.step("check-kde-free", "Fail if the current Star Studio target surface uses KDE Frameworks");
     kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh", "--fail-on-violation" }).step);
+
+    const release_step = b.step("release", "Build and verify the portable Star Studio bundle under zig-out");
+    release_step.dependOn(&zig_native_product_audit_cmd.step);
+    release_step.dependOn(&runtime_contract_cmd.step);
+    release_step.dependOn(&qt_runtime_surface_cmd.step);
+    release_step.dependOn(kde_free_step);
 
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
     clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(

@@ -35,7 +35,7 @@ void applyRuntimeState(QCoreApplication &app, const RuntimeState &state)
 
 QString cityDatabaseRelativePath()
 {
-    return QStringLiteral("share/kstars/citydb.sqlite");
+    return QStringLiteral("share/starstudio/citydb.sqlite");
 }
 
 QStringList defaultRuntimeDataSearchRoots()

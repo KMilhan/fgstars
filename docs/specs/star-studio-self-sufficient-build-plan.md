@@ -1094,12 +1094,17 @@ KDE Frameworks, INDI runtime, or Qt plugins.
 
 **Primary changes:**
 
+- Land `SSB-12.0` by introducing `zig build release` as the portable bundle
+  gate, copying Qt runtime libraries into `zig-out/lib`, switching the product
+  RUNPATH to `$ORIGIN/../lib`, and installing product data under
+  `share/starstudio` with a local `bin/qt.conf` for plugin discovery.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
 ```text
 zig-out/
   bin/starstudio
+  bin/qt.conf
   lib/
   plugins/
   share/starstudio/
@@ -1114,6 +1119,9 @@ zig-out/
 
 - A copied `zig-out/` directory runs on a clean supported Linux target with no
   system KDE Frameworks.
+- `zig build release` verifies `zig-out/bin/starstudio`, `zig-out/lib`,
+  `zig-out/plugins`, and `zig-out/share/starstudio` from the default Zig product
+  graph.
 - Missing runtime data errors mention Star Studio assets and diagnostics, not
   broken KStars setup.
 - `ldd zig-out/bin/starstudio` shows no KDE Frameworks.
@@ -1222,4 +1230,5 @@ Append completed commits here as tickets land.
 | SSB-10D.5 | 5f871d0fcc | Added a standalone Star Studio product build that links against the repository-owned Qt prefix |
 | SSB-10D.6 | 155c587d60 | Promoted the default Zig product and runtime gates to the repository-owned Qt prefix path |
 | SSB-11.0 | 102998062e | Added an opt-in Zig Compile product graph for the Star Studio Qt-only shell |
-| SSB-11.1 | this commit | Promoted the default Star Studio product path to the Zig Compile output |
+| SSB-11.1 | a29225c7e0 | Promoted the default Star Studio product path to the Zig Compile output |
+| SSB-12.0 | this commit | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
