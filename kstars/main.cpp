@@ -142,7 +142,8 @@ int main(int argc, char *argv[])
     QString versionString =
         QString("%1 %2").arg(KSTARS_VERSION).arg(KSTARS_BUILD_RELEASE);
     KAboutData aboutData(
-        "kstars", i18n("Star Studio"), versionString, description.toString(), KAboutLicense::GPL,
+        DefaultToStarStudioEntrypoint ? "starstudio" : "kstars", i18n("Star Studio"), versionString, description.toString(),
+        KAboutLicense::GPL,
         "2001-" + QString::number(QDate::currentDate().year()) +
         i18n(" (c), The KStars Team\n\nThe Gaussian Process Guider Algorithm: (c) "
          "2014-2017 Max Planck Society"),
