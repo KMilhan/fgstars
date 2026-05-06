@@ -25,7 +25,7 @@ The safe order is:
 
 ## Current Assessment
 
-KStars to FGStars has already improved the testable surface:
+KStars to FGStars has already improved the lower-level testable surface:
 
 - INDI simulator profiles can exercise Telescope, CCD, Focuser, Guide, Weather,
   Rotator, and Light Panel paths.
@@ -37,17 +37,27 @@ KStars to FGStars has already improved the testable surface:
 - `TestEkosCaptureWorkflow` contains blackbox target-selection and repeated
   capture journeys.
 
-The remaining gap is product-level verification:
+The Star Studio gate now verifies the product-level entry point directly:
 
-- `TestEkosCaptureWorkflow` is still marked unstable, so it is not yet a
-  reliable gate for the Star Studio journey.
-- Simulator star availability must become a real assertion instead of a helper
-  name that always succeeds.
-- The existing workspace tests prove important slices, but they do not yet prove
-  the whole `Find Target -> Center Target -> Capture Preview -> Inspect Frame`
-  journey.
-- Target Finder and Center Target need their own acceptance tests before they
-  become the product's default path.
+- `TestStarStudioSmoke` starts with the `starstudio` application identity,
+  verifies that the Star Studio shell opens first, keeps the Star Map behind it,
+  and reads bundled data from the installed KStars data set.
+- `TestStarStudioTargetFinderJourney` and
+  `TestStarStudioCenterTargetJourney` cover the product-facing
+  `Find Target -> Center Target` path without relying on a visible KStars-first
+  planetarium flow.
+- `TestStarStudioShellJourney`, `TestStarStudioFailureStates`, and
+  `TestStarStudioTargetVisibilityFailure` cover UX hierarchy and failure
+  recovery from the Star Studio shell.
+- `TestStarStudioEssentialSimulator` and
+  `TestStarStudioEssentialSimulatorCombinations` cover the essential simulator
+  surface that backs the first-run Star Studio workflow.
+- `scripts/eval_starstudio_acceptance.sh` is the current Smoke/E2E/UI/UX gate.
+  It runs the non-offscreen Qt UI tests on an isolated Xvfb display by default,
+  with `STARSTUDIO_UI_FOREGROUND=1` reserved for manual foreground inspection
+  and `STARSTUDIO_UI_PRIVATE_DBUS=1` available for private D-Bus isolation.
+  The legacy `scripts/eval_fgstars_workspace.sh` delegates to it so workspace
+  validation cannot silently fall back to KStars -> Ekos tests.
 
 ## Blueprint Phases
 
@@ -58,7 +68,7 @@ The remaining gap is product-level verification:
 | 2 | Make capture-first routing canonical | Preview, capture, history, and detached fallback behavior | Capture frames route to embedded workspace by default |
 | 3 | Introduce Target Finder | Product-facing target search and framing context over the existing KStars object search | Target search stays inside capture context |
 | 4 | Introduce Center Target | One user action for slew, solve, sync/correct, and verification | Simulator-backed Center Target journey |
-| 5 | Add the Star Studio shell | Capture-first first screen, task labels, advanced escape hatches | Screenshot and journey acceptance |
+| 5 | Add the Star Studio shell | Capture-first first screen, task labels, advanced escape hatches | `TestStarStudioSmoke` plus screenshot and journey acceptance |
 | 6 | Mature failure paths | No stars, solve failure, weather alert, guide unavailable, target not visible | Recovery UI is covered by tests |
 | 7 | Decide default-on rollout | Feature flag cleanup, default migration, legacy path preservation | Full workspace eval gate |
 
@@ -240,8 +250,8 @@ Decide when the Star Studio path can become the normal path.
 - Keep feature flags or guarded defaults until simulator-backed journeys are
   stable.
 - Preserve the full sky map and detached FITS Viewer as advanced escape hatches.
-- Keep `scripts/eval_fgstars_workspace.sh` aligned with the current acceptance
-  gate.
+- Keep `scripts/eval_starstudio_acceptance.sh` aligned with the current
+  acceptance gate.
 - Promote Target Finder and Center Target tests into the initiative gate before
   making them default expectations.
 

@@ -55,6 +55,15 @@ bool textFits(const QWidget *widget, const QString &text)
     const int textWidth = widget->fontMetrics().horizontalAdvance(text);
     return textWidth + 18 <= widget->width();
 }
+
+bool visibleTopLevelWindowTitleContains(const QString &needle)
+{
+    const QWidgetList windows = QApplication::topLevelWidgets();
+    return std::any_of(windows.cbegin(), windows.cend(), [&needle](const QWidget * window)
+    {
+        return window != nullptr && window->isVisible() && window->windowTitle().contains(needle);
+    });
+}
 }
 
 TestStarStudioTargetFinder::TestStarStudioTargetFinder(QObject *parent) : QObject(parent)
@@ -71,7 +80,6 @@ void TestStarStudioTargetFinder::initTestCase()
     QVERIFY2(!bundledCityDb.isEmpty(), "Star Studio must find the bundled KStars city database.");
     QVERIFY2(bundledCityDb.contains(QStringLiteral("/kstars/")), qPrintable(bundledCityDb));
 
-    KVERIFY_EKOS_IS_HIDDEN();
     KTRY_OPEN_EKOS();
     KVERIFY_EKOS_IS_OPENED();
     KTRY_EKOS_START_SIMULATORS();
@@ -81,8 +89,11 @@ void TestStarStudioTargetFinder::initTestCase()
 void TestStarStudioTargetFinder::cleanupTestCase()
 {
     KTRY_EKOS_STOP_SIMULATORS();
-    KTRY_CLOSE_EKOS();
-    KVERIFY_EKOS_IS_HIDDEN();
+    if (!QApplication::instance()->property("starStudioEntrypoint").toBool())
+    {
+        KTRY_CLOSE_EKOS();
+        KVERIFY_EKOS_IS_HIDDEN();
+    }
 }
 
 void TestStarStudioTargetFinder::init()
@@ -154,7 +165,7 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QCOMPARE(workspaceTitleL->text(), QString("Image Workspace"));
     QCOMPARE(starStudioTargetStatusL->text(), QString("No target selected"));
     QCOMPARE(connectionState->text(), QString("Saved device list connected"));
-    QCOMPARE(connectDevicesB->text(), QString("Disconnect Devices"));
+    QCOMPARE(QString(connectDevicesB->text()).remove(QLatin1Char('&')), QString("Disconnect Devices"));
     QCOMPARE(profileLabel->text(), QString("Saved List"));
     QCOMPARE(QString(addDeviceListB->text()).remove(QLatin1Char('&')), QString("Add Devices..."));
     QCOMPARE(QString(editDeviceListB->text()).remove(QLatin1Char('&')), QString("Edit List..."));
@@ -183,12 +194,13 @@ void TestStarStudioTargetFinder::testTargetFinderSelectsImagingTarget()
     QVERIFY(settingSummary != nullptr);
     QVERIFY(settingSummary->text().contains(QStringLiteral("default")));
     QCOMPARE(QString(openINDIPanelB->text()).remove(QLatin1Char('&')), QString("Hide Device Details"));
+    QVERIFY(!visibleTopLevelWindowTitleContains(QStringLiteral("INDI Control Panel")));
     QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
     QTRY_VERIFY_WITH_TIMEOUT(!deviceDetail->isVisibleTo(manager), 1000);
     QTRY_VERIFY_WITH_TIMEOUT(!deviceSettings->isVisibleTo(manager), 1000);
     QVERIFY(workflow->text().contains(QStringLiteral("find a target")));
-    QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
-            starStudioCenterStatusL->text() == QString("Ready to center"));
+    QVERIFY(starStudioCenterStatusL->text() == QString("Find target") ||
+            starStudioCenterStatusL->text() == QString("Ready"));
 
     QVERIFY(manager->selectStarStudioTarget("North America Nebula"));
     QTRY_VERIFY_WITH_TIMEOUT(starStudioTargetStatusL->text().contains("NGC 7000") ||
@@ -363,6 +375,7 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
     QTRY_VERIFY_WITH_TIMEOUT(deviceDetail->isVisibleTo(manager), 1000);
     const QString detailsScreenshotPath = artifacts.filePath(QStringLiteral("star-studio-device-details-1280x860.png"));
     QVERIFY(manager->grab().save(detailsScreenshotPath));
+    QVERIFY(!visibleTopLevelWindowTitleContains(QStringLiteral("INDI Control Panel")));
     if (openINDIPanelB->isChecked())
         QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
 }
@@ -469,6 +482,7 @@ void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
     QVERIFY(trainStatus->text().contains(QStringLiteral("guide optics")));
     train->setCurrentText(QStringLiteral("Wide refractor + reducer"));
     QTRY_VERIFY_WITH_TIMEOUT(trainStatus->text().contains(QStringLiteral("large nebulae")), 1000);
+    QVERIFY(!visibleTopLevelWindowTitleContains(QStringLiteral("Optical Train")));
 
     gpsd->setChecked(false);
     QTRY_COMPARE_WITH_TIMEOUT(siteState->text(), QString("Site entered manually"), 1000);
@@ -698,7 +712,7 @@ void TestStarStudioTargetFinder::testCenterTargetRequiresSelectedTarget()
     auto * const embeddedCenterTargetB = capturePreview->findChild<QPushButton *>(QStringLiteral("centerTargetB"));
     QVERIFY(embeddedCenterTargetB != nullptr);
     QVERIFY(!embeddedCenterTargetB->isEnabled());
-    QVERIFY(starStudioCenterStatusL->text() == QString("Find target first") ||
+    QVERIFY(starStudioCenterStatusL->text() == QString("Find target") ||
             starStudioCenterStatusL->text() == QString("Connect devices"));
     QCOMPARE(session->centerTargetState(), Ekos::WorkspaceSession::CenterTargetState::Idle);
 }

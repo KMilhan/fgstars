@@ -3927,7 +3927,7 @@ void Manager::updateStarStudioTargetActions()
     capturePreview->setCenterTargetAvailable(canCenterTarget);
 
     if (!hasTarget)
-        starStudioCenterStatusL->setText(devicesConnected ? i18n("Find target first") : i18n("Connect devices"));
+        starStudioCenterStatusL->setText(devicesConnected ? i18n("Find target") : i18n("Connect devices"));
     else if (!devicesConnected)
         starStudioCenterStatusL->setText(i18n("Connect devices"));
     else if (!targetVisible)
@@ -3936,7 +3936,7 @@ void Manager::updateStarStudioTargetActions()
         starStudioCenterStatusL->setText(i18n("Target too low"));
     }
     else if (canCenterTarget)
-        starStudioCenterStatusL->setText(i18n("Ready to center"));
+        starStudioCenterStatusL->setText(i18n("Ready"));
 }
 
 void Manager::updateStarStudioTargetSummary()
@@ -4013,7 +4013,7 @@ void Manager::centerStarStudioTarget()
     if (m_starStudioTarget == nullptr)
     {
         m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::NeedsTarget);
-        starStudioCenterStatusL->setText(i18n("Select target first"));
+        starStudioCenterStatusL->setText(i18n("Find target"));
         return;
     }
 

@@ -124,7 +124,8 @@ QString KStarsUiTests::indiDriversDir()
         return QStringLiteral(KSTARS_TEST_VENDORED_INDI_DRIVERS_DIR);
 #endif
 
-    const QString dataDir = QStandardPaths::locate(QStandardPaths::GenericDataLocation, "indi", QStandardPaths::LocateDirectory);
+    const QString dataDir = QStandardPaths::locate(QStandardPaths::GenericDataLocation, "indi",
+                            QStandardPaths::LocateDirectory);
     if (!dataDir.isEmpty())
         return dataDir;
 
@@ -200,6 +201,12 @@ void prepare_tests()
     if (!hasIndiRuntime)
         qWarning() << "INDI runtime not configured: indiserver path not found for UI tests.";
 
+    if (QApplication::instance()->property("starStudioEntrypoint").toBool())
+    {
+        Options::setRunStartupWizard(false);
+        Options::setShowINDIwindowInitially(false);
+    }
+
     // Prepare our KStars configuration
     const QByteArray seedEnv = qgetenv("KSTARS_TEST_RANDOM_SEED");
     bool seedOk = false;
@@ -215,9 +222,31 @@ void prepare_tests()
     KStars::setResourceFile(":/kxmlgui5/kstars/kstarsui.rc");
 }
 
+int run_starstudio_startup()
+{
+    Options::setRunStartupWizard(false);
+    Options::setShowINDIwindowInitially(false);
+    KStars::createInstance(false, TestKStarsStartup::m_InitialConditions.clockRunning,
+                           TestKStarsStartup::m_InitialConditions.dateTime.toString());
+
+    KStars * const window = KStars::Instance();
+    if (window == nullptr || window->data() == nullptr)
+        return 1;
+
+    GeoLocation * const greenwich = window->data()->locationNamed("Greenwich");
+    if (greenwich == nullptr)
+        return 1;
+
+    window->data()->setLocation(*greenwich);
+    return 0;
+}
+
 int run_wizards(int argc, char *argv[])
 {
     int failure = 0;
+
+    if (QApplication::instance()->property("starStudioEntrypoint").toBool())
+        return run_starstudio_startup();
 
     // This cleans the test user settings, creates our instance and manages the startup wizard
     if (!failure)

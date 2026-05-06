@@ -252,6 +252,12 @@ int main(int argc, char *argv[])
     parser.process(app);
     aboutData.processCommandLine(&parser);
     app.setProperty("starStudioEntrypoint", DefaultToStarStudioEntrypoint || parser.isSet("star-studio"));
+    const bool starStudioEntrypoint = app.property("starStudioEntrypoint").toBool();
+    if (starStudioEntrypoint)
+    {
+        Options::setRunStartupWizard(false);
+        Options::setShowINDIwindowInitially(false);
+    }
 
     if (parser.isSet("live-stacker"))
     {
@@ -423,7 +429,7 @@ int main(int argc, char *argv[])
     QDir(KSPaths::writableLocation(QStandardPaths::TempLocation)).mkpath(qAppName());
 
 #ifndef KSTARS_LITE
-    KStars::createInstance(true, !parser.isSet("paused"), datestring);
+    KStars::createInstance(!starStudioEntrypoint, !parser.isSet("paused"), datestring);
 
     // no session.. just start up normally
     const QStringList urls = parser.positionalArguments();

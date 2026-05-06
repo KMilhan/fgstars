@@ -254,7 +254,45 @@ These are set automatically by `Tests/testhelpers.h` via the `KTest::setupTestEn
 
 ---
 
-## 7. Directory map and coverage
+## 7. Star Studio acceptance tests
+
+Star Studio product tests use the `star-studio` CTest label and start with the
+`starstudio` application identity. They should test the capture-first shell
+directly instead of opening KStars first and then treating Ekos as a secondary
+window.
+
+Run the current Star Studio Smoke/E2E/UI/UX gate with:
+
+```bash
+BUILD_DIR=cmake-build-debug scripts/eval_starstudio_acceptance.sh
+```
+
+The script runs UI tests on an isolated Xvfb display by default, so Qt still
+uses the `xcb` platform while test windows do not take focus from the current
+GNOME session. Set `STARSTUDIO_UI_FOREGROUND=1` to inspect the windows on the
+active desktop, or `STARSTUDIO_UI_PRIVATE_DBUS=1` when a fully private D-Bus
+session is needed.
+
+That gate runs these CTest entries:
+
+| Test | Labels | Purpose |
+|---|---|---|
+| `TestStarStudioSmoke` | `star-studio;smoke;ui;ux` | Verifies the Star Studio shell opens first, the Star Map stays behind it, and bundled data resolves through `share/kstars`. |
+| `TestStarStudioTargetFinderJourney` | `star-studio;e2e;ui` | Covers product-facing target search from the capture workspace. |
+| `TestStarStudioCenterTargetJourney` | `star-studio;e2e;ui` | Covers Center Target from the selected imaging target. |
+| `TestStarStudioShellJourney` | `star-studio;smoke;ui;ux` | Covers visual hierarchy, right-side support panels, and screenshot artifacts. |
+| `TestStarStudioEssentialSimulator` | `star-studio;smoke;ui;simulator` | Covers the visible first-run simulator controls. |
+| `TestStarStudioEssentialSimulatorCombinations` | `star-studio;e2e;ui;simulator` | Covers simulator state combinations across camera, mount, train, site, and guiding inputs. |
+| `TestStarStudioFailureStates` | `star-studio;failure;ui;ux` | Covers no-target recovery UI. |
+| `TestStarStudioTargetVisibilityFailure` | `star-studio;e2e;failure;ui` | Covers a selected target that cannot be centered because it is below the horizon. |
+
+`scripts/eval_fgstars_workspace.sh` now delegates to the Star Studio gate. Keep
+legacy KStars/Ekos tests as subsystem coverage, but do not use them as proof
+that the Star Studio product journey is working.
+
+---
+
+## 8. Directory map and coverage
 
 > Legend: ✅ Covered — ⚠️ Partial — ❌ Not tested — 🔲 Stub (needs tests)
 
@@ -278,12 +316,12 @@ These are set automatically by `Tests/testhelpers.h` via the `KTest::setupTestEn
 | [`ekos/mount/`](ekos/mount/README.md) | `kstars/ekos/mount/` meridian flip state | ✅ | ✅ |
 | [`ekos/observatory/`](ekos/observatory/README.md) | `kstars/ekos/observatory/` | 🔲 | ✅ |
 | [`ekos/scheduler/`](ekos/scheduler/README.md) | `kstars/ekos/scheduler/` (unit) | ✅ | ✅ |
-| [`kstars_ui/`](kstars_ui/README.md) | Full Ekos UI integration (scheduler, capture, focus, guide, align, mount, meridian flip, target capture journeys) | ✅ | ✅ |
+| [`kstars_ui/`](kstars_ui/README.md) | Star Studio product acceptance plus legacy Ekos integration coverage | ✅ | ✅ |
 | [`kstars_lite_ui/`](kstars_lite_ui/README.md) | KStars Lite UI smoke tests | ⚠️ | ✅ |
 
 ---
 
-## 8. Known coverage gaps
+## 9. Known coverage gaps
 
 The following KStars subsystems have **no automated tests** of any kind.
 Contributions are welcome — see the stub `README.md` in each directory marked
@@ -345,10 +383,11 @@ Header-only helpers shared by all test binaries:
 | Symbol | Purpose |
 |---|---|
 | `KTest::setupTestEnvironment()` | Redirects `HOME`, `XDG_*`, `TMPDIR` to an isolated per-run temp tree; configures optional network blocking |
-| `KTest::installTestData()` | Symlinks or copies `kstars/data/` into the isolated XDG home so `KStarsData` can initialise |
+| `KTest::installTestData()` | Symlinks or copies `kstars/data/` into isolated app-local data for legacy KStars tests and into shared `share/kstars` data for Star Studio tests |
 | `KTest::rootDir()` | Returns `/tmp/kstars-tests-<pid>/` |
 | `KTest::copyRecursively()` | Recursive directory copy used by `installTestData()` |
-| `KTEST_BEGIN()` | Macro: set app name, enable test mode, clean XDG dirs, install data |
+| `KTEST_BEGIN()` | Macro: set KStars app name, enable test mode, clean XDG dirs, install app-local and shared data |
+| `KTEST_BEGIN_STARSTUDIO()` | Macro: set Star Studio app name and install only shared `share/kstars` data so tests match the real Star Studio entry point |
 | `KTEST_END()` | Macro: clean up XDG dirs after the test run |
 
 ### Ekos integration helpers (in `kstars_ui/`, documented in `shared/README.md`)

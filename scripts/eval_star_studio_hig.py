@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+BUILD_DIR = Path(os.environ.get("BUILD_DIR", REPO_ROOT / "cmake-build-debug"))
 MANAGER_CPP = REPO_ROOT / "kstars/ekos/manager.cpp"
 MANAGER_H = REPO_ROOT / "kstars/ekos/manager.h"
 TEST_CPP = REPO_ROOT / "Tests/kstars_ui/test_starstudio_targetfinder.cpp"
-ARTIFACT_ROOT = REPO_ROOT / "cmake-build-debug/Tests/kstars_ui/.artifacts"
+ARTIFACT_ROOT = BUILD_DIR / "Tests/kstars_ui/.artifacts"
 
 
 def file_text(path: Path) -> str:

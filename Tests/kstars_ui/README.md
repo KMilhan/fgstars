@@ -1,4 +1,26 @@
-# KStars UI Tests — `test_ekos_scheduler_ops`
+# Star Studio and Legacy KStars UI Tests
+
+Star Studio product acceptance lives in `test_starstudio_smoke.cpp` and
+`test_starstudio_targetfinder.cpp`. These tests run with the `starstudio`
+application identity and are the Smoke/E2E/UI/UX gate for the capture-first
+shell:
+
+```bash
+BUILD_DIR=cmake-build-debug scripts/eval_starstudio_acceptance.sh
+```
+
+By default, the script runs those non-offscreen UI tests on an isolated Xvfb
+display, avoiding foreground windows in the active GNOME desktop. Use
+`STARSTUDIO_UI_FOREGROUND=1` when visual inspection on the current display is
+required, or `STARSTUDIO_UI_PRIVATE_DBUS=1` when a fully private D-Bus session
+is needed.
+
+The legacy KStars/Ekos tests in this directory still matter as subsystem
+coverage, but they should not be used as proof that the Star Studio product
+journey works. The detailed scheduler notes below are retained for the legacy
+`test_ekos_scheduler_ops` binary.
+
+## Legacy Scheduler UI Tests — `test_ekos_scheduler_ops`
 
 This document describes every test function in
 `Tests/kstars_ui/test_ekos_scheduler_ops.cpp` and explains what each one

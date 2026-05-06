@@ -17,6 +17,7 @@
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QStandardPaths>
+#include <QString>
 #include <QNetworkProxy>
 #include <QNetworkProxyFactory>
 
@@ -30,6 +31,12 @@ enum class TestDataInstallMode
     AppLocalAndKStarsShare,
     KStarsShareOnly,
 };
+
+inline QString starStudioApplicationName()
+{
+    return QStringLiteral("starstudio");
+}
+
 
 namespace Internal
 {
@@ -334,6 +341,8 @@ static const EarlyEnvironment kEarlyEnvironment;
  */
 #define KTEST_BEGIN_WITH_APP(appName, installMode) do { \
     QCoreApplication::setApplicationName(appName); \
+    if (QCoreApplication::instance() != nullptr) \
+        QCoreApplication::instance()->setProperty("starStudioEntrypoint", appName == KTest::starStudioApplicationName()); \
     QCoreApplication::setOrganizationDomain(QStringLiteral("kde.org")); \
     QCoreApplication::setOrganizationName(QStringLiteral("KDE")); \
     KTest::setupTestEnvironment(); \
@@ -347,7 +356,7 @@ static const EarlyEnvironment kEarlyEnvironment;
     KTEST_BEGIN_WITH_APP(QStringLiteral("kstars"), KTest::TestDataInstallMode::AppLocalAndKStarsShare)
 
 #define KTEST_BEGIN_STARSTUDIO() \
-    KTEST_BEGIN_WITH_APP(QStringLiteral("starstudio"), KTest::TestDataInstallMode::KStarsShareOnly)
+    KTEST_BEGIN_WITH_APP(KTest::starStudioApplicationName(), KTest::TestDataInstallMode::KStarsShareOnly)
 
 /** @brief Helper to end a test.
  *
