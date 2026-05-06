@@ -1334,3 +1334,4 @@ Append completed commits here as tickets land.
 | SSB-12.17 | 7ffdec1 | Disabled QtCore liburing support in the repository-owned Qt prefix |
 | SSB-12.18 | 3574985 | Omitted XCB OpenGL integration plugins from the default portable bundle |
 | SSB-12.19 | 49ba8b0 | Bundled Qt Wayland xdg-shell integration for GNOME Wayland launches |
+| SSB-12.20 | 3bf7d5c | Vendored Adwaita Fonts for the portable Qt font directory |
