@@ -44,13 +44,11 @@ bool CatalogRuntimeManager::writeLocalManifest(const QString &path, const Runtim
         return false;
     }
 
-    const QJsonObject manifest =
-    {
-        { QStringLiteral("localAssetsPresent"), plan.localAssetsPresent },
-        { QStringLiteral("optionalDownloadAvailable"), plan.optionalDownloadAvailable },
-        { QStringLiteral("statusText"), plan.statusText },
-        { QStringLiteral("nextStep"), plan.nextStep },
-    };
+    QJsonObject manifest;
+    manifest.insert(QStringLiteral("localAssetsPresent"), plan.localAssetsPresent);
+    manifest.insert(QStringLiteral("optionalDownloadAvailable"), plan.optionalDownloadAvailable);
+    manifest.insert(QStringLiteral("statusText"), plan.statusText);
+    manifest.insert(QStringLiteral("nextStep"), plan.nextStep);
 
     if (file.write(QJsonDocument(manifest).toJson(QJsonDocument::Indented)) == -1)
     {

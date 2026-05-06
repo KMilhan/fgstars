@@ -3,6 +3,8 @@ const std = @import("std");
 const default_build_dir = ".zig-cache/cmake-debug";
 
 pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
     const build_dir = b.option([]const u8, "build-dir", "CMake build directory used by the legacy backend") orelse default_build_dir;
     const build_type = b.option([]const u8, "build-type", "CMake build type") orelse "Debug";
     const generator = b.option([]const u8, "cmake-generator", "CMake generator") orelse "Ninja";
@@ -144,6 +146,71 @@ pub fn build(b: *std.Build) void {
     qt_prefix_product_cmd.step.dependOn(&installed_runtime_data.step);
     const qt_prefix_product_step = b.step("qt-prefix-product", "Build the Star Studio executable against the repository-owned Qt prefix");
     qt_prefix_product_step.dependOn(&qt_prefix_product_cmd.step);
+    const zig_native_product_module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+    });
+    zig_native_product_module.addCSourceFiles(.{
+        .root = b.path("kstars/starstudio"),
+        .files = &.{
+            "assets.cpp",
+            "astro.cpp",
+            "capture.cpp",
+            "devices.cpp",
+            "feedback.cpp",
+            "main.cpp",
+            "runtime.cpp",
+            "settings.cpp",
+            "shellwindow.cpp",
+            "translation.cpp",
+            "workspace.cpp",
+        },
+        .flags = &.{
+            "-std=c++26",
+            "-fPIC",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+        },
+        .language = .cpp,
+    });
+    zig_native_product_module.addIncludePath(b.path("kstars"));
+    inline for (&.{
+        ".zig-cache/qt-prefix/include",
+        ".zig-cache/qt-prefix/include/QtCore",
+        ".zig-cache/qt-prefix/include/QtGui",
+        ".zig-cache/qt-prefix/include/QtWidgets",
+        ".zig-cache/qt-prefix/include/QtDBus",
+    }) |qt_include| {
+        zig_native_product_module.addSystemIncludePath(b.path(qt_include));
+    }
+    zig_native_product_module.addLibraryPath(b.path(".zig-cache/qt-prefix/lib"));
+    zig_native_product_module.addRPath(b.path(".zig-cache/qt-prefix/lib"));
+    inline for (&.{ "Qt6Widgets", "Qt6Gui", "Qt6Core", "Qt6DBus" }) |qt_library| {
+        zig_native_product_module.linkSystemLibrary(qt_library, .{
+            .use_pkg_config = .no,
+            .search_strategy = .paths_first,
+        });
+    }
+    const zig_native_product_exe = b.addExecutable(.{
+        .name = "starstudio",
+        .root_module = zig_native_product_module,
+    });
+    zig_native_product_exe.step.dependOn(&qt_prefix_cmd.step);
+    const install_zig_native_product = b.addInstallArtifact(zig_native_product_exe, .{
+        .dest_dir = .{ .override = .{ .custom = "native/bin" } },
+        .dest_sub_path = "starstudio",
+    });
+    const zig_native_product_audit_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/eval_starstudio_zig_native_product.sh",
+        "zig-out/native/bin/starstudio",
+    });
+    zig_native_product_audit_cmd.step.dependOn(&install_zig_native_product.step);
+    const zig_native_product_step = b.step("zig-native-product", "Build the Star Studio product graph with Zig Compile steps");
+    zig_native_product_step.dependOn(&zig_native_product_audit_cmd.step);
     const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
     build_step.dependOn(&qt_prefix_product_cmd.step);
     b.default_step = build_step;
