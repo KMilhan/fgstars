@@ -108,9 +108,14 @@ pub fn build(b: *std.Build) void {
     const format_check_step = b.step("format-check", "Check formatting without modifying files");
     format_check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh", "--check" }).step);
 
+    const qt_source_manifest_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_qt_source_manifest.sh" });
+    const qt_source_manifest_step = b.step("qt-source-manifest", "Verify pinned Qt source archive records");
+    qt_source_manifest_step.dependOn(&qt_source_manifest_cmd.step);
+
     const check_step = b.step("check", "Run lightweight repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
     check_step.dependOn(&dependency_surface_cmd.step);
+    check_step.dependOn(&qt_source_manifest_cmd.step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_ci_topology.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_qt6_only.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{

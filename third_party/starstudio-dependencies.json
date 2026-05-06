@@ -108,6 +108,54 @@
       "zigBuildEntryPoint": "zig build astro-deps",
       "updateCommand": "git subtree pull --prefix=third_party/opencv https://github.com/opencv/opencv.git <tag> --squash",
       "verificationCommand": "zig build astro-deps"
+    },
+    {
+      "name": "qtbase",
+      "status": "source-pinned",
+      "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtbase-everywhere-src-6.11.0.tar.xz",
+      "sourceRevision": "6.11.0",
+      "archiveChecksum": "sha256:231ad85979864d914dc9568a1b71c91d6cf20d7b2021d059103bf0eb51cb755e",
+      "licenseSummary": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR commercial; see the Qt source LICENSES directory after import",
+      "localPatchesDir": "third_party/patches/qtbase",
+      "zigBuildEntryPoint": "zig build qt-source-manifest",
+      "updateCommand": "curl -L -o /tmp/qtbase-everywhere-src-<version>.tar.xz https://download.qt.io/archive/qt/6.11/<version>/submodules/qtbase-everywhere-src-<version>.tar.xz; rm -rf third_party/qt/qtbase; mkdir -p third_party/qt/qtbase; tar -xJf /tmp/qtbase-everywhere-src-<version>.tar.xz -C third_party/qt/qtbase --strip-components=1",
+      "verificationCommand": "zig build qt-source-manifest"
+    },
+    {
+      "name": "qtsvg",
+      "status": "source-pinned",
+      "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtsvg-everywhere-src-6.11.0.tar.xz",
+      "sourceRevision": "6.11.0",
+      "archiveChecksum": "sha256:dfa8d653be07087d9407ed4a4ebae847f8953e0b7abd829f089803ab652a30e6",
+      "licenseSummary": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR commercial; see the Qt source LICENSES directory after import",
+      "localPatchesDir": "third_party/patches/qtsvg",
+      "zigBuildEntryPoint": "zig build qt-source-manifest",
+      "updateCommand": "curl -L -o /tmp/qtsvg-everywhere-src-<version>.tar.xz https://download.qt.io/archive/qt/6.11/<version>/submodules/qtsvg-everywhere-src-<version>.tar.xz; rm -rf third_party/qt/qtsvg; mkdir -p third_party/qt/qtsvg; tar -xJf /tmp/qtsvg-everywhere-src-<version>.tar.xz -C third_party/qt/qtsvg --strip-components=1",
+      "verificationCommand": "zig build qt-source-manifest"
+    },
+    {
+      "name": "qttools",
+      "status": "source-pinned",
+      "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qttools-everywhere-src-6.11.0.tar.xz",
+      "sourceRevision": "6.11.0",
+      "archiveChecksum": "sha256:cfb1993d7a10848965b01b9cf33a54b8a4ba4e5e3a6d28d59483e73f10d9fc76",
+      "licenseSummary": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR commercial; see the Qt source LICENSES directory after import",
+      "localPatchesDir": "third_party/patches/qttools",
+      "zigBuildEntryPoint": "zig build qt-source-manifest",
+      "updateCommand": "curl -L -o /tmp/qttools-everywhere-src-<version>.tar.xz https://download.qt.io/archive/qt/6.11/<version>/submodules/qttools-everywhere-src-<version>.tar.xz; rm -rf third_party/qt/qttools; mkdir -p third_party/qt/qttools; tar -xJf /tmp/qttools-everywhere-src-<version>.tar.xz -C third_party/qt/qttools --strip-components=1",
+      "verificationCommand": "zig build qt-source-manifest"
+    },
+    {
+      "name": "qtwayland",
+      "status": "source-pinned",
+      "upstreamUrl": "https://download.qt.io/archive/qt/6.11/6.11.0/submodules/qtwayland-everywhere-src-6.11.0.tar.xz",
+      "sourceRevision": "6.11.0",
+      "archiveChecksum": "sha256:e710e6e760f92922b86e4dd68f6bbe94ef6510919519d1b0068e874b5ad84d37",
+      "licenseSummary": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR commercial; see the Qt source LICENSES directory after import",
+      "localPatchesDir": "third_party/patches/qtwayland",
+      "zigBuildEntryPoint": "zig build qt-source-manifest",
+      "updateCommand": "curl -L -o /tmp/qtwayland-everywhere-src-<version>.tar.xz https://download.qt.io/archive/qt/6.11/<version>/submodules/qtwayland-everywhere-src-<version>.tar.xz; rm -rf third_party/qt/qtwayland; mkdir -p third_party/qt/qtwayland; tar -xJf /tmp/qtwayland-everywhere-src-<version>.tar.xz -C third_party/qt/qtwayland --strip-components=1",
+      "verificationCommand": "zig build qt-source-manifest"
     }
   ]
 }

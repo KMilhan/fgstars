@@ -936,6 +936,13 @@ zig build check
 - `zig build check` fails if a required Qt source record or patch note is
   missing.
 
+**Gate:**
+
+```bash
+zig build qt-source-manifest
+zig build check
+```
+
 #### SSB-10C: Bundle Host Qt Runtime Plugins As A Transitional Gate
 
 **Purpose:** Prove the `zig-out/plugins` runtime layout before replacing host
@@ -1137,4 +1144,5 @@ Append completed commits here as tickets land.
 | SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |
 | SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |
 | SSB-09I | 139e71d4a8 | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
-| SSB-10A | this commit | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
+| SSB-10A | 3562117bae | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
+| SSB-10B | this commit | Added pinned Qt source archive records and patch-note gates |
