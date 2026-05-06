@@ -995,6 +995,9 @@ build outputs for the Star Studio product target.
   and copying `zig-out/plugins` from `.zig-cache/qt-prefix/plugins`.
 - Land `SSB-10D.5` by building the Star Studio executable through a standalone
   product CMake project that links only against `.zig-cache/qt-prefix`.
+- Land `SSB-10D.6` by promoting `zig build`, `zig build run`,
+  `zig build runtime-contract`, and `zig build qt-runtime-surface` to the
+  repository-owned Qt product path while keeping the legacy CMake path explicit.
 - Build the minimal Qt module set from repository-owned Qt source inputs with
   warnings treated as errors where the upstream build system supports it.
 - Point Star Studio configure at the repository-owned Qt prefix.
@@ -1016,6 +1019,8 @@ build outputs for the Star Studio product target.
 - `zig build qt-prefix-product` writes `zig-out/bin/starstudio` from the
   standalone Star Studio product build and fails if `ldd` resolves Qt from
   `/usr/lib` or finds any `libKF6*`.
+- `zig build` and `zig build runtime-contract` use that standalone product
+  output rather than reinstalling the legacy CMake `starstudio` binary.
 - `zig build qt-runtime-surface` reports `product_host_qt_library_remains` and
   `product_test_host_qt_library_remains` separately from legacy UI tests.
 - `zig build` can build Star Studio against the repository-owned Qt prefix.
@@ -1032,6 +1037,8 @@ zig build qt-prefix
 zig build qt-prefix-smoke
 zig build qt-prefix-runtime-bundle
 zig build qt-prefix-product
+zig build
+zig build runtime-contract
 zig build qt-runtime-surface
 ```
 
@@ -1200,4 +1207,5 @@ Append completed commits here as tickets land.
 | SSB-10D.2 | 2c20bd017a | Added an opt-in qtbase prefix build from repository-owned source archives |
 | SSB-10D.3 | 7331282912 | Added a Star Studio product smoke build against the repository-owned Qt prefix |
 | SSB-10D.4 | 4828138923 | Promoted QtSvg into the repository-owned Qt prefix and bundled plugins from that prefix |
-| SSB-10D.5 | this commit | Added a standalone Star Studio product build that links against the repository-owned Qt prefix |
+| SSB-10D.5 | 5f871d0fcc | Added a standalone Star Studio product build that links against the repository-owned Qt prefix |
+| SSB-10D.6 | this commit | Promoted the default Zig product and runtime gates to the repository-owned Qt prefix path |

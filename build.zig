@@ -29,7 +29,6 @@ pub fn build(b: *std.Build) void {
 
     const installed_binary = b.addInstallBinFile(b.path(b.fmt("{s}/bin/starstudio", .{build_dir})), "starstudio");
     installed_binary.step.dependOn(&cmake_build_cmd.step);
-    b.getInstallStep().dependOn(&installed_binary.step);
 
     const installed_runtime_data = b.addInstallDirectory(.{
         .source_dir = b.path("kstars/data"),
@@ -46,12 +45,6 @@ pub fn build(b: *std.Build) void {
     const configure_step = b.step("configure", "Configure the legacy CMake backend");
     configure_step.dependOn(&configure_cmd.step);
 
-    const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
-    build_step.dependOn(&installed_binary.step);
-    build_step.dependOn(&installed_runtime_data.step);
-    build_step.dependOn(&qt_plugin_bundle_cmd.step);
-    b.default_step = build_step;
-
     const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "cmake --install \"{s}\" {s}",
         .{ build_dir, install_args },
@@ -60,10 +53,13 @@ pub fn build(b: *std.Build) void {
     const legacy_install_step = b.step("legacy-install", "Run the legacy CMake install backend");
     legacy_install_step.dependOn(&install_cmd.step);
 
-    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt("QT_PLUGIN_PATH=\"zig-out/plugins${{QT_PLUGIN_PATH:+:${{QT_PLUGIN_PATH}}}}\" \"{s}/starstudio\"", .{b.exe_dir}) });
-    run_cmd.step.dependOn(&installed_binary.step);
+    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "QT_PLUGIN_PATH=\"zig-out/plugins${{QT_PLUGIN_PATH:+:${{QT_PLUGIN_PATH}}}}\" " ++
+            "LD_LIBRARY_PATH=\".zig-cache/qt-prefix/lib${{LD_LIBRARY_PATH:+:${{LD_LIBRARY_PATH}}}}\" " ++
+            "\"{s}/starstudio\"",
+        .{b.exe_dir},
+    ) });
     run_cmd.step.dependOn(&installed_runtime_data.step);
-    run_cmd.step.dependOn(&qt_plugin_bundle_cmd.step);
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
@@ -148,6 +144,11 @@ pub fn build(b: *std.Build) void {
     qt_prefix_product_cmd.step.dependOn(&installed_runtime_data.step);
     const qt_prefix_product_step = b.step("qt-prefix-product", "Build the Star Studio executable against the repository-owned Qt prefix");
     qt_prefix_product_step.dependOn(&qt_prefix_product_cmd.step);
+    const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
+    build_step.dependOn(&qt_prefix_product_cmd.step);
+    b.default_step = build_step;
+    b.getInstallStep().dependOn(&qt_prefix_product_cmd.step);
+    run_cmd.step.dependOn(&qt_prefix_product_cmd.step);
     const qt_prefix_plugin_bundle_cmd = b.addSystemCommand(&.{
         "bash", "-lc",
         "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/eval_starstudio_qt_runtime_surface.sh --fail-on-missing-bundle",
@@ -175,14 +176,12 @@ pub fn build(b: *std.Build) void {
     native_scout_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_zig_native_scout.sh" }).step);
 
     const runtime_contract_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_runtime_contract.sh" });
-    runtime_contract_cmd.step.dependOn(&installed_binary.step);
-    runtime_contract_cmd.step.dependOn(&installed_runtime_data.step);
+    runtime_contract_cmd.step.dependOn(&qt_prefix_product_cmd.step);
     const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
     runtime_contract_step.dependOn(&runtime_contract_cmd.step);
 
     const qt_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh" });
-    qt_runtime_surface_cmd.step.dependOn(&installed_binary.step);
-    qt_runtime_surface_cmd.step.dependOn(&installed_runtime_data.step);
+    qt_runtime_surface_cmd.step.dependOn(&qt_prefix_product_cmd.step);
     const qt_runtime_surface_step = b.step("qt-runtime-surface", "Report the current Star Studio Qt runtime and plugin surface");
     qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
 
