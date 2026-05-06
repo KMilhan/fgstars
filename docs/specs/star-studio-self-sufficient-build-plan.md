@@ -658,6 +658,162 @@ ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
 zig build check
 ```
 
+#### SSB-09E: Vendor LibXISF CMake Target
+
+**Purpose:** Remove the system `libXISF.so` dependency from KStarsLib-based
+FITS tests and legacy image-loading paths while keeping Star Studio's current
+Qt-only runtime free of a new XISF dependency.
+
+**Depends on:** SSB-09D.
+
+**Primary changes:**
+
+- Add LibXISF source under `third_party/libxisf` pinned to upstream tag
+  `v0.2.13` (`bfba76a39d2651719228841503b3a84cc5820362`).
+- Add LibXISF to `third_party/starstudio-dependencies.json` with
+  GPL-3.0-or-later license notes and dependency notes for lz4, pugixml, zlib,
+  and optional zstd.
+- Build upstream LibXISF as a static vendored target without changing existing
+  KStarsLib consumers.
+- Preserve the existing `LibXISF_FOUND`, `LibXISF_INCLUDE_DIR`,
+  `LibXISF_LIBRARY`, and `LibXISF::LibXISF` CMake contract.
+- Extend `tools/eval_vendored_dependency_surface.sh` so system
+  `/usr/include` and `/usr/lib/libXISF.so` entries fail the vendored dependency
+  gate.
+- Keep the runtime contract explicit that this is a legacy/KStarsLib test
+  dependency until Star Studio owns its FITS/XISF image path directly.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds a repository-owned LibXISF target.
+- `tools/eval_vendored_dependency_surface.sh` reports no system LibXISF cache
+  or Ninja references.
+- FITS data tests build and run with `HAVE_XISF` enabled.
+- `ldd zig-out/bin/starstudio` does not gain `libXISF.so`.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target testfitsdata -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
+zig build check
+ldd zig-out/bin/starstudio
+```
+
+#### SSB-09F: Vendor LibRaw CMake Target
+
+**Purpose:** Remove the system `libraw.so` dependency from RAW image-loading
+paths and KStarsLib-based tests without adding RAW runtime baggage to the
+Star Studio shell before it owns that workflow.
+
+**Depends on:** SSB-09E.
+
+**Primary changes:**
+
+- Add LibRaw source under `third_party/libraw` pinned to upstream tag `0.22.1`
+  (`b860248a89d9082b8e0a1e202e516f46af9adb29`).
+- Add LibRaw to `third_party/starstudio-dependencies.json` with
+  `LGPL-2.1-or-later OR CDDL-1.0` license notes.
+- Build only the required static RAW library first; keep examples, OpenMP, and
+  Android packaging refresh as separate follow-up slices.
+- Preserve the existing `LibRaw_FOUND`, `LibRaw_INCLUDE_DIR`, and
+  `LibRaw_LIBRARIES` CMake variable contract used by KStarsLib and tests.
+- Extend the dependency-surface evaluator to fail on `/usr/include/libraw` and
+  `/usr/lib/libraw.so`.
+- Add or identify a focused RAW fixture gate before claiming full RAW
+  behavioral coverage.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds a repository-owned LibRaw target.
+- `tools/eval_vendored_dependency_surface.sh` reports no system LibRaw cache or
+  Ninja references.
+- RAW-capable FITS tests or a new focused RAW fixture test exercise
+  `FITSData::loadRAWImage`.
+- `ldd zig-out/bin/starstudio` does not gain `libraw.so`.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+cmake --build .zig-cache/cmake-debug --target testfitsdata -- -j"$(nproc)"
+ctest --test-dir .zig-cache/cmake-debug -R FitsDataTest --output-on-failure
+zig build check
+ldd zig-out/bin/starstudio
+```
+
+#### SSB-09G: Vendor StellarSolver And Its Direct Solver Stack
+
+**Purpose:** Remove the remaining system StellarSolver runtime dependency that
+can reintroduce system CFITSIO, WCSLIB, GSL, CURL, and Qt link assumptions
+through the imported `StellarSolver::stellarsolver` target.
+
+**Depends on:** SSB-09F.
+
+**Primary changes:**
+
+- Add StellarSolver source under `third_party/stellarsolver` pinned to a tag
+  compatible with the current `find_package(StellarSolver REQUIRED 2.6)`
+  contract; the current local package tracks the 2.7 ABI.
+- Replace the system imported target with a repository-owned static or bundled
+  target while preserving `StellarSolver::stellarsolver`.
+- Link the vendored target to repository-owned CFITSIO and WCSLIB targets.
+- Decide whether GSL and CURL become their own vendored slices before this
+  target lands or remain documented stop conditions.
+- Extend the dependency-surface evaluator to fail on
+  `/usr/lib/libstellarsolver*`, `/usr/include/libstellarsolver`, and any
+  reintroduced system CFITSIO/WCSLIB references.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds a repository-owned StellarSolver target.
+- Solver and FITS tests link without system StellarSolver, CFITSIO, or WCSLIB.
+- Runtime contract no longer lists StellarSolver as the reason system CFITSIO
+  or WCSLIB can appear.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+zig build test-ui
+zig build check
+ldd zig-out/bin/starstudio
+```
+
+#### SSB-09H: Vendor Required OpenCV Modules
+
+**Purpose:** Replace the broad system OpenCV package with only the source-owned
+modules Star Studio and the solver stack actually use.
+
+**Depends on:** SSB-09G.
+
+**Primary changes:**
+
+- Add a repository-owned OpenCV source input pinned to a specific release.
+- Build only the required modules from the current link graph: `core`,
+  `imgcodecs`, `calib3d`, and `photo`, plus transitive modules proven by the
+  build.
+- Avoid `pkg-config opencv4`'s broad all-module link surface.
+- Extend the dependency-surface evaluator to fail on `/usr/include/opencv4`
+  and `/usr/lib/libopencv_*.so` for vendored modules.
+
+**Acceptance:**
+
+- `zig build astro-deps` builds the required OpenCV modules from
+  repository-owned source.
+- Solver and image tests link against the vendored OpenCV module set.
+- `ldd zig-out/bin/starstudio` does not show system OpenCV libraries.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+zig build test-ui
+zig build check
+ldd zig-out/bin/starstudio
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
@@ -839,4 +995,4 @@ Append completed commits here as tickets land.
 | SSB-09A | this commit | Vendored ERFA as the first astronomy dependency slice and added a system-resolution guard |
 | SSB-09B | this commit | Vendored libnova behind the existing NOVA CMake variable contract |
 | SSB-09C | this commit | Vendored CFITSIO behind the existing CFITSIO CMake variable contract |
-| SSB-09D | this commit | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
+| SSB-09D | 2a71113bba | Vendored WCSLIB behind the existing WCSLIB CMake variable contract |
