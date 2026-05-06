@@ -646,3 +646,4 @@ Append completed commits here as tickets land.
 | Ticket | Commit | Notes |
 | --- | --- | --- |
 | SSB-00 | this commit | Added runtime contract baseline, verifier, Zig step, and launch-smoke gate |
+| SSB-01 | this commit | Added report-mode KDE-free gate with optional fail mode |

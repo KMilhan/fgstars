@@ -108,6 +108,9 @@ pub fn build(b: *std.Build) void {
     const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
     runtime_contract_step.dependOn(&runtime_contract_cmd.step);
 
+    const kde_free_step = b.step("check-kde-free", "Report KDE Framework usage in the current Star Studio target surface");
+    kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh" }).step);
+
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
     clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "rm -rf \"{s}\" .zig-cache zig-out",
