@@ -24,6 +24,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include <memory>
@@ -178,6 +179,19 @@ void TestStarStudioProduct::exposesImageWorkspaceFirst()
 
     QCOMPARE(window.objectName(), QStringLiteral("starStudioShell"));
     QCOMPARE(window.windowTitle(), QStringLiteral("Star Studio"));
+
+    auto *header = window.findChild<QFrame *>(QStringLiteral("starStudioWindowHeaderBar"));
+    QVERIFY(header != nullptr);
+    QCOMPARE(header->accessibleName(), QStringLiteral("Star Studio window header"));
+
+    auto *shellTitle = window.findChild<QLabel *>(QStringLiteral("starStudioWindowTitleL"));
+    QVERIFY(shellTitle != nullptr);
+    QCOMPARE(shellTitle->text(), QStringLiteral("Star Studio"));
+    QCOMPARE(shellTitle->accessibleName(), QStringLiteral("Star Studio"));
+
+    auto *closeButton = window.findChild<QToolButton *>(QStringLiteral("starStudioWindowCloseB"));
+    QVERIFY(closeButton != nullptr);
+    QCOMPARE(closeButton->accessibleName(), QStringLiteral("Close"));
 
     auto *workspace = window.findChild<QFrame *>(QStringLiteral("starStudioImageWorkspace"));
     QVERIFY(workspace != nullptr);
