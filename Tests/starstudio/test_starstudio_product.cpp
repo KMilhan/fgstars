@@ -188,6 +188,7 @@ void TestStarStudioProduct::exposesImageWorkspaceFirst()
     QVERIFY(shellTitle != nullptr);
     QCOMPARE(shellTitle->text(), QStringLiteral("Star Studio"));
     QCOMPARE(shellTitle->accessibleName(), QStringLiteral("Star Studio"));
+    QVERIFY(shellTitle->testAttribute(Qt::WA_TransparentForMouseEvents));
 
     auto *closeButton = window.findChild<QToolButton *>(QStringLiteral("starStudioWindowCloseB"));
     QVERIFY(closeButton != nullptr);
