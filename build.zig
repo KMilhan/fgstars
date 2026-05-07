@@ -292,6 +292,10 @@ pub fn build(b: *std.Build) void {
     release_step.dependOn(&release_runtime_surface_cmd.step);
     release_step.dependOn(kde_free_step);
 
+    const clean_kde_free_build_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_clean_kde_free_build.sh" });
+    const clean_kde_free_build_step = b.step("clean-kde-free-build", "Build Star Studio from a clean checkout on a KDE-free host");
+    clean_kde_free_build_step.dependOn(&clean_kde_free_build_cmd.step);
+
     const completion_evidence_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_completion_evidence.sh" });
     completion_evidence_cmd.step.dependOn(release_step);
     const completion_evidence_step = b.step("completion-evidence", "Run the final Star Studio self-sufficient build evidence gate");

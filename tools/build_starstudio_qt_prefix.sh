@@ -10,8 +10,10 @@ source_root=${3:-.zig-cache/qt-src}
 
 qtbase_source="${source_root}/qtbase"
 qtsvg_source="${source_root}/qtsvg"
+qtwayland_source="${source_root}/qtwayland"
 qtbase_build="${build_root}/qtbase"
 qtsvg_build="${build_root}/qtsvg"
+qtwayland_build="${build_root}/qtwayland"
 absolute_prefix=$(realpath -m "$prefix")
 configure_stamp="${qtbase_build}/starstudio-configure-args.txt"
 
@@ -57,11 +59,18 @@ if [[ ! -f "${qtsvg_source}/CMakeLists.txt" ]]; then
     exit 1
 fi
 
+if [[ ! -f "${qtwayland_source}/CMakeLists.txt" ]]; then
+    printf 'missing_qtwayland_source=%s\n' "${qtwayland_source}/CMakeLists.txt" >&2
+    exit 1
+fi
+
 printf 'qt_prefix=starstudio\n'
 printf 'qtbase_source=%s\n' "$qtbase_source"
 printf 'qtsvg_source=%s\n' "$qtsvg_source"
+printf 'qtwayland_source=%s\n' "$qtwayland_source"
 printf 'qtbase_build=%s\n' "$qtbase_build"
 printf 'qtsvg_build=%s\n' "$qtsvg_build"
+printf 'qtwayland_build=%s\n' "$qtwayland_build"
 printf 'qt_prefix_dir=%s\n' "$absolute_prefix"
 
 mkdir -p "$qtbase_build"
@@ -70,7 +79,7 @@ desired_configure_args=$(printf '%s\n' "${qtbase_configure_args[@]}")
 if [[ -f "${qtbase_build}/CMakeCache.txt" ]] \
    && [[ ! -f "$configure_stamp" || "$(cat "$configure_stamp")" != "$desired_configure_args" ]]; then
     printf 'qt_prefix_reconfigure=configure_args_changed\n'
-    rm -rf "$qtbase_build" "$qtsvg_build" "$absolute_prefix"
+    rm -rf "$qtbase_build" "$qtsvg_build" "$qtwayland_build" "$absolute_prefix"
     mkdir -p "$qtbase_build"
 fi
 
@@ -85,22 +94,32 @@ fi
 cmake --build "$qtbase_build" --parallel "$(nproc)"
 cmake --install "$qtbase_build"
 
-mkdir -p "$qtsvg_build"
+build_qt_module() {
+    local module_name=$1
+    local module_source=$2
+    local module_build=$3
 
-if [[ ! -f "${qtsvg_build}/CMakeCache.txt" ]]; then
-    (
-        cd "$qtsvg_build"
-        "${absolute_prefix}/bin/qt-configure-module" "${REPO_ROOT}/${qtsvg_source}" \
-            -- \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DQT_BUILD_EXAMPLES=OFF \
-            -DQT_BUILD_TESTS=OFF \
-            -DWARNINGS_ARE_ERRORS=ON
-    )
-fi
+    mkdir -p "$module_build"
 
-cmake --build "$qtsvg_build" --parallel "$(nproc)"
-cmake --install "$qtsvg_build"
+    if [[ ! -f "${module_build}/CMakeCache.txt" ]]; then
+        (
+            cd "$module_build"
+            "${absolute_prefix}/bin/qt-configure-module" "${REPO_ROOT}/${module_source}" \
+                -- \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DQT_BUILD_EXAMPLES=OFF \
+                -DQT_BUILD_TESTS=OFF \
+                -DWARNINGS_ARE_ERRORS=ON
+        )
+    fi
+
+    cmake --build "$module_build" --parallel "$(nproc)"
+    cmake --install "$module_build"
+    printf 'qt_prefix_module=%s\n' "$module_name"
+}
+
+build_qt_module qtsvg "$qtsvg_source" "$qtsvg_build"
+build_qt_module qtwayland "$qtwayland_source" "$qtwayland_build"
 
 required_outputs=(
     "${absolute_prefix}/lib/cmake/Qt6/Qt6Config.cmake"

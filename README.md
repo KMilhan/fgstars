@@ -55,7 +55,7 @@ distribution package names.
 Zig is the primary local build driver. CMake remains as the legacy backend for
 Qt/KDE generated code while Star Studio moves native build ownership one
 boundary at a time. The executable is copied to `zig-out/bin/starstudio`, and
-the inherited astronomy runtime data is copied to `zig-out/share/kstars`;
+the inherited astronomy runtime data is copied to `zig-out/share/starstudio`;
 CMake intermediates stay under `.zig-cache/`.
 
 Typical local build:
@@ -80,11 +80,24 @@ zig build check
 zig build install
 zig build legacy-install
 zig build native-scout
+zig build release
+zig build completion-evidence
 ```
 
 The root `Makefile` is a compatibility layer for familiar commands such as
 `make build`, `make test`, and `make install`; those targets delegate to
 `zig build`.
+
+The clean-checkout KDE-free proof is separate from normal host development
+because developer machines may have KDE Frameworks installed for the legacy
+backend:
+
+```bash
+zig build clean-kde-free-build
+```
+
+Run that gate inside a host or container where `ldconfig -p` reports no
+`libKF6` or `libKF5` libraries.
 
 ## Testing
 

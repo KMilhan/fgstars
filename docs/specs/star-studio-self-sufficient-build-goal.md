@@ -161,6 +161,7 @@ Run these when the relevant steps exist:
 zig build check-kde-free
 zig build release
 zig build completion-evidence
+zig build clean-kde-free-build
 ldd zig-out/bin/starstudio
 ```
 
@@ -216,6 +217,8 @@ Pause and update the plan before continuing if:
 The `/goal` is complete only when:
 
 - `zig build` succeeds from a clean checkout without system KDE Frameworks
+- `zig build clean-kde-free-build` passes inside a host or container where
+  `ldconfig -p` reports no `libKF6` or `libKF5` libraries
 - `zig build check-kde-free` fails on any KDE include or `KF6::` link in the
   Star Studio target
 - `zig build test-ui` passes with non-headless UI execution

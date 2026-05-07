@@ -5,6 +5,7 @@ Use topic plan documents under `docs/specs/` as the repository's issue-tracker r
 When executing a documented plan, update the plan's progress log as commits land instead of relying on external issue comments
 When a documented plan changes while you work, update that plan in the same change: add newly discovered next tasks, delete tasks that are no longer needed, revise dependencies and gates that no longer match the code, and keep the next actionable ticket clear before ending the turn
 Use `zig build` as the primary developer build entry point; CMake is the legacy backend for Qt/KDE generated code and should stay behind Zig or Make compatibility targets unless a task explicitly requires direct CMake inspection
+For self-sufficient Star Studio build work, keep `zig build clean-kde-free-build` as the clean-checkout proof and run it only inside a host or container without system `libKF6`/`libKF5`
 Treat all compiler warnings as errors
 When C++26 and Qt6 expose a compiler warning in touched code, fix the code or the type/include boundary that caused it; do not add broad warning suppressions or downgrade the language standard
 For this repository, all commits must use gitmoji prefixes regardless of upstream conventions

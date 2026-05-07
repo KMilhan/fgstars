@@ -1171,6 +1171,19 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   evidence. The gate must also launch `zig-out/bin/starstudio` under Xvfb and
   fail on missing data, platform plugin, shell-integration, font, or KStars
   setup regressions.
+- Land `SSB-12.22` by removing Qt Wayland cache reliance from the repository
+  Qt prefix. The prefix builder must configure, build, install, and verify
+  `qtwayland` from `third_party/qt` sources whenever a clean Zig cache is used.
+- Land `SSB-12.23` by adding a clean-checkout KDE-free build gate. The gate
+  must refuse hosts that already provide `libKF6` or `libKF5`, archive the
+  current commit into a fresh worktree, run plain `zig build`, and fail if the
+  legacy CMake cache, KDE build logs, or KDE runtime links appear.
+- Land `SSB-12.24` by removing the final release gate's dependency on the
+  top-level legacy Ninja graph for the vendored INDI runtime. On the current
+  host, CMake 4.3.2 plus Ninja 1.13.2 aborts with a libstdc++ vector assertion
+  when asked to build `kstars_indi_test_runtime`, even though the already
+  configured INDI runtime build directory can build, install, and pass
+  `tools/eval_vendored_indi_runtime.sh` directly.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1219,6 +1232,7 @@ ldd zig-out/bin/starstudio
 xvfb-run -a timeout 15s zig-out/bin/starstudio
 zig build test-ui
 zig build completion-evidence
+zig build clean-kde-free-build
 ```
 
 ## Dependency Policy
@@ -1341,4 +1355,7 @@ Append completed commits here as tickets land.
 | SSB-12.18 | 3574985 | Omitted XCB OpenGL integration plugins from the default portable bundle |
 | SSB-12.19 | 49ba8b0 | Bundled Qt Wayland xdg-shell integration for GNOME Wayland launches |
 | SSB-12.20 | 3bf7d5c | Vendored Adwaita Fonts for the portable Qt font directory |
-| SSB-12.21 | this commit | Added and ran the final self-sufficient build completion evidence gate |
+| SSB-12.21 | a2a5a75d6e | Added and ran the final self-sufficient build completion evidence gate |
+| SSB-12.22 | pending | Made Qt Wayland an explicit repository-owned Qt prefix build module |
+| SSB-12.23 | pending | Added a clean-checkout KDE-free Zig build evidence gate |
+| SSB-12.24 | pending | Remove the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
