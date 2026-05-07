@@ -6,12 +6,14 @@
 
 #include "runtime.h"
 #include "shellwindow.h"
+#include "style.h"
 
 #include <QApplication>
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
+    StarStudio::applyApplicationStyle(app);
     StarStudio::applyRuntimeState(app, StarStudio::defaultRuntimeState());
 
     StarStudio::ShellWindow window;

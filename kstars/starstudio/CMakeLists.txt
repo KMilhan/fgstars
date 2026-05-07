@@ -54,12 +54,19 @@ add_library(starstudio_assets STATIC
 target_include_directories(starstudio_assets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(starstudio_assets PUBLIC Qt::Core starstudio_runtime starstudio_translation)
 
+add_library(starstudio_style STATIC
+    style.cpp
+    style.h
+)
+target_include_directories(starstudio_style PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_style PUBLIC Qt::Widgets)
+
 add_library(starstudio_ui STATIC
     workspace.cpp
     workspace.h
 )
 target_include_directories(starstudio_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_assets starstudio_astro starstudio_capture starstudio_devices starstudio_feedback starstudio_settings starstudio_translation)
+target_link_libraries(starstudio_ui PUBLIC Qt::Widgets starstudio_assets starstudio_astro starstudio_capture starstudio_devices starstudio_feedback starstudio_settings starstudio_style starstudio_translation)
 
 add_library(starstudio_shell STATIC
     shellwindow.cpp
@@ -69,4 +76,4 @@ target_include_directories(starstudio_shell PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_link_libraries(starstudio_shell PUBLIC Qt::Widgets starstudio_runtime starstudio_ui)
 
 add_executable(starstudio main.cpp)
-target_link_libraries(starstudio starstudio_runtime starstudio_shell)
+target_link_libraries(starstudio starstudio_runtime starstudio_shell starstudio_style)

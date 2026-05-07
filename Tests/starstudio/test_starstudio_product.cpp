@@ -12,6 +12,7 @@
 #include "starstudio/runtime.h"
 #include "starstudio/settings.h"
 #include "starstudio/shellwindow.h"
+#include "starstudio/style.h"
 #include "starstudio/translation.h"
 
 #include <QApplication>
@@ -40,6 +41,7 @@ class TestStarStudioProduct : public QObject
         void keepsVisibleTextOnQtTranslationBoundary();
         void settingsPersistAcrossTwoLaunches();
         void feedbackUsesStarStudioLanguage();
+        void appliesAdwaitaAdjacentStyle();
         void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
         void coreModelsStayStarStudioOwned();
         void resolvesRuntimeDataInsideProductBoundary();
@@ -115,6 +117,19 @@ void TestStarStudioProduct::feedbackUsesStarStudioLanguage()
     QVERIFY(dialog->informativeText().contains(QStringLiteral("Next step")));
 }
 
+void TestStarStudioProduct::appliesAdwaitaAdjacentStyle()
+{
+    auto *app = qobject_cast<QApplication *>(QCoreApplication::instance());
+    QVERIFY(app != nullptr);
+
+    StarStudio::applyApplicationStyle(*app);
+
+    QCOMPARE(app->style()->objectName(), QStringLiteral("fusion"));
+    QCOMPARE(app->palette().color(QPalette::Window), QColor(30, 30, 34));
+    QVERIFY(app->styleSheet().contains(QStringLiteral("starStudioImageWorkspace")));
+    QVERIFY(app->styleSheet().contains(QStringLiteral("starStudioCapturePreviewB")));
+}
+
 void TestStarStudioProduct::catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch()
 {
     QTemporaryDir bundleRoot;
@@ -183,19 +198,8 @@ void TestStarStudioProduct::exposesImageWorkspaceFirst()
     QCOMPARE(window.objectName(), QStringLiteral("starStudioShell"));
     QCOMPARE(window.windowTitle(), QStringLiteral("Star Studio"));
 
-    auto *header = window.findChild<QFrame *>(QStringLiteral("starStudioWindowHeaderBar"));
-    QVERIFY(header != nullptr);
-    QCOMPARE(header->accessibleName(), QStringLiteral("Star Studio window header"));
-
-    auto *shellTitle = window.findChild<QLabel *>(QStringLiteral("starStudioWindowTitleL"));
-    QVERIFY(shellTitle != nullptr);
-    QCOMPARE(shellTitle->text(), QStringLiteral("Star Studio"));
-    QCOMPARE(shellTitle->accessibleName(), QStringLiteral("Star Studio"));
-    QVERIFY(shellTitle->testAttribute(Qt::WA_TransparentForMouseEvents));
-
-    auto *closeButton = window.findChild<QToolButton *>(QStringLiteral("starStudioWindowCloseB"));
-    QVERIFY(closeButton != nullptr);
-    QCOMPARE(closeButton->accessibleName(), QStringLiteral("Close"));
+    QVERIFY(window.findChild<QFrame *>(QStringLiteral("starStudioWindowHeaderBar")) == nullptr);
+    QVERIFY(window.findChild<QToolButton *>(QStringLiteral("starStudioWindowCloseB")) == nullptr);
 
     auto *workspace = window.findChild<QFrame *>(QStringLiteral("starStudioImageWorkspace"));
     QVERIFY(workspace != nullptr);

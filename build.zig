@@ -163,6 +163,7 @@ pub fn build(b: *std.Build) void {
             "runtime.cpp",
             "settings.cpp",
             "shellwindow.cpp",
+            "style.cpp",
             "translation.cpp",
             "workspace.cpp",
         },
