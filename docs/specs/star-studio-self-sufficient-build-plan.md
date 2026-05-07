@@ -1356,6 +1356,6 @@ Append completed commits here as tickets land.
 | SSB-12.19 | 49ba8b0 | Bundled Qt Wayland xdg-shell integration for GNOME Wayland launches |
 | SSB-12.20 | 3bf7d5c | Vendored Adwaita Fonts for the portable Qt font directory |
 | SSB-12.21 | a2a5a75d6e | Added and ran the final self-sufficient build completion evidence gate |
-| SSB-12.22 | pending | Made Qt Wayland an explicit repository-owned Qt prefix build module |
-| SSB-12.23 | pending | Added a clean-checkout KDE-free Zig build evidence gate |
+| SSB-12.22 | be7d15a4f | Made Qt Wayland an explicit repository-owned Qt prefix build module |
+| SSB-12.23 | be7d15a4f | Added a clean-checkout KDE-free Zig build evidence gate |
 | SSB-12.24 | pending | Remove the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
