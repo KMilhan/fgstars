@@ -1187,6 +1187,11 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   dependency on the top-level legacy Ninja graph. The acceptance runner now
   prepares its small legacy UI test binaries through a separate Makefiles build
   directory before running the existing CTest and GNOME HIG checks.
+- Land `SSB-12.26` by narrowing the clean-checkout KDE-free log guard so Qt's
+  own bundled `Qt6/3rdparty/extra-cmake-modules` install log is not treated as
+  a KDE Frameworks regression. The gate must still fail on `Found KF6`,
+  `libKF6`, `KDE Frameworks`, legacy setup dialogs, and any other unbundled ECM
+  evidence outside the Qt-owned prefix.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1363,3 +1368,4 @@ Append completed commits here as tickets land.
 | SSB-12.23 | be7d15a4f | Added a clean-checkout KDE-free Zig build evidence gate |
 | SSB-12.24 | 2738595d | Removed the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
 | SSB-12.25 | 2738595d | Removed the UI acceptance gate's remaining top-level legacy Ninja dependency |
+| SSB-12.26 | c856b83b | Refined the clean-checkout KDE-free log guard and passed it in an Arch container |
