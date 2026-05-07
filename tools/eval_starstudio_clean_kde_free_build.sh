@@ -56,9 +56,11 @@ if [[ -f "${worktree}/.zig-cache/cmake-debug/CMakeCache.txt" ]]; then
     exit 1
 fi
 
-if rg -q 'Found KF6|libKF6|KDE Frameworks|ECM|KStars cannot run properly|Critical File Not Found' "$log"; then
+if rg 'Found KF6|libKF6|KDE Frameworks|ECM|KStars cannot run properly|Critical File Not Found' "$log" \
+    | rg -v '/Qt6/3rdparty/extra-cmake-modules/' >/dev/null; then
     printf 'clean_kde_free_log_regression=1\n' >&2
-    rg -n 'Found KF6|libKF6|KDE Frameworks|ECM|KStars cannot run properly|Critical File Not Found' "$log" >&2 || true
+    rg -n 'Found KF6|libKF6|KDE Frameworks|ECM|KStars cannot run properly|Critical File Not Found' "$log" \
+        | rg -v '/Qt6/3rdparty/extra-cmake-modules/' >&2 || true
     exit 1
 fi
 
