@@ -5,6 +5,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/build-tests"}
+ACCEPTANCE_BUILD_DIR=${STARSTUDIO_ACCEPTANCE_BUILD_DIR:-"${REPO_ROOT}/.zig-cache/starstudio-acceptance-makefiles"}
 
 STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|StarStudioAssets|StarStudioCoreSplit|TestStarStudioSmoke|TestStarStudioTargetFinderJourney|TestStarStudioCenterTargetJourney|TestStarStudioShellJourney|TestStarStudioEssentialSimulator|TestStarStudioEssentialSimulatorCombinations|TestStarStudioFailureStates|TestStarStudioTargetVisibilityFailure)$'
 STARSTUDIO_UI_FOREGROUND=${STARSTUDIO_UI_FOREGROUND:-0}
@@ -19,7 +20,24 @@ if [[ -d "${REPO_ROOT}/zig-out/lib/fonts" ]]; then
     export QT_QPA_FONTDIR="${REPO_ROOT}/zig-out/lib/fonts"
 fi
 
-cmake --build "${BUILD_DIR}" --target test_starstudio_product test_starstudio_smoke test_starstudio_targetfinder starstudio -- -j"$(nproc)"
+if [[ -f "${ACCEPTANCE_BUILD_DIR}/CMakeCache.txt" ]] \
+   && ! rg -q '^CMAKE_GENERATOR:INTERNAL=Unix Makefiles$' "${ACCEPTANCE_BUILD_DIR}/CMakeCache.txt"; then
+    rm -rf "${ACCEPTANCE_BUILD_DIR}"
+fi
+
+cmake -S "${REPO_ROOT}" -B "${ACCEPTANCE_BUILD_DIR}" -G "Unix Makefiles" \
+    -DCMAKE_BUILD_TYPE=Debug \
+    -DFIX_WARNINGS=ON \
+    -DBUILD_TESTING=ON
+
+cmake --build "${ACCEPTANCE_BUILD_DIR}" --target \
+    test_starstudio_product \
+    test_starstudio_smoke \
+    test_starstudio_targetfinder \
+    starstudio \
+    -- -j"$(nproc)"
+
+BUILD_DIR="${ACCEPTANCE_BUILD_DIR}"
 
 run_acceptance() {
     ctest --test-dir "${BUILD_DIR}" -R "${STARSTUDIO_REGEX}" --output-on-failure

@@ -81,15 +81,10 @@ pub fn build(b: *std.Build) void {
         "BUILD_DIR=\"{s}\" scripts/eval_starstudio_acceptance.sh",
         .{build_dir},
     ) });
-    ui_cmd.step.dependOn(&cmake_build_cmd.step);
     const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
     ui_step.dependOn(&ui_cmd.step);
 
-    const indi_runtime_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --build \"{s}\" --target kstars_indi_test_runtime -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_indi_runtime.sh",
-        .{ build_dir, build_dir },
-    ) });
-    indi_runtime_cmd.step.dependOn(&configure_cmd.step);
+    const indi_runtime_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_indi_runtime.sh", build_dir });
     const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
     indi_runtime_step.dependOn(&indi_runtime_cmd.step);
     const indi_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_indi_runtime.sh", ".zig-cache/cmake-debug/submodules/indi-runtime/install", "zig-out" });

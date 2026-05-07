@@ -1179,11 +1179,14 @@ KDE Frameworks, INDI runtime, or Qt plugins.
   current commit into a fresh worktree, run plain `zig build`, and fail if the
   legacy CMake cache, KDE build logs, or KDE runtime links appear.
 - Land `SSB-12.24` by removing the final release gate's dependency on the
-  top-level legacy Ninja graph for the vendored INDI runtime. On the current
-  host, CMake 4.3.2 plus Ninja 1.13.2 aborts with a libstdc++ vector assertion
-  when asked to build `kstars_indi_test_runtime`, even though the already
-  configured INDI runtime build directory can build, install, and pass
-  `tools/eval_vendored_indi_runtime.sh` directly.
+  top-level legacy Ninja graph for the vendored INDI runtime. The release gate
+  now builds only the required vendored dependency targets through a separate
+  Makefiles build directory, configures `submodules/indi` directly, installs
+  the simulator runtime, and runs `tools/eval_vendored_indi_runtime.sh`.
+- Land `SSB-12.25` by removing the non-headless Star Studio acceptance gate's
+  dependency on the top-level legacy Ninja graph. The acceptance runner now
+  prepares its small legacy UI test binaries through a separate Makefiles build
+  directory before running the existing CTest and GNOME HIG checks.
 - Add `zig build release`.
 - Produce a deterministic portable layout:
 
@@ -1358,4 +1361,5 @@ Append completed commits here as tickets land.
 | SSB-12.21 | a2a5a75d6e | Added and ran the final self-sufficient build completion evidence gate |
 | SSB-12.22 | be7d15a4f | Made Qt Wayland an explicit repository-owned Qt prefix build module |
 | SSB-12.23 | be7d15a4f | Added a clean-checkout KDE-free Zig build evidence gate |
-| SSB-12.24 | pending | Remove the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
+| SSB-12.24 | 8a57c2c8 | Removed the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
+| SSB-12.25 | 8a57c2c8 | Removed the UI acceptance gate's remaining top-level legacy Ninja dependency |
