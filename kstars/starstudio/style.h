@@ -10,5 +10,6 @@ class QApplication;
 
 namespace StarStudio
 {
+void configureNativeIntegration();
 void applyApplicationStyle(QApplication &app);
 }

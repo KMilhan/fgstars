@@ -16,6 +16,7 @@
 #include "starstudio/translation.h"
 
 #include <QApplication>
+#include <QByteArray>
 #include <QDir>
 #include <QFile>
 #include <QFrame>
@@ -41,7 +42,7 @@ class TestStarStudioProduct : public QObject
         void keepsVisibleTextOnQtTranslationBoundary();
         void settingsPersistAcrossTwoLaunches();
         void feedbackUsesStarStudioLanguage();
-        void appliesAdwaitaAdjacentStyle();
+        void usesNativeGnomeIntegration();
         void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
         void coreModelsStayStarStudioOwned();
         void resolvesRuntimeDataInsideProductBoundary();
@@ -117,17 +118,17 @@ void TestStarStudioProduct::feedbackUsesStarStudioLanguage()
     QVERIFY(dialog->informativeText().contains(QStringLiteral("Next step")));
 }
 
-void TestStarStudioProduct::appliesAdwaitaAdjacentStyle()
+void TestStarStudioProduct::usesNativeGnomeIntegration()
 {
     auto *app = qobject_cast<QApplication *>(QCoreApplication::instance());
     QVERIFY(app != nullptr);
 
     StarStudio::applyApplicationStyle(*app);
 
-    QCOMPARE(app->style()->objectName(), QStringLiteral("fusion"));
-    QCOMPARE(app->palette().color(QPalette::Window), QColor(30, 30, 34));
-    QVERIFY(app->styleSheet().contains(QStringLiteral("starStudioImageWorkspace")));
-    QVERIFY(app->styleSheet().contains(QStringLiteral("starStudioCapturePreviewB")));
+    QCOMPARE(qgetenv("QT_QPA_PLATFORMTHEME"), QByteArray("xdgdesktopportal"));
+    QCOMPARE(qgetenv("QT_WAYLAND_DECORATION"), QByteArray("adwaita"));
+    QCOMPARE(app->property("starStudioNativeIntegration").toBool(), true);
+    QVERIFY(app->styleSheet().isEmpty());
 }
 
 void TestStarStudioProduct::catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch()
@@ -379,6 +380,40 @@ void TestStarStudioProduct::capturesProductShell()
     QVERIFY(pixmap.save(screenshotPath));
 }
 
-QTEST_MAIN(TestStarStudioProduct)
+int main(int argc, char *argv[])
+{
+    const auto originalPlatformTheme = qgetenv("QT_QPA_PLATFORMTHEME");
+    const auto originalWaylandDecoration = qgetenv("QT_WAYLAND_DECORATION");
+    const auto hadPlatformTheme = qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
+    const auto hadWaylandDecoration = qEnvironmentVariableIsSet("QT_WAYLAND_DECORATION");
+
+    qunsetenv("QT_QPA_PLATFORMTHEME");
+    qunsetenv("QT_WAYLAND_DECORATION");
+    StarStudio::configureNativeIntegration();
+
+    QApplication app(argc, argv);
+    TestStarStudioProduct test;
+    const auto result = QTest::qExec(&test, argc, argv);
+
+    if (hadPlatformTheme)
+    {
+        qputenv("QT_QPA_PLATFORMTHEME", originalPlatformTheme);
+    }
+    else
+    {
+        qunsetenv("QT_QPA_PLATFORMTHEME");
+    }
+
+    if (hadWaylandDecoration)
+    {
+        qputenv("QT_WAYLAND_DECORATION", originalWaylandDecoration);
+    }
+    else
+    {
+        qunsetenv("QT_WAYLAND_DECORATION");
+    }
+
+    return result;
+}
 
 #include "test_starstudio_product.moc"

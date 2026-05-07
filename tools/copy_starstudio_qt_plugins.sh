@@ -57,7 +57,13 @@ required_plugins=(
     imageformats/libqjpeg.so
     imageformats/libqsvg.so
     iconengines/libqsvgicon.so
+    platformthemes/libqxdgdesktopportal.so
     sqldrivers/libqsqlite.so
+    wayland-graphics-integration-client/libdmabuf-server.so
+    wayland-graphics-integration-client/libdrm-egl-server.so
+    wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
+    wayland-graphics-integration-client/libshm-emulation-server.so
+    wayland-decoration-client/libadwaita.so
     wayland-shell-integration/libxdg-shell.so
 )
 

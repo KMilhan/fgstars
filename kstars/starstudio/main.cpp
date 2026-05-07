@@ -12,6 +12,8 @@
 
 int main(int argc, char *argv[])
 {
+    StarStudio::configureNativeIntegration();
+
     QApplication app(argc, argv);
     StarStudio::applyApplicationStyle(app);
     StarStudio::applyRuntimeState(app, StarStudio::defaultRuntimeState());
