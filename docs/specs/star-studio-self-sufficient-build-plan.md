@@ -1342,6 +1342,7 @@ Append completed commits here as tickets land.
 | SSB-10D.6 | 155c587d60 | Promoted the default Zig product and runtime gates to the repository-owned Qt prefix path |
 | SSB-11.0 | 102998062e | Added an opt-in Zig Compile product graph for the Star Studio Qt-only shell |
 | SSB-11.1 | a29225c7e0 | Promoted the default Star Studio product path to the Zig Compile output |
+| SSB-11.2 | this commit | Removed legacy CMake product reuse from default Make/Zig runtime bundle paths and reused completed Qt prefixes without invoking CMake |
 | SSB-12.0 | 5a8d6b57cc | Added the first portable bundle gate with local Qt libraries and Star Studio runtime data |
 | SSB-12.1 | be51a041de | Bundled the vendored INDI simulator runtime into the portable release layout |
 | SSB-12.2 | 33a127a84 | Pointed the bundled INDI runtime at repo-owned astronomy/image archives and added system-link regression gates |

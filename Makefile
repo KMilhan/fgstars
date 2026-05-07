@@ -8,15 +8,16 @@ CMAKE_ARGS ?=
 INSTALL_ARGS ?=
 CTEST_ARGS ?=
 ZIG ?= zig
-ZIG_ARGS ?= -Dbuild-dir="$(BUILD_DIR)" -Dbuild-type="$(BUILD_TYPE)" -Dcmake-generator="$(CMAKE_GENERATOR)" -Dcmake-args="$(CMAKE_ARGS)" -Dinstall-args="$(INSTALL_ARGS)" -Dctest-args="$(CTEST_ARGS)"
+ZIG_ARGS ?=
+ZIG_LEGACY_ARGS ?= -Dbuild-dir="$(BUILD_DIR)" -Dbuild-type="$(BUILD_TYPE)" -Dcmake-generator="$(CMAKE_GENERATOR)" -Dcmake-args="$(CMAKE_ARGS)" -Dinstall-args="$(INSTALL_ARGS)" -Dctest-args="$(CTEST_ARGS)"
 
-.PHONY: help deps configure build install legacy-install run test test-ui release completion-evidence clean-kde-free-build format format-check check native-scout clean
+.PHONY: help deps configure build install legacy-install run test test-ui release completion-evidence clean-kde-free-build format format-check check native-scout qt-runtime-bundle clean
 
 help:
 	@printf '%s\n' 'Star Studio developer targets:'
 	@printf '%s\n' '  make deps          Install build dependencies for this distribution'
 	@printf '%s\n' '  make configure     Configure the legacy CMake backend through Zig'
-	@printf '%s\n' '  make build         Build the starstudio executable through Zig'
+	@printf '%s\n' '  make build         Build the starstudio executable with Zig Compile'
 	@printf '%s\n' '  make install       Copy the executable into the Zig install prefix'
 	@printf '%s\n' '  make legacy-install Run the legacy CMake install backend'
 	@printf '%s\n' '  make run           Run starstudio from the Zig install prefix'
@@ -29,13 +30,14 @@ help:
 	@printf '%s\n' '  make format-check  Check formatting without modifying files'
 	@printf '%s\n' '  make check         Run lightweight repository validation checks'
 	@printf '%s\n' '  make native-scout  Report the native Zig migration boundary'
+	@printf '%s\n' '  make qt-runtime-bundle Verify the bundled Qt runtime plugins'
 	@printf '%s\n' '  make clean         Remove Zig and CMake build outputs'
 
 deps:
 	bash scripts/ci_prepare_build_deps.sh
 
 configure:
-	$(ZIG) build configure $(ZIG_ARGS)
+	$(ZIG) build configure $(ZIG_LEGACY_ARGS)
 
 build:
 	$(ZIG) build starstudio $(ZIG_ARGS)
@@ -44,25 +46,25 @@ install:
 	$(ZIG) build install $(ZIG_ARGS)
 
 legacy-install:
-	$(ZIG) build legacy-install $(ZIG_ARGS)
+	$(ZIG) build legacy-install $(ZIG_LEGACY_ARGS)
 
 run:
 	$(ZIG) build run $(ZIG_ARGS)
 
 test:
-	$(ZIG) build test $(ZIG_ARGS)
+	$(ZIG) build test $(ZIG_LEGACY_ARGS)
 
 test-ui:
-	$(ZIG) build test-ui $(ZIG_ARGS)
+	$(ZIG) build test-ui $(ZIG_LEGACY_ARGS)
 
 release:
 	$(ZIG) build release $(ZIG_ARGS)
 
 completion-evidence:
-	$(ZIG) build completion-evidence $(ZIG_ARGS)
+	$(ZIG) build completion-evidence $(ZIG_LEGACY_ARGS)
 
 clean-kde-free-build:
-	$(ZIG) build clean-kde-free-build $(ZIG_ARGS)
+	$(ZIG) build clean-kde-free-build $(ZIG_LEGACY_ARGS)
 
 format:
 	$(ZIG) build format
@@ -76,5 +78,8 @@ check:
 native-scout:
 	$(ZIG) build native-scout
 
+qt-runtime-bundle:
+	$(ZIG) build qt-runtime-bundle $(ZIG_ARGS)
+
 clean:
-	$(ZIG) build clean $(ZIG_ARGS)
+	$(ZIG) build clean $(ZIG_LEGACY_ARGS)

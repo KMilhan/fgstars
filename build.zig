@@ -29,9 +29,6 @@ pub fn build(b: *std.Build) void {
     ) });
     cmake_build_cmd.step.dependOn(&configure_cmd.step);
 
-    const installed_binary = b.addInstallBinFile(b.path(b.fmt("{s}/bin/starstudio", .{build_dir})), "starstudio");
-    installed_binary.step.dependOn(&cmake_build_cmd.step);
-
     const installed_runtime_data = b.addInstallDirectory(.{
         .source_dir = b.path("kstars/data"),
         .install_dir = .prefix,
@@ -40,10 +37,6 @@ pub fn build(b: *std.Build) void {
     });
     const installed_qt_conf = b.addInstallBinFile(b.path("tools/starstudio-qt.conf"), "qt.conf");
     b.getInstallStep().dependOn(&installed_runtime_data.step);
-
-    const qt_plugin_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_plugins.sh", "zig-out/plugins" });
-    qt_plugin_bundle_cmd.step.dependOn(&installed_binary.step);
-    qt_plugin_bundle_cmd.step.dependOn(&installed_runtime_data.step);
 
     const configure_step = b.step("configure", "Configure the legacy CMake backend");
     configure_step.dependOn(&configure_cmd.step);
@@ -264,7 +257,7 @@ pub fn build(b: *std.Build) void {
     qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
 
     const qt_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh", "--fail-on-missing-bundle" });
-    qt_runtime_bundle_cmd.step.dependOn(&qt_plugin_bundle_cmd.step);
+    qt_runtime_bundle_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
     const qt_runtime_bundle_step = b.step("qt-runtime-bundle", "Verify the bundled Star Studio Qt runtime plugins");
     qt_runtime_bundle_step.dependOn(&qt_runtime_bundle_cmd.step);
 

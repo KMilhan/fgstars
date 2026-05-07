@@ -49,6 +49,46 @@ qtbase_configure_args=(
     -DFEATURE_zstd=OFF
 )
 
+required_outputs=(
+    "${absolute_prefix}/lib/cmake/Qt6/Qt6Config.cmake"
+    "${absolute_prefix}/lib/libQt6Core.so"
+    "${absolute_prefix}/lib/libQt6Gui.so"
+    "${absolute_prefix}/lib/libQt6Widgets.so"
+    "${absolute_prefix}/lib/libQt6Svg.so"
+    "${absolute_prefix}/lib/libQt6SvgWidgets.so"
+    "${absolute_prefix}/plugins/platforms/libqxcb.so"
+    "${absolute_prefix}/plugins/platforms/libqwayland.so"
+    "${absolute_prefix}/plugins/wayland-shell-integration/libxdg-shell.so"
+    "${absolute_prefix}/plugins/imageformats/libqgif.so"
+    "${absolute_prefix}/plugins/imageformats/libqico.so"
+    "${absolute_prefix}/plugins/imageformats/libqjpeg.so"
+    "${absolute_prefix}/plugins/imageformats/libqsvg.so"
+    "${absolute_prefix}/plugins/iconengines/libqsvgicon.so"
+    "${absolute_prefix}/plugins/sqldrivers/libqsqlite.so"
+    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-egl-integration.so"
+    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-glx-integration.so"
+)
+
+all_required_outputs_present() {
+    local required_output
+
+    for required_output in "${required_outputs[@]}"; do
+        if [[ ! -e "$required_output" ]]; then
+            return 1
+        fi
+    done
+
+    return 0
+}
+
+print_required_outputs() {
+    local required_output
+
+    for required_output in "${required_outputs[@]}"; do
+        printf 'qt_prefix_output=%s\n' "$required_output"
+    done
+}
+
 if [[ ! -x "${qtbase_source}/configure" ]]; then
     printf 'missing_qtbase_configure=%s\n' "${qtbase_source}/configure" >&2
     exit 1
@@ -76,6 +116,14 @@ printf 'qt_prefix_dir=%s\n' "$absolute_prefix"
 mkdir -p "$qtbase_build"
 
 desired_configure_args=$(printf '%s\n' "${qtbase_configure_args[@]}")
+if [[ -f "${qtbase_build}/CMakeCache.txt" ]] \
+   && [[ -f "$configure_stamp" && "$(cat "$configure_stamp")" == "$desired_configure_args" ]] \
+   && all_required_outputs_present; then
+    printf 'qt_prefix_status=reuse\n'
+    print_required_outputs
+    exit 0
+fi
+
 if [[ -f "${qtbase_build}/CMakeCache.txt" ]] \
    && [[ ! -f "$configure_stamp" || "$(cat "$configure_stamp")" != "$desired_configure_args" ]]; then
     printf 'qt_prefix_reconfigure=configure_args_changed\n'
@@ -120,26 +168,6 @@ build_qt_module() {
 
 build_qt_module qtsvg "$qtsvg_source" "$qtsvg_build"
 build_qt_module qtwayland "$qtwayland_source" "$qtwayland_build"
-
-required_outputs=(
-    "${absolute_prefix}/lib/cmake/Qt6/Qt6Config.cmake"
-    "${absolute_prefix}/lib/libQt6Core.so"
-    "${absolute_prefix}/lib/libQt6Gui.so"
-    "${absolute_prefix}/lib/libQt6Widgets.so"
-    "${absolute_prefix}/lib/libQt6Svg.so"
-    "${absolute_prefix}/lib/libQt6SvgWidgets.so"
-    "${absolute_prefix}/plugins/platforms/libqxcb.so"
-    "${absolute_prefix}/plugins/platforms/libqwayland.so"
-    "${absolute_prefix}/plugins/wayland-shell-integration/libxdg-shell.so"
-    "${absolute_prefix}/plugins/imageformats/libqgif.so"
-    "${absolute_prefix}/plugins/imageformats/libqico.so"
-    "${absolute_prefix}/plugins/imageformats/libqjpeg.so"
-    "${absolute_prefix}/plugins/imageformats/libqsvg.so"
-    "${absolute_prefix}/plugins/iconengines/libqsvgicon.so"
-    "${absolute_prefix}/plugins/sqldrivers/libqsqlite.so"
-    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-egl-integration.so"
-    "${absolute_prefix}/plugins/xcbglintegrations/libqxcb-glx-integration.so"
-)
 
 for required_output in "${required_outputs[@]}"; do
     if [[ ! -e "$required_output" ]]; then
