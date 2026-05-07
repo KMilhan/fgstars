@@ -1361,5 +1361,5 @@ Append completed commits here as tickets land.
 | SSB-12.21 | a2a5a75d6e | Added and ran the final self-sufficient build completion evidence gate |
 | SSB-12.22 | be7d15a4f | Made Qt Wayland an explicit repository-owned Qt prefix build module |
 | SSB-12.23 | be7d15a4f | Added a clean-checkout KDE-free Zig build evidence gate |
-| SSB-12.24 | 8a57c2c8 | Removed the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
-| SSB-12.25 | 8a57c2c8 | Removed the UI acceptance gate's remaining top-level legacy Ninja dependency |
+| SSB-12.24 | 2738595d | Removed the release gate's remaining top-level legacy Ninja dependency for vendored INDI |
+| SSB-12.25 | 2738595d | Removed the UI acceptance gate's remaining top-level legacy Ninja dependency |
