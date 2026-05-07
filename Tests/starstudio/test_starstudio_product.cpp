@@ -23,8 +23,10 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QtTest/QtTest>
 
 #include <memory>
@@ -42,6 +44,7 @@ class TestStarStudioProduct : public QObject
         void coreModelsStayStarStudioOwned();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
+        void primaryActionsUpdateShellState();
         void exposesDeviceConnectionSurface();
         void capturesProductShell();
 };
@@ -206,6 +209,113 @@ void TestStarStudioProduct::exposesImageWorkspaceFirst()
     auto *preview = window.findChild<QLabel *>(QStringLiteral("starStudioImagePreviewPlaceholder"));
     QVERIFY(preview != nullptr);
     QCOMPARE(preview->text(), QStringLiteral("No image loaded"));
+}
+
+void TestStarStudioProduct::primaryActionsUpdateShellState()
+{
+    StarStudio::ShellWindow window;
+
+    auto *findTarget = window.findChild<QPushButton *>(QStringLiteral("globalSearchB"));
+    auto *goToTarget = window.findChild<QPushButton *>(QStringLiteral("goToTargetB"));
+    auto *centerTarget = window.findChild<QPushButton *>(QStringLiteral("centerSelectedTargetB"));
+    auto *planTarget = window.findChild<QPushButton *>(QStringLiteral("addTargetPlanB"));
+    auto *capturePreview = window.findChild<QPushButton *>(QStringLiteral("starStudioCapturePreviewB"));
+    auto *startSequence = window.findChild<QPushButton *>(QStringLiteral("starStudioStartSequenceB"));
+    auto *starMap = window.findChild<QPushButton *>(QStringLiteral("openSkyMapB"));
+    auto *advanced = window.findChild<QPushButton *>(QStringLiteral("advancedEkosB"));
+    auto *connectDevices = window.findChild<QPushButton *>(QStringLiteral("starStudioConnectDevicesB"));
+    auto *addDevices = window.findChild<QPushButton *>(QStringLiteral("starStudioAddDeviceListB"));
+    auto *editDevices = window.findChild<QPushButton *>(QStringLiteral("starStudioEditDeviceListB"));
+    auto *details = window.findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
+
+    QVERIFY(findTarget != nullptr);
+    QVERIFY(goToTarget != nullptr);
+    QVERIFY(centerTarget != nullptr);
+    QVERIFY(planTarget != nullptr);
+    QVERIFY(capturePreview != nullptr);
+    QVERIFY(startSequence != nullptr);
+    QVERIFY(starMap != nullptr);
+    QVERIFY(advanced != nullptr);
+    QVERIFY(connectDevices != nullptr);
+    QVERIFY(addDevices != nullptr);
+    QVERIFY(editDevices != nullptr);
+    QVERIFY(details != nullptr);
+
+    auto *preview = window.findChild<QLabel *>(QStringLiteral("starStudioImagePreviewPlaceholder"));
+    auto *targetStatus = window.findChild<QLabel *>(QStringLiteral("starStudioTargetStatusL"));
+    auto *centerStatus = window.findChild<QLabel *>(QStringLiteral("starStudioCenterStatusL"));
+    auto *connectionState = window.findChild<QLabel *>(QStringLiteral("starStudioConnectionStateL"));
+    auto *feedback = window.findChild<QLabel *>(QStringLiteral("starStudioInlineFeedbackL"));
+    auto *workflow = window.findChild<QLabel *>(QStringLiteral("starStudioWorkflowL"));
+    auto *simulatorControls = window.findChild<QWidget *>(QStringLiteral("essentialSimulatorControlsW"));
+    auto *deviceDetails = window.findChild<QScrollArea *>(QStringLiteral("starStudioDeviceDetailsSA"));
+    auto *simulatorPanel = window.findChild<QFrame *>(QStringLiteral("essentialSimulatorPanel"));
+    auto *sessionPanel = window.findChild<QFrame *>(QStringLiteral("starStudioSessionPanel"));
+    auto *rightLayoutWidget = window.findChild<QWidget *>(QStringLiteral("rightLayoutWidget"));
+
+    QVERIFY(preview != nullptr);
+    QVERIFY(targetStatus != nullptr);
+    QVERIFY(centerStatus != nullptr);
+    QVERIFY(connectionState != nullptr);
+    QVERIFY(feedback != nullptr);
+    QVERIFY(workflow != nullptr);
+    QVERIFY(simulatorControls != nullptr);
+    QVERIFY(deviceDetails != nullptr);
+    QVERIFY(simulatorPanel != nullptr);
+    QVERIFY(sessionPanel != nullptr);
+    QVERIFY(rightLayoutWidget != nullptr);
+
+    auto *rightLayout = qobject_cast<QVBoxLayout *>(rightLayoutWidget->layout());
+    QVERIFY(rightLayout != nullptr);
+    QVERIFY(rightLayout->indexOf(simulatorPanel) < rightLayout->indexOf(sessionPanel));
+
+    QVERIFY(!goToTarget->isEnabled());
+    QVERIFY(!centerTarget->isEnabled());
+    QVERIFY(!planTarget->isEnabled());
+    QVERIFY(!capturePreview->isEnabled());
+    QVERIFY(!startSequence->isEnabled());
+
+    findTarget->click();
+    QVERIFY(targetStatus->text().contains(QStringLiteral("M42 Orion Nebula")));
+    QVERIFY(goToTarget->isEnabled());
+    QVERIFY(centerTarget->isEnabled());
+    QVERIFY(planTarget->isEnabled());
+    QVERIFY(capturePreview->isEnabled());
+    QVERIFY(startSequence->isEnabled());
+
+    connectDevices->click();
+    QVERIFY(connectionState->text().contains(QStringLiteral("connected")));
+    QVERIFY(feedback->text().contains(QStringLiteral("simulators are ready")));
+
+    goToTarget->click();
+    QVERIFY(centerStatus->text().contains(QStringLiteral("going to")));
+
+    centerTarget->click();
+    QVERIFY(preview->text().contains(QStringLiteral("centered")));
+
+    planTarget->click();
+    QVERIFY(workflow->text().contains(QStringLiteral("Plan ready")));
+
+    capturePreview->click();
+    QVERIFY(preview->text().contains(QStringLiteral("Preview frame captured")));
+
+    startSequence->click();
+    QVERIFY(preview->text().contains(QStringLiteral("Sequence running")));
+
+    starMap->click();
+    QVERIFY(feedback->text().contains(QStringLiteral("image workspace stays primary")));
+
+    addDevices->click();
+    QVERIFY(details->isChecked());
+    QVERIFY(!deviceDetails->isHidden());
+
+    editDevices->click();
+    QVERIFY(feedback->text().contains(QStringLiteral("ready to edit")));
+
+    advanced->click();
+    QVERIFY(advanced->isChecked());
+    QVERIFY(!simulatorControls->isHidden());
+    QVERIFY(details->isChecked());
 }
 
 void TestStarStudioProduct::exposesDeviceConnectionSurface()

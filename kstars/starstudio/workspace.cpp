@@ -139,21 +139,29 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
 {
     auto *root = new QWidget;
     auto *rootLayout = new QHBoxLayout(root);
-    rootLayout->setContentsMargins(18, 18, 18, 18);
-    rootLayout->setSpacing(18);
+    rootLayout->setContentsMargins(14, 14, 14, 14);
+    rootLayout->setSpacing(14);
 
     const auto captureState = defaultCaptureWorkspaceState();
 
     auto *workspace = containerFrame(root, QStringLiteral("starStudioImageWorkspace"));
-    workspace->setMinimumSize(captureState.minimumWidth, 480);
+    workspace->setMinimumSize(captureState.minimumWidth + 40, 500);
 
     auto *workspaceLayout = new QVBoxLayout(workspace);
     workspaceLayout->setContentsMargins(18, 18, 18, 18);
     workspaceLayout->setSpacing(12);
 
-    auto *toolbarLayout = new QHBoxLayout;
+    auto *toolbarLayout = new QVBoxLayout;
     toolbarLayout->setContentsMargins(0, 0, 0, 0);
-    toolbarLayout->setSpacing(8);
+    toolbarLayout->setSpacing(6);
+
+    auto *targetToolbarLayout = new QHBoxLayout;
+    targetToolbarLayout->setContentsMargins(0, 0, 0, 0);
+    targetToolbarLayout->setSpacing(8);
+
+    auto *captureToolbarLayout = new QHBoxLayout;
+    captureToolbarLayout->setContentsMargins(0, 0, 0, 0);
+    captureToolbarLayout->setSpacing(8);
 
     auto *workspaceTitle = new QLabel(captureState.title);
     workspaceTitle->setObjectName(QStringLiteral("workspaceTitleL"));
@@ -183,19 +191,37 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     planTarget->setObjectName(QStringLiteral("addTargetPlanB"));
     planTarget->setEnabled(false);
 
+    auto *capturePreview = new QPushButton(userText("Capture Preview"));
+    capturePreview->setObjectName(QStringLiteral("starStudioCapturePreviewB"));
+    capturePreview->setEnabled(false);
+    capturePreview->setIcon(QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton));
+
+    auto *startSequence = new QPushButton(userText("Start Sequence"));
+    startSequence->setObjectName(QStringLiteral("starStudioStartSequenceB"));
+    startSequence->setEnabled(false);
+    startSequence->setIcon(QApplication::style()->standardIcon(QStyle::SP_MediaPlay));
+
     auto *openSkyMap = new QPushButton(userText("Star Map"));
     openSkyMap->setObjectName(QStringLiteral("openSkyMapB"));
 
     auto *advanced = new QPushButton(userText("Advanced"));
     advanced->setObjectName(QStringLiteral("advancedEkosB"));
+    advanced->setCheckable(true);
 
-    toolbarLayout->addWidget(findTarget);
-    toolbarLayout->addWidget(goToTarget);
-    toolbarLayout->addWidget(centerTarget);
-    toolbarLayout->addWidget(planTarget);
-    toolbarLayout->addWidget(openSkyMap);
-    toolbarLayout->addWidget(advanced);
-    toolbarLayout->addStretch(1);
+    targetToolbarLayout->addWidget(findTarget);
+    targetToolbarLayout->addWidget(goToTarget);
+    targetToolbarLayout->addWidget(centerTarget);
+    targetToolbarLayout->addWidget(planTarget);
+    targetToolbarLayout->addStretch(1);
+
+    captureToolbarLayout->addWidget(capturePreview);
+    captureToolbarLayout->addWidget(startSequence);
+    captureToolbarLayout->addWidget(openSkyMap);
+    captureToolbarLayout->addWidget(advanced);
+    captureToolbarLayout->addStretch(1);
+
+    toolbarLayout->addLayout(targetToolbarLayout);
+    toolbarLayout->addLayout(captureToolbarLayout);
 
     auto *preview = new QLabel(captureState.placeholderText);
     preview->setObjectName(QStringLiteral("starStudioImagePreviewPlaceholder"));
@@ -225,8 +251,8 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     rightPanelScroll->setFrameShape(QFrame::NoFrame);
     rightPanelScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     rightPanelScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    rightPanelScroll->setMinimumWidth(340);
-    rightPanelScroll->setMaximumWidth(440);
+    rightPanelScroll->setMinimumWidth(300);
+    rightPanelScroll->setMaximumWidth(360);
 
     auto *rightLayoutWidget = new QWidget(rightPanelScroll);
     rightLayoutWidget->setObjectName(QStringLiteral("rightLayoutWidget"));
@@ -595,10 +621,95 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     QObject::connect(guideMode, &QComboBox::currentTextChanged, simulatorPanel, refreshSimulator);
     refreshSimulator();
 
-    rightLayout->addWidget(sessionPanel);
     rightLayout->addWidget(simulatorPanel);
+    rightLayout->addWidget(sessionPanel);
     rightLayout->addStretch(1);
     rightPanelScroll->setWidget(rightLayoutWidget);
+
+    QObject::connect(connectButton, &QPushButton::clicked, root, [=]()
+    {
+        connectionState->setText(userText("Simulator equipment connected"));
+        summaryLabel->setText(userText("5 connected - ready for target selection"));
+        feedbackLabel->setText(userText("Camera, Mount, Imaging Optics, Site, and Guiding simulators are ready."));
+        workflow->setText(userText("Next: find a target, then capture a preview."));
+        connectButton->setText(userText("Devices Connected"));
+        connectButton->setEnabled(false);
+    });
+
+    QObject::connect(findTarget, &QPushButton::clicked, root, [=]()
+    {
+        targetStatus->setText(userText("Target selected: M42 Orion Nebula"));
+        centerStatus->setText(userText("Ready to center target"));
+        preview->setText(userText("Target selected: M42 Orion Nebula\nCapture a preview to inspect framing."));
+        workflow->setText(userText("Next: go to the target, center it, then capture a preview."));
+        feedbackLabel->setText(userText("Target Finder selected a visible default target for the simulator session."));
+        goToTarget->setEnabled(true);
+        centerTarget->setEnabled(true);
+        planTarget->setEnabled(true);
+        capturePreview->setEnabled(true);
+        startSequence->setEnabled(true);
+    });
+
+    QObject::connect(goToTarget, &QPushButton::clicked, root, [=]()
+    {
+        centerStatus->setText(userText("Mount going to M42 Orion Nebula"));
+        mountMode->setCurrentText(userText("Go To"));
+        workflow->setText(userText("Next: center the target with a solve frame."));
+    });
+
+    QObject::connect(centerTarget, &QPushButton::clicked, root, [=]()
+    {
+        centerStatus->setText(userText("Target centered"));
+        preview->setText(userText("Solved preview frame\nM42 Orion Nebula centered in the image workspace."));
+        workflow->setText(userText("Next: capture a preview or add the target to the plan."));
+    });
+
+    QObject::connect(planTarget, &QPushButton::clicked, root, [=]()
+    {
+        workflow->setText(userText("Plan ready: M42 Orion Nebula preview sequence queued."));
+        feedbackLabel->setText(userText("The simulator target was added to the current imaging plan."));
+    });
+
+    QObject::connect(capturePreview, &QPushButton::clicked, root, [=]()
+    {
+        preview->setText(userText("Preview frame captured\nStars are visible - focus blur and guiding RMS are shown in Session Setup."));
+        centerStatus->setText(userText("Preview captured"));
+        workflow->setText(userText("Next: adjust focus or start the planned sequence."));
+    });
+
+    QObject::connect(startSequence, &QPushButton::clicked, root, [=]()
+    {
+        preview->setText(userText("Sequence running\nCapturing simulator light frames for M42 Orion Nebula."));
+        centerStatus->setText(userText("Sequence running"));
+        workflow->setText(userText("Next: monitor guiding and review captured frames."));
+    });
+
+    QObject::connect(openSkyMap, &QPushButton::clicked, root, [=]()
+    {
+        centerStatus->setText(userText("Star Map opened as a secondary target view"));
+        feedbackLabel->setText(userText("The image workspace stays primary while the Star Map supports target selection."));
+    });
+
+    QObject::connect(addButton, &QPushButton::clicked, root, [=]()
+    {
+        openDeviceDetails->setChecked(true);
+        feedbackLabel->setText(userText("Device list draft created from the simulator defaults."));
+        workflow->setText(userText("Next: review device details or connect devices."));
+    });
+
+    QObject::connect(editButton, &QPushButton::clicked, root, [=]()
+    {
+        openDeviceDetails->setChecked(true);
+        feedbackLabel->setText(userText("Saved device list details are ready to edit in Star Studio."));
+    });
+
+    QObject::connect(advanced, &QPushButton::toggled, root, [=](bool checked)
+    {
+        openDeviceDetails->setChecked(checked);
+        simulatorControlsButton->setChecked(checked);
+        workflow->setText(checked ? userText("Advanced simulator and device details are visible.")
+                          : userText("Next: connect devices, then find a target."));
+    });
 
     rootLayout->addWidget(workspace, 1);
     rootLayout->addWidget(rightPanelScroll);
