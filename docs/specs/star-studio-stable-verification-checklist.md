@@ -61,7 +61,7 @@ When a USB task lands:
 | SV-72 | Default C++ product gates remain unchanged when the Zig experiment changes | `zig build test`, `zig build screenshots`, and release gate review | USB-07B or later Zig experiment changes |
 | SV-73 | Zig screenshots use a separate artifact root from `.artifacts/starstudio-screenshots/latest` | opt-in Zig screenshot gate plus artifact path review | USB-07D or USB-08B screenshot changes |
 | SV-74 | Zig evidence comparison starts from an explicit rubric rather than language preference | USB-08A rubric review | USB-08 comparison or replacement-candidate work |
-| SV-75 | The first visible Zig shell follows the Star Studio GNOME HIG philosophy instead of deferring design polish | USB-07C HIG review against `docs/specs/star-studio-gnome-hig-philosophy.md` | USB-07C or later Zig UI changes |
+| SV-75 | The first visible Zig shell follows the Star Studio GNOME HIG philosophy instead of deferring design polish | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C HIG review against `docs/specs/star-studio-gnome-hig-philosophy.md` | USB-07C or later Zig UI changes |
 
 ## Ownership Boundaries
 

@@ -145,7 +145,11 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("starstudio-zig/main.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
+    inline for (&.{ "gtk-4", "gio-2.0", "gobject-2.0", "glib-2.0" }) |gtk_library| {
+        starstudio_zig_module.linkSystemLibrary(gtk_library, .{});
+    }
     const starstudio_zig_exe = b.addExecutable(.{
         .name = "starstudio-zig",
         .root_module = starstudio_zig_module,
@@ -162,6 +166,14 @@ pub fn build(b: *std.Build) void {
     starstudio_zig_skeleton_cmd.step.dependOn(&install_starstudio_zig.step);
     const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell skeleton");
     starstudio_zig_step.dependOn(&starstudio_zig_skeleton_cmd.step);
+    const starstudio_zig_launch_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/eval_starstudio_zig_shell_launch.sh",
+        "zig-out/bin/starstudio-zig",
+    });
+    starstudio_zig_launch_cmd.step.dependOn(&install_starstudio_zig.step);
+    const starstudio_zig_launch_step = b.step("starstudio-zig-launch-smoke", "Launch the opt-in Star Studio Zig shell briefly");
+    starstudio_zig_launch_step.dependOn(&starstudio_zig_launch_cmd.step);
 
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);

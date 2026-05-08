@@ -13,16 +13,31 @@ if [[ ! -x "${binary}" ]]; then
     exit 1
 fi
 
-output=$("${binary}" 2>&1)
+output=$("${binary}" --self-check 2>&1)
 printf '%s\n' "${output}"
 
-if [[ "${output}" != *"starstudio_zig_skeleton=ready"* ]]; then
-    printf 'error=missing_zig_skeleton_status\n' >&2
+if [[ "${output}" != *"starstudio_zig_shell=ready"* ]]; then
+    printf 'error=missing_zig_shell_status\n' >&2
     exit 1
 fi
 
 if [[ "${output}" != *"state_contract=starstudio.process-boundary-state.v1"* ]]; then
     printf 'error=missing_process_boundary_contract_reference\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"render_surface=gtk4"* ]]; then
+    printf 'error=missing_gtk_render_surface\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"hig_alignment=capture-first,native-window-chrome,task-language,accessible-grouping"* ]]; then
+    printf 'error=missing_hig_alignment\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" == *"INDI"* || "${output}" == *"Ekos"* || "${output}" == *"FITS"* || "${output}" == *"KStars"* ]]; then
+    printf 'error=zig_shell_exposes_legacy_subsystem_language\n' >&2
     exit 1
 fi
 

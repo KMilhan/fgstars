@@ -155,6 +155,7 @@ whether the Zig shell is a replacement candidate.
 | USB-07-GROOM | this commit | Split the remaining Zig experiment work into process-boundary state, opt-in build, renderer, screenshot, boundary-scan, evidence-comparison, and replacement-candidate tickets |
 | USB-07A | this commit | Add the Star Studio process-boundary state snapshot and compact JSON payload for device and capture preview state, plus a focused CTest, boundary scan, and `zig build process-boundary-contract` gate |
 | USB-07B | this commit | Add the opt-in `starstudio-zig` Zig build skeleton, keep it outside the default product/release path, and verify it names the USB-07A process-boundary schema without replacing `zig-out/bin/starstudio` |
+| USB-07C | this commit | Render the first opt-in GTK4 Zig capture shell from the USB-07A schema, enforce GNOME HIG self-check markers, and add a non-default launch smoke while keeping the C++ product path unchanged |
 
 ## USB-01 Classification
 
@@ -521,6 +522,19 @@ Non-goals:
   artifacts.
 - Do not expose INDI, Ekos, FITS, or KStars object ownership in Zig.
 
+Implemented evidence:
+
+- `starstudio-zig` now opens an opt-in GTK4 window with native window chrome.
+- The first Zig shell keeps the preview/image area primary and shows camera
+  readiness, preview status, last-frame metadata, and the next capture action.
+- `--self-check` reports the USB-07A schema, GTK4 render surface, and GNOME
+  HIG alignment markers without opening a window.
+- `tools/eval_starstudio_zig_shell_skeleton.sh` verifies the non-interactive
+  HIG/self-check output and still confirms `starstudio-zig` did not replace
+  `zig-out/bin/starstudio`.
+- `tools/eval_starstudio_zig_shell_launch.sh` opens the shell briefly in the
+  active graphical session and treats timeout as a successful no-crash launch.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -533,13 +547,11 @@ editing Ekos or FITS widgets. Device and capture work must keep moving through
 product-owned service APIs that can later be used by the C++ shell or an
 opt-in Zig shell.
 
-USB-07A and USB-07B are complete. USB-07C should render the first minimal
-capture shell from the USB-07A process-boundary schema while applying the GNOME
-HIG philosophy immediately and keeping the C++ product binary, release gates,
-and screenshot artifacts unchanged. USB-07D and USB-07E should then add
-screenshot evidence and ownership scan coverage. The experiment should render
-against mock, JSON, local socket, or another process boundary before any C ABI
-is introduced.
+USB-07A through USB-07C are complete. USB-07D should add a separate Zig
+screenshot artifact root and visual review gate for the opt-in GTK4 shell while
+keeping the C++ product screenshot artifacts unchanged. USB-07E should then
+add ownership scan coverage. The experiment should render against mock, JSON,
+local socket, or another process boundary before any C ABI is introduced.
 
 USB-08A through USB-08C compare product evidence, not implementation
 preference. The C++ shell and any Zig shell need separate screenshot artifact
@@ -548,6 +560,6 @@ decision is made.
 
 ## Next Action
 
-Continue with USB-07C by rendering a minimal GNOME HIG-aligned capture-first Zig
-shell from the USB-07A process-boundary schema. Keep `zig-out/bin/starstudio`,
+Continue with USB-07D by adding a separate Zig screenshot artifact root and
+visual review gate for the opt-in GTK4 shell. Keep `zig-out/bin/starstudio`,
 release gates, default tests, and C++ screenshot artifacts unchanged.
