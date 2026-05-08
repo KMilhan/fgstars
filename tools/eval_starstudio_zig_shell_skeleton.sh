@@ -41,6 +41,11 @@ if [[ "${output}" != *"keyboard_navigation=left-right"* ]]; then
     exit 1
 fi
 
+if [[ "${output}" != *"visible_navigation_controls=previous,next,follow-latest"* ]]; then
+    printf 'error=missing_visible_frame_navigation_controls\n' >&2
+    exit 1
+fi
+
 if [[ "${output}" != *"capture_wait_reason=dither_settling"* ]]; then
     printf 'error=missing_capture_wait_reason\n' >&2
     exit 1
@@ -53,6 +58,11 @@ fi
 
 if [[ "${output}" != *"triage_actions=keep,reject"* ]]; then
     printf 'error=missing_frame_triage_actions\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"action_feedback=selection-and-triage-labels"* ]]; then
+    printf 'error=missing_action_feedback\n' >&2
     exit 1
 fi
 

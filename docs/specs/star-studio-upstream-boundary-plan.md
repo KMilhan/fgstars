@@ -608,11 +608,13 @@ Implemented evidence:
   frame are represented separately.
 - Left/right arrow keys move through the recent-frame history while the review
   workspace has focus.
+- Previous/next symbolic buttons, Keep/Reject buttons, and Follow Latest make
+  the same actions discoverable without reading a keyboard-shortcut sentence.
 - Capture wait reason, drift context, and keep/reject triage actions are
   visible without covering the selected frame.
 - `--self-check` reports keyboard navigation, dither-settle wait state,
-  visible drift context, keep/reject triage actions, and deferred storage
-  identity policy.
+  visible navigation controls, visible drift context, keep/reject triage
+  actions, action feedback labels, and deferred storage identity policy.
 
 ## Remaining Plan Notes
 

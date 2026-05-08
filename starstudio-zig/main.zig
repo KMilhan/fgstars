@@ -20,6 +20,7 @@ extern fn gtk_application_new(application_id: [*:0]const u8, flags: c_int) ?*Gtk
 extern fn gtk_application_window_new(application: ?*GtkApplication) ?*GtkWidget;
 extern fn gtk_box_new(orientation: c_int, spacing: c_int) ?*GtkWidget;
 extern fn gtk_box_append(box: ?*GtkWidget, child: ?*GtkWidget) void;
+extern fn gtk_button_new_from_icon_name(icon_name: [*:0]const u8) ?*GtkWidget;
 extern fn gtk_button_new_with_label(label: [*:0]const u8) ?*GtkWidget;
 extern fn gtk_event_controller_key_new() ?*GtkEventController;
 extern fn gtk_frame_new(label: ?[*:0]const u8) ?*GtkWidget;
@@ -41,7 +42,9 @@ extern fn gtk_widget_set_margin_bottom(widget: ?*GtkWidget, margin: c_int) void;
 extern fn gtk_widget_set_margin_end(widget: ?*GtkWidget, margin: c_int) void;
 extern fn gtk_widget_set_margin_start(widget: ?*GtkWidget, margin: c_int) void;
 extern fn gtk_widget_set_margin_top(widget: ?*GtkWidget, margin: c_int) void;
+extern fn gtk_widget_set_sensitive(widget: ?*GtkWidget, sensitive: c_int) void;
 extern fn gtk_widget_set_size_request(widget: ?*GtkWidget, width: c_int, height: c_int) void;
+extern fn gtk_widget_set_tooltip_text(widget: ?*GtkWidget, text: ?[*:0]const u8) void;
 extern fn gtk_widget_set_vexpand(widget: ?*GtkWidget, expand: c_int) void;
 extern fn g_application_run(application: ?*GApplication, argc: c_int, argv: ?[*]?[*:0]u8) c_int;
 extern fn g_object_unref(object: gpointer) void;
@@ -57,7 +60,7 @@ extern fn g_signal_connect_data(
 const BoundaryState = struct {
     camera: [*:0]const u8 = "Camera ready for preview",
     preview: [*:0]const u8 = "Reviewing recent frames",
-    next_step: [*:0]const u8 = "Use Left and Right to compare recent frames",
+    next_step: [*:0]const u8 = "Compare recent frames while capture continues",
     last_frame: [*:0]const u8 = "Latest frame 4 of 4: Review while the next capture settles",
 };
 
@@ -101,6 +104,9 @@ const ShellRuntime = struct {
     detail_label: ?*GtkWidget = null,
     drift_label: ?*GtkWidget = null,
     triage_label: ?*GtkWidget = null,
+    action_label: ?*GtkWidget = null,
+    previous_button: ?*GtkWidget = null,
+    next_button: ?*GtkWidget = null,
 };
 
 var shell_runtime: ShellRuntime = .{};
@@ -130,12 +136,54 @@ fn appendStatusRow(parent: ?*GtkWidget, title: [*:0]const u8, value: [*:0]const 
     gtk_box_append(parent, row);
 }
 
+fn iconButton(icon_name: [*:0]const u8, tooltip: [*:0]const u8) ?*GtkWidget {
+    const button = gtk_button_new_from_icon_name(icon_name);
+    gtk_widget_set_tooltip_text(button, tooltip);
+    return button;
+}
+
+fn canMovePrevious(index: usize) bool {
+    return index > 0;
+}
+
+fn canMoveNext(index: usize) bool {
+    return index + 1 < review_frames.len;
+}
+
+fn boolInt(value: bool) c_int {
+    return if (value) 1 else 0;
+}
+
 fn updateSelectedFrame() void {
     const frame = review_frames[shell_runtime.selected_index];
     gtk_label_set_text(shell_runtime.selected_label, frame.title);
     gtk_label_set_text(shell_runtime.detail_label, frame.detail);
     gtk_label_set_text(shell_runtime.drift_label, frame.drift);
     gtk_label_set_text(shell_runtime.triage_label, frame.triage);
+    gtk_widget_set_sensitive(shell_runtime.previous_button, boolInt(canMovePrevious(shell_runtime.selected_index)));
+    gtk_widget_set_sensitive(shell_runtime.next_button, boolInt(canMoveNext(shell_runtime.selected_index)));
+    if (shell_runtime.selected_index + 1 == review_frames.len) {
+        gtk_label_set_text(shell_runtime.action_label, "Latest frame selected");
+    } else {
+        gtk_label_set_text(shell_runtime.action_label, "Reviewing previous frame");
+    }
+}
+
+fn selectFrame(index: usize) void {
+    shell_runtime.selected_index = @min(index, review_frames.len - 1);
+    updateSelectedFrame();
+}
+
+fn selectPreviousFrame() void {
+    if (canMovePrevious(shell_runtime.selected_index)) {
+        selectFrame(shell_runtime.selected_index - 1);
+    }
+}
+
+fn selectNextFrame() void {
+    if (canMoveNext(shell_runtime.selected_index)) {
+        selectFrame(shell_runtime.selected_index + 1);
+    }
 }
 
 fn onKeyPressed(
@@ -150,19 +198,47 @@ fn onKeyPressed(
     _ = modifier_state;
     _ = user_data;
 
-    if (keyval == GDK_KEY_Left and shell_runtime.selected_index > 0) {
-        shell_runtime.selected_index -= 1;
-        updateSelectedFrame();
+    if (keyval == GDK_KEY_Left and canMovePrevious(shell_runtime.selected_index)) {
+        selectPreviousFrame();
         return 1;
     }
 
-    if (keyval == GDK_KEY_Right and shell_runtime.selected_index + 1 < review_frames.len) {
-        shell_runtime.selected_index += 1;
-        updateSelectedFrame();
+    if (keyval == GDK_KEY_Right and canMoveNext(shell_runtime.selected_index)) {
+        selectNextFrame();
         return 1;
     }
 
     return 0;
+}
+
+fn onPreviousClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    selectPreviousFrame();
+}
+
+fn onNextClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    selectNextFrame();
+}
+
+fn onKeepClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked keep for review");
+}
+
+fn onRejectClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked reject for review");
+}
+
+fn onFollowLatestClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    selectFrame(review_frames.len - 1);
 }
 
 fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
@@ -182,7 +258,7 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
 
     const heading = label("Frame Review", "title-2");
     gtk_box_append(root, heading);
-    gtk_box_append(root, label("Use Left and Right to compare recent frames while capture continues.", "dim-label"));
+    gtk_box_append(root, label("Latest frame is ready while the next capture settles.", "dim-label"));
 
     const content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
     gtk_widget_set_hexpand(content, 1);
@@ -204,16 +280,34 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     shell_runtime.detail_label = label(review_frames[shell_runtime.selected_index].detail, null);
     shell_runtime.drift_label = label(review_frames[shell_runtime.selected_index].drift, "dim-label");
     shell_runtime.triage_label = label(review_frames[shell_runtime.selected_index].triage, "caption-heading");
+    shell_runtime.action_label = label("Latest frame selected", "dim-label");
     gtk_box_append(preview_box, shell_runtime.selected_label);
     gtk_box_append(preview_box, label("Selected frame stays in view when a new capture finishes.", "dim-label"));
     gtk_box_append(preview_box, shell_runtime.detail_label);
     gtk_box_append(preview_box, shell_runtime.drift_label);
     gtk_box_append(preview_box, shell_runtime.triage_label);
+    gtk_box_append(preview_box, shell_runtime.action_label);
+
+    const navigation_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(navigation_actions, 12);
+    shell_runtime.previous_button = iconButton("go-previous-symbolic", "Previous Frame (Left)");
+    shell_runtime.next_button = iconButton("go-next-symbolic", "Next Frame (Right)");
+    _ = g_signal_connect_data(shell_runtime.previous_button, "clicked", @ptrCast(&onPreviousClicked), null, null, 0);
+    _ = g_signal_connect_data(shell_runtime.next_button, "clicked", @ptrCast(&onNextClicked), null, null, 0);
+    gtk_box_append(navigation_actions, shell_runtime.previous_button);
+    gtk_box_append(navigation_actions, shell_runtime.next_button);
+    gtk_box_append(preview_box, navigation_actions);
 
     const triage_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_margin_top(triage_actions, 12);
-    gtk_box_append(triage_actions, gtk_button_new_with_label("Keep"));
-    gtk_box_append(triage_actions, gtk_button_new_with_label("Reject"));
+    const keep_button = gtk_button_new_with_label("Keep");
+    const reject_button = gtk_button_new_with_label("Reject");
+    gtk_widget_set_tooltip_text(keep_button, "Mark this frame as a keep candidate");
+    gtk_widget_set_tooltip_text(reject_button, "Mark this frame as a reject candidate");
+    _ = g_signal_connect_data(keep_button, "clicked", @ptrCast(&onKeepClicked), null, null, 0);
+    _ = g_signal_connect_data(reject_button, "clicked", @ptrCast(&onRejectClicked), null, null, 0);
+    gtk_box_append(triage_actions, keep_button);
+    gtk_box_append(triage_actions, reject_button);
     gtk_box_append(preview_box, triage_actions);
 
     const side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -226,11 +320,14 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     appendStatusRow(side, "Review", state.next_step);
 
     const capture_button = gtk_button_new_with_label("Follow Latest");
+    gtk_widget_set_tooltip_text(capture_button, "Return review to the newest frame");
+    _ = g_signal_connect_data(capture_button, "clicked", @ptrCast(&onFollowLatestClicked), null, null, 0);
     gtk_widget_add_css_class(capture_button, "suggested-action");
     gtk_widget_set_margin_top(capture_button, 12);
     gtk_box_append(side, capture_button);
 
     gtk_window_present(window);
+    updateSelectedFrame();
     _ = gtk_widget_grab_focus(root);
 }
 
@@ -251,9 +348,11 @@ fn printSelfCheck() void {
         \\selected_frame=4_of_4
         \\latest_frame=4_of_4
         \\keyboard_navigation=left-right
+        \\visible_navigation_controls=previous,next,follow-latest
         \\capture_wait_reason=dither_settling
         \\drift_context=visible
         \\triage_actions=keep,reject
+        \\action_feedback=selection-and-triage-labels
         \\storage_identity_policy=deferred
         \\
     , .{schema});
@@ -282,7 +381,7 @@ test "shell self-check names the process boundary contract" {
 test "shell state uses task language" {
     const state: BoundaryState = .{};
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(state.camera), "ready for preview") != null);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(state.next_step), "compare recent frames") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(state.next_step), "Compare recent frames") != null);
 }
 
 test "frame review starts at latest while preserving history" {
@@ -296,4 +395,11 @@ test "frame review exposes drift and triage without storage policy" {
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "reject candidate") != null);
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "directory") == null);
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "filename") == null);
+}
+
+test "frame review navigation boundaries are obvious" {
+    try std.testing.expect(!canMovePrevious(0));
+    try std.testing.expect(canMoveNext(0));
+    try std.testing.expect(canMovePrevious(review_frames.len - 1));
+    try std.testing.expect(!canMoveNext(review_frames.len - 1));
 }
