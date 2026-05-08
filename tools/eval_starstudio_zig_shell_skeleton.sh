@@ -46,12 +46,17 @@ if [[ "${output}" != *"follow_latest_mode=on"* ]]; then
     exit 1
 fi
 
+if [[ "${output}" != *"follow_latest_control=switch"* ]]; then
+    printf 'error=follow_latest_not_visible_switch\n' >&2
+    exit 1
+fi
+
 if [[ "${output}" != *"new_frame_feedback=badge-when-reviewing-previous"* ]]; then
     printf 'error=missing_new_frame_feedback\n' >&2
     exit 1
 fi
 
-if [[ "${output}" != *"visible_navigation_controls=previous,next,follow-latest-toggle"* ]]; then
+if [[ "${output}" != *"visible_navigation_controls=previous,next,follow-latest-switch"* ]]; then
     printf 'error=missing_visible_frame_navigation_controls\n' >&2
     exit 1
 fi

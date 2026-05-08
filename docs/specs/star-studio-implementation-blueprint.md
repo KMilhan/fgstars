@@ -95,8 +95,8 @@ Capture state must consume the device model instead of duplicating it:
   focus
 - selected frame and latest frame remain distinct so capture progress or frame
   arrival does not erase what the user is inspecting
-- `Follow Latest` is a visible mode: selecting a previous frame turns it off,
-  selecting the latest frame or the mode control turns it on
+- `Follow Latest` is a visible switch: selecting a previous frame turns it off,
+  selecting the latest frame or the switch turns it on
 - newly arrived frames use a badge, toast, or similarly transient feedback when
   the user is reviewing a previous frame
 - drift context is visible near the selected frame without requiring a

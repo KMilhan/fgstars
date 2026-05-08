@@ -608,11 +608,11 @@ Implemented evidence:
   frame are represented separately.
 - Left/right arrow keys move through the recent-frame history while the review
   workspace has focus.
-- Previous/next symbolic buttons, Good/Bad buttons, and a stateful
-  Follow Latest toggle make the same actions discoverable without reading a
+- Previous/next symbolic buttons, Good/Bad buttons, and a visible
+  Follow Latest switch make the same actions discoverable without reading a
   keyboard-shortcut sentence.
 - Follow Latest is on by default, turns off when a previous frame is selected,
-  and turns on again when the latest frame or the Follow Latest toggle is
+  and turns on again when the latest frame or the Follow Latest switch is
   selected. While it is off, new-frame feedback is visible without stealing the
   selected frame.
 - Capture wait reason, drift context, and Good/Bad triage actions are

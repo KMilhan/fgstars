@@ -49,7 +49,7 @@ but it should not steal the selected frame unless the user has chosen to follow
 latest. Capture progress, selected frame, latest frame, and drift context should
 remain visually distinct.
 
-`Follow Latest` is a visible mode, not a one-shot action. It is on by default.
+`Follow Latest` is a visible switch, not a one-shot action. It is on by default.
 Choosing a previous frame turns it off so new frames arrive as noticeable
 updates without stealing the selected frame. Choosing the latest frame or
 turning `Follow Latest` back on resumes automatic selection of incoming frames.
