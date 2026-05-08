@@ -177,17 +177,23 @@ Required evidence:
    camera is already running must not force the camera device, its server
    session, or its capture-ready state back through stopped/reconfigured.
    Failures from the later device must stay scoped to that device.
-4. Add or extend a boundary check that fails when `kstars/starstudio/**`
+4. Add failure-isolation coverage. A failed mount, focuser, filter wheel, or
+   auxiliary device must not downgrade an already connected camera unless the
+   camera directly depends on that device for the requested operation. Shared
+   process or server failure may mark sibling devices as uncertain, but it must
+   be represented as a session-level problem and must not erase each device's
+   last known state.
+5. Add or extend a boundary check that fails when `kstars/starstudio/**`
    includes legacy INDI GUI widgets, Ekos module widgets, or other upstream UI
    classes directly. Backend adapter includes are allowed only when they expose
    a narrow value/service boundary.
-5. Run the default product gate:
+6. Run the default product gate:
 
    ```bash
    zig build test
    ```
 
-6. Capture visual evidence:
+7. Capture visual evidence:
 
    ```bash
    zig build screenshots
