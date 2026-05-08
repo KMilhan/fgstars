@@ -59,6 +59,12 @@ needed. Users should be able to mark obvious bad frames, compare neighboring
 frames, and keep or reject frames with a Lightroom-like review rhythm while the
 capture sequence continues.
 
+The first version should sell the feel of the workflow before it commits to a
+storage identity scheme. It should make frame review approachable with GNOME
+HIG inclusive-design cues: clear labels, visible focus, keyboard-friendly
+actions, non-color-only state, and compact language that explains what the user
+can do now.
+
 ### Inclusive By Default
 
 Star Studio should avoid making users prove expertise before they can proceed.

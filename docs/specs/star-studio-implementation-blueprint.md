@@ -101,6 +101,8 @@ Capture state must consume the device model instead of duplicating it:
   why capture is waiting without covering frame review
 - obvious bad-frame triage is available from the frame review path so users can
   mark, keep, or reject frames before opening a dedicated blink workflow
+- the first frame-review implementation prioritizes inclusive GNOME HIG
+  look-and-feel over filename, directory, or storage-identity policy
 - Ekos capture widgets and FITS viewer widgets stay outside the product shell
 
 Priority device facts:

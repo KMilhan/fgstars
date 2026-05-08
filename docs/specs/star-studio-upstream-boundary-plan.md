@@ -569,14 +569,19 @@ Validation plan:
 8. Add a lightweight bad-frame triage path in the review surface. The first
    pass should support a Lightroom-like rhythm for marking obvious reject/keep
    candidates before a dedicated blink workflow is needed.
-9. Prove the refined shell remains experimental and opt-in:
+9. Prioritize inclusive GNOME HIG look-and-feel: clear labels, visible focus,
+   keyboard-readable actions, non-color-only state, and compact task language.
+10. Keep frame identity policy out of this pass. Do not choose filename,
+    directory, sidecar, or catalog semantics until a later task picks one
+    storage identity model.
+11. Prove the refined shell remains experimental and opt-in:
 
    ```bash
    zig build starstudio-zig
    zig build starstudio-zig-launch-smoke
    ```
 
-10. Re-run default product gates affected by the plan change or touched code:
+12. Re-run default product gates affected by the plan change or touched code:
 
    ```bash
    zig build
@@ -589,6 +594,8 @@ Non-goals:
   USB-07D.
 - Do not implement real plate-solve, guide, or star-detection drift
   computation.
+- Do not decide whether keep/reject status is stored in filenames,
+  directories, sidecars, a catalog, or another identity scheme.
 - Do not replace the C++ Star Studio product shell or its screenshot artifacts.
 - Do not expose INDI, Ekos, FITS, or KStars object ownership in Zig.
 

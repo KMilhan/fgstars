@@ -66,6 +66,7 @@ When a USB task lands:
 | SV-77 | The Zig shell keeps selected frame, latest frame, capture progress, and drift context visibly distinct | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame/capture UI changes |
 | SV-78 | Capture wait reasons stay visible without covering or resetting frame review | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig capture-state UI changes |
 | SV-79 | Bad-frame triage is reachable from frame review before a dedicated blink workflow is required | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame review changes |
+| SV-80 | First-pass frame review proves inclusive GNOME HIG look-and-feel before choosing a storage identity scheme | USB-07C.1 HIG review plus diff review showing no filename, directory, sidecar, or catalog policy is introduced | USB-07C.1 or later frame triage changes |
 
 ## Ownership Boundaries
 
