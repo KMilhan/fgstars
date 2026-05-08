@@ -16,7 +16,7 @@ class debayerUI : public QDialog, public Ui::FITSDebayerDialog
         Q_OBJECT
 
     public:
-        explicit debayerUI(QDialog *parent = nullptr);
+        explicit debayerUI(QDialog *parent = 0);
 };
 
 class FITSDebayer : public QDialog

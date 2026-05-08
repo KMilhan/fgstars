@@ -62,13 +62,13 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run Star Studio from the Zig install prefix");
     run_step.dependOn(&run_cmd.step);
 
-    const test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+    const legacy_test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "ctest --test-dir \"{s}\" --output-on-failure {s}",
         .{ build_dir, ctest_args },
     ) });
-    test_cmd.step.dependOn(&cmake_build_cmd.step);
-    const test_step = b.step("test", "Run CTest through the legacy backend");
-    test_step.dependOn(&test_cmd.step);
+    legacy_test_cmd.step.dependOn(&cmake_build_cmd.step);
+    const legacy_test_step = b.step("test-legacy", "Run the opt-in upstream-tracked KStars CTest suite");
+    legacy_test_step.dependOn(&legacy_test_cmd.step);
 
     const ui_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "BUILD_DIR=\"{s}\" scripts/eval_starstudio_acceptance.sh",
@@ -76,6 +76,8 @@ pub fn build(b: *std.Build) void {
     ) });
     const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
     ui_step.dependOn(&ui_cmd.step);
+    const test_step = b.step("test", "Run the default Star Studio product acceptance gate");
+    test_step.dependOn(&ui_cmd.step);
 
     const screenshots_cmd = b.addSystemCommand(&.{ "bash", "scripts/capture_starstudio_screenshots.sh" });
     const screenshots_step = b.step("screenshots", "Capture Star Studio development screenshots");

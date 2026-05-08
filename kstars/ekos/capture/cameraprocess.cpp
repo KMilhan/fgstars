@@ -495,11 +495,11 @@ void CameraProcess::prepareJob(const QSharedPointer<SequenceJob> &job)
     if (job->jobType() == SequenceJob::JOBTYPE_PREVIEW && Options::useFITSViewer() == false
             && Options::useSummaryPreview() == false)
     {
-        // Ask whether the embedded workspace preview should be enabled.
+        // ask if FITS viewer usage should be enabled
         connect(KSMessageBox::Instance(), &KSMessageBox::accepted, this, [ = ]()
         {
             KSMessageBox::Instance()->disconnect(this);
-            Options::setUseSummaryPreview(true);
+            Options::setUseFITSViewer(true);
             // restart
             prepareJob(job);
         });
@@ -508,7 +508,7 @@ void CameraProcess::prepareJob(const QSharedPointer<SequenceJob> &job)
             KSMessageBox::Instance()->disconnect(this);
             activeJob()->abort();
         });
-        KSMessageBox::Instance()->questionYesNo(i18n("No embedded workspace preview is enabled. Enable it now?"),
+        KSMessageBox::Instance()->questionYesNo(i18n("No view available for previews. Enable FITS viewer?"),
                                                 i18n("Display preview"), 15);
         // do nothing because currently none of the previews is active.
         return;
@@ -881,7 +881,7 @@ void CameraProcess::captureStarted(CaptureResult rc)
             state()->setCaptureState(CAPTURE_CAPTURING);
             state()->getCaptureTimeout().start(static_cast<int>(activeJob()->getCoreProperty(
                                                    SequenceJob::SJ_Exposure).toDouble()) * 1000 +
-                                               CAPTURE_TIMEOUT_THRESHOLD_MS);
+                                               CAPTURE_TIMEOUT_THRESHOLD);
             // calculate remaining capture time for the current job
             state()->imageCountDown().setHMS(0, 0, 0);
             double ms_left = std::ceil(activeJob()->getExposeLeft() * 1000.0);
@@ -1206,7 +1206,6 @@ void CameraProcess::processFITSData(const QSharedPointer<FITSData> &data, const 
             // Set image metadata and emit captureComplete
             // Need to do this now for previews as the activeJob() will be set to null.
             updateImageMetadataAction(state()->imageData());
-            Q_EMIT newImage(activeJob(), state()->imageData());
         }
     }
 
@@ -2184,7 +2183,7 @@ void CameraProcess::processCaptureTimeout()
             targetChip->abortExposure();
             const double exptime = activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble();
             targetChip->capture(exptime);
-            state()->getCaptureTimeout().start(static_cast<int>((exptime) * 1000 + CAPTURE_TIMEOUT_THRESHOLD_MS));
+            state()->getCaptureTimeout().start(static_cast<int>((exptime) * 1000 + CAPTURE_TIMEOUT_THRESHOLD));
         }
         // Don't allow this to happen all night. We will repeat checking (most likely for activeCamera()
         // another 200s = 40 * 5s, but after that abort capture.

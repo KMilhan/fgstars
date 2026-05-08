@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>CaptureProcessOverlay</class>
  <widget class="QWidget" name="CaptureProcessOverlay">
@@ -11,7 +11,10 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string />
+   <string/>
+  </property>
+  <property name="styleSheet">
+   <string notr="true"/>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout" stretch="0,0,0">
    <property name="spacing">
@@ -62,7 +65,7 @@
         </size>
        </property>
        <property name="text">
-        <string />
+        <string/>
        </property>
        <property name="icon">
         <iconset theme="system-reboot">
@@ -92,6 +95,9 @@
     <widget class="QTextEdit" name="captureStatisticsLabel">
      <property name="autoFillBackground">
       <bool>false</bool>
+     </property>
+     <property name="styleSheet">
+      <string notr="true">background: transparent;</string>
      </property>
      <property name="frameShape">
       <enum>QFrame::NoFrame</enum>
@@ -193,7 +199,7 @@
            </size>
           </property>
           <property name="text">
-           <string />
+           <string/>
           </property>
           <property name="icon">
            <iconset theme="media-seek-backward">
@@ -252,7 +258,7 @@
            </size>
           </property>
           <property name="text">
-           <string />
+           <string/>
           </property>
           <property name="icon">
            <iconset theme="media-seek-forward">
@@ -365,7 +371,7 @@
            <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Delete current frame&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
           </property>
           <property name="text">
-           <string />
+           <string/>
           </property>
           <property name="icon">
            <iconset theme="user-trash">
@@ -469,6 +475,6 @@
    </item>
   </layout>
  </widget>
- <resources />
- <connections />
+ <resources/>
+ <connections/>
 </ui>

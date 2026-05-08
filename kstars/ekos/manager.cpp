@@ -23,9 +23,7 @@
 #include "kstars.h"
 #include "kstarsdata.h"
 #include "Options.h"
-#include "dialogs/finddialog.h"
 #include "ekos/capture/rotatorsettings.h"
-#include <memory>
 #include "profileeditor.h"
 #include "profilewizard.h"
 #include "auxiliary/darklibrary.h"
@@ -50,7 +48,6 @@
 #include "skymapcomposite.h"
 #include "mosaiccomponent.h"
 #include "mosaictiles.h"
-#include "skyobjects/skyobject.h"
 #include "mount/meridianflipstatuswidget.h"
 #include "ekos/auxiliary/rotatorutils.h"
 #include "ekos/align/pushtoassistant.h"
@@ -66,351 +63,17 @@
 #include <KActionCollection>
 #include <knotification.h>
 
-#include <QApplication>
-#include <QCheckBox>
 #include <QFutureWatcher>
 #include <QComboBox>
 #include <QDesktopServices>
-#include <QDoubleSpinBox>
-#include <QFrame>
-#include <QGridLayout>
-#include <QHBoxLayout>
-#include <QIcon>
-#include <QLabel>
-#include <QLayoutItem>
-#include <QLocale>
-#include <QScrollArea>
-#include <QSet>
-#include <QSignalBlocker>
-#include <QSpinBox>
-#include <QVBoxLayout>
 
 #include <ekos_debug.h>
-
-#include <algorithm>
-#include <cmath>
 
 #define MAX_REMOTE_INDI_TIMEOUT 15000
 #define MAX_LOCAL_INDI_TIMEOUT  10000
 
 namespace Ekos
 {
-namespace
-{
-struct StarStudioDeviceRow
-{
-    enum class State
-    {
-        Expected,
-        Connecting,
-        Connected,
-        Problem,
-    };
-
-    QString name;
-    QString role;
-    QString status;
-    QString detail;
-    QString driverName;
-    QString driverVersion;
-    int propertyCount { 0 };
-    QIcon icon;
-    QIcon statusIcon;
-    State state { State::Expected };
-};
-
-struct StarStudioDeviceSettingRow
-{
-    QString deviceName;
-    QString name;
-    QString value;
-    QString defaultValue;
-    QString state;
-    bool changed { false };
-};
-
-QString starStudioSafeLabel(const char *label, const char *fallback)
-{
-    const QString text = QString::fromUtf8(label);
-    return text.isEmpty() ? QString::fromUtf8(fallback) : text;
-}
-
-QString starStudioPropertyKey(const INDI::Property &prop)
-{
-    return QString::fromUtf8(prop.getDeviceName()) + QLatin1Char('/') + QString::fromUtf8(prop.getName());
-}
-
-QString starStudioNumberText(double value)
-{
-    return QLocale().toString(value, 'f', std::abs(value) < 10 ? 2 : 1);
-}
-
-QString starStudioPropertyValueText(const INDI::Property &prop)
-{
-    QStringList values;
-
-    switch (prop.getType())
-    {
-        case INDI_NUMBER:
-            for (const auto &number : *prop.getNumber())
-                values << i18nc("INDI number value", "%1 %2",
-                                starStudioSafeLabel(number.getLabel(), number.getName()),
-                                starStudioNumberText(number.getValue()));
-            break;
-
-        case INDI_TEXT:
-            for (const auto &text : *prop.getText())
-            {
-                const QString value = QString::fromUtf8(text.getText());
-                if (!value.isEmpty())
-                    values << i18nc("INDI text value", "%1 %2",
-                                    starStudioSafeLabel(text.getLabel(), text.getName()), value);
-            }
-            break;
-
-        case INDI_SWITCH:
-            for (const auto &oneSwitch : *prop.getSwitch())
-            {
-                if (oneSwitch.getState() == ISS_ON)
-                    values << starStudioSafeLabel(oneSwitch.getLabel(), oneSwitch.getName());
-            }
-            if (values.isEmpty())
-                values << i18n("Off");
-            break;
-
-        case INDI_LIGHT:
-            for (const auto &light : *prop.getLight())
-                values << i18nc("INDI light value", "%1 %2",
-                                starStudioSafeLabel(light.getLabel(), light.getName()),
-                                QString::fromUtf8(light.getStateAsString()));
-            break;
-
-        case INDI_BLOB:
-            values << i18n("Binary data");
-            break;
-
-        case INDI_UNKNOWN:
-            values << i18n("Unknown");
-            break;
-    }
-
-    if (values.count() <= 2)
-        return values.join(i18nc("INDI value separator", ", "));
-
-    const QStringList visibleValues = values.mid(0, 2);
-    return i18n("%1 and %2 more", visibleValues.join(i18nc("INDI value separator", ", ")), values.count() - 2);
-}
-
-QString starStudioPropertyStateText(IPState state)
-{
-    switch (state)
-    {
-        case IPS_OK:
-            return i18n("Ready");
-        case IPS_BUSY:
-            return i18n("Working");
-        case IPS_ALERT:
-            return i18n("Needs attention");
-        case IPS_IDLE:
-            return i18n("Idle");
-    }
-
-    return i18n("Unknown");
-}
-
-QIcon starStudioSymbolicIcon(const QStringList &names, const QString &fallbackResource)
-{
-    for (const QString &name : names)
-    {
-        if (QIcon::hasThemeIcon(name))
-            return QIcon::fromTheme(name);
-    }
-
-    return QIcon(fallbackResource);
-}
-
-QFrame *starStudioContainerFrame(QWidget *parent, const QString &objectName)
-{
-    auto *frame = new QFrame(parent);
-    frame->setObjectName(objectName);
-    frame->setFrameShape(QFrame::NoFrame);
-    frame->setStyleSheet(QStringLiteral(
-                             "QFrame#%1 {"
-                             "border: 1px solid palette(mid);"
-                             "border-radius: 8px;"
-                             "background: palette(base);"
-                             "}").arg(objectName));
-    return frame;
-}
-
-QLabel *starStudioIconLabel(const QIcon &icon, QWidget *parent, const QString &accessibleName)
-{
-    auto *label = new QLabel(parent);
-    label->setObjectName(QStringLiteral("starStudioDeviceIconL"));
-    label->setAccessibleName(accessibleName);
-    label->setFixedSize(20, 20);
-    label->setAlignment(Qt::AlignCenter);
-    label->setPixmap(icon.pixmap(16, 16));
-    return label;
-}
-
-bool starStudioIsPriorityProperty(const INDI::Property &prop)
-{
-    static const QSet<QString> names
-    {
-        QStringLiteral("CCD_TEMPERATURE"),
-        QStringLiteral("CCD_GAIN"),
-        QStringLiteral("CCD_OFFSET"),
-        QStringLiteral("CCD_COOLER"),
-        QStringLiteral("CCD_EXPOSURE"),
-        QStringLiteral("CCD_BINNING"),
-        QStringLiteral("CCD_FRAME"),
-        QStringLiteral("TELESCOPE_TRACK_STATE"),
-        QStringLiteral("TELESCOPE_TRACK_MODE"),
-        QStringLiteral("TELESCOPE_PARK"),
-        QStringLiteral("ON_COORD_SET"),
-        QStringLiteral("ABS_FOCUS_POSITION"),
-        QStringLiteral("FOCUS_SPEED"),
-        QStringLiteral("FOCUS_MOTION"),
-        QStringLiteral("FILTER_SLOT"),
-        QStringLiteral("FILTER_NAME"),
-        QStringLiteral("GUIDER_SETTINGS"),
-        QStringLiteral("GUIDER_EXPOSURE"),
-    };
-
-    return names.contains(QString::fromUtf8(prop.getName()));
-}
-
-QString starStudioDriverInterfaceText(uint32_t driverInterface)
-{
-    QStringList roles;
-
-    if (driverInterface & INDI::BaseDevice::CCD_INTERFACE)
-        roles << i18n("Camera");
-    if (driverInterface & INDI::BaseDevice::TELESCOPE_INTERFACE)
-        roles << i18n("Mount");
-    if (driverInterface & INDI::BaseDevice::FOCUSER_INTERFACE)
-        roles << i18n("Focuser");
-    if (driverInterface & INDI::BaseDevice::FILTER_INTERFACE)
-        roles << i18n("Filter Wheel");
-    if (driverInterface & INDI::BaseDevice::ROTATOR_INTERFACE)
-        roles << i18n("Rotator");
-    if (driverInterface & INDI::BaseDevice::DOME_INTERFACE)
-        roles << i18n("Dome");
-    if (driverInterface & INDI::BaseDevice::WEATHER_INTERFACE)
-        roles << i18n("Weather");
-    if (driverInterface & INDI::BaseDevice::GPS_INTERFACE)
-        roles << i18n("Site");
-    if (driverInterface & INDI::BaseDevice::GUIDER_INTERFACE)
-        roles << i18n("Guider");
-    if (driverInterface & INDI::BaseDevice::DUSTCAP_INTERFACE)
-        roles << i18n("Dust Cap");
-    if (driverInterface & INDI::BaseDevice::LIGHTBOX_INTERFACE)
-        roles << i18n("Light Box");
-
-    return roles.isEmpty() ? i18n("Device") : roles.join(i18nc("device role separator", ", "));
-}
-
-QIcon starStudioInterfaceIcon(uint32_t driverInterface)
-{
-    if (driverInterface & INDI::BaseDevice::CCD_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")}, QStringLiteral(":/categories/camera.svg"));
-    if (driverInterface & INDI::BaseDevice::TELESCOPE_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")}, QStringLiteral(":/categories/mount.svg"));
-    if (driverInterface & INDI::BaseDevice::FOCUSER_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")}, QStringLiteral(":/categories/focuser.svg"));
-    if (driverInterface & INDI::BaseDevice::FILTER_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")}, QStringLiteral(":/categories/filterwheel.svg"));
-    if (driverInterface & INDI::BaseDevice::ROTATOR_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")}, QStringLiteral(":/categories/rotator.svg"));
-    if (driverInterface & INDI::BaseDevice::DOME_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/dome.svg"));
-    if (driverInterface & INDI::BaseDevice::WEATHER_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")}, QStringLiteral(":/categories/weather.svg"));
-    if (driverInterface & INDI::BaseDevice::GPS_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")},
-                                      QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-    if (driverInterface & INDI::BaseDevice::GUIDER_INTERFACE)
-        return starStudioSymbolicIcon({QStringLiteral("camera-video-symbolic")},
-                                      QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-
-    return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
-                                  QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-}
-
-QIcon starStudioFamilyIcon(DeviceFamily family)
-{
-    switch (family)
-    {
-        case KSTARS_CCD:
-            return starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")}, QStringLiteral(":/categories/camera.svg"));
-        case KSTARS_TELESCOPE:
-            return starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")}, QStringLiteral(":/categories/mount.svg"));
-        case KSTARS_FOCUSER:
-            return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")}, QStringLiteral(":/categories/focuser.svg"));
-        case KSTARS_FILTER:
-            return starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")}, QStringLiteral(":/categories/filterwheel.svg"));
-        case KSTARS_ROTATOR:
-            return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")}, QStringLiteral(":/categories/rotator.svg"));
-        case KSTARS_DOME:
-            return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/dome.svg"));
-        case KSTARS_WEATHER:
-            return starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")}, QStringLiteral(":/categories/weather.svg"));
-        case KSTARS_POWER:
-            return starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")}, QStringLiteral(":/categories/power.svg"));
-        case KSTARS_ADAPTIVE_OPTICS:
-            return starStudioSymbolicIcon({QStringLiteral("preferences-system-symbolic")},
-                                          QStringLiteral(":/categories/adaptiveoptics.svg"));
-        default:
-            return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-    }
-}
-
-QIcon starStudioDeviceStateIcon(StarStudioDeviceRow::State state)
-{
-    switch (state)
-    {
-        case StarStudioDeviceRow::State::Connected:
-            return starStudioSymbolicIcon({QStringLiteral("network-cellular-connected-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-        case StarStudioDeviceRow::State::Connecting:
-            return starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-        case StarStudioDeviceRow::State::Problem:
-            return starStudioSymbolicIcon({QStringLiteral("dialog-warning-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-        case StarStudioDeviceRow::State::Expected:
-            return starStudioSymbolicIcon({QStringLiteral("view-list-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-    }
-
-    return starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic")},
-                                  QStringLiteral(":/icons/star-studio-device-symbolic.svg"));
-}
-
-QString starStudioFamilyText(DeviceFamily family)
-{
-    return DeviceFamilyLabels.value(family, i18n("Device"));
-}
-
-bool starStudioMatchesDriver(const QSharedPointer<ISD::GenericDevice> &device, const QString &driverName)
-{
-    if (device == nullptr)
-        return false;
-
-    if (device->getDeviceName().compare(driverName, Qt::CaseInsensitive) == 0)
-        return true;
-
-    const auto &driverInfo = device->getDriverInfo();
-    if (driverInfo == nullptr)
-        return false;
-
-    return driverInfo->getName().compare(driverName, Qt::CaseInsensitive) == 0 ||
-           driverInfo->getLabel().compare(driverName, Qt::CaseInsensitive) == 0 ||
-           driverInfo->getUniqueLabel().compare(driverName, Qt::CaseInsensitive) == 0;
-}
-}
 
 Manager *Manager::_Manager = nullptr;
 
@@ -450,92 +113,12 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
         setWindowFlags(Qt::Window);
 #endif
     setupUi(this);
-    setWindowTitle(i18nc("@title:window", "Star Studio"));
-    setCursor(Qt::ArrowCursor);
-    QTimer::singleShot(0, this, &Manager::clearStarStudioBusyCursor);
-    m_workspaceSession = std::make_unique<WorkspaceSession>(this);
     // do not show empty targets
     capturePreview->targetLabel->setVisible(false);
     capturePreview->mountTarget->setVisible(false);
-    capturePreview->captureStatusWidget->setVisible(false);
-    capturePreview->shareWorkspaceSession(m_workspaceSession.get());
 
-    connect(capturePreview, &CapturePreviewWidget::centerTargetRequested, this, &Manager::centerStarStudioTarget);
-
-    connect(capturePreview, &CapturePreviewWidget::centerTargetSettingsRequested, this, []()
-    {
-        KConfigDialog * alignSettings = KConfigDialog::exists("alignsettings");
-        if (alignSettings)
-        {
-            alignSettings->setEnabled(true);
-            alignSettings->show();
-            alignSettings->raise();
-        }
-    });
-
-    connect(globalSearchB, &QPushButton::clicked, this, [this]()
-    {
-        if (FindDialog::Instance()->execWithParent(this) == QDialog::Accepted)
-        {
-            auto object = FindDialog::Instance()->targetObject();
-            if (object != nullptr)
-            {
-                setStarStudioTarget(*object);
-            }
-        }
-    });
-
-    connect(goToTargetB, &QPushButton::clicked, this, &Manager::goToStarStudioTarget);
-    connect(centerSelectedTargetB, &QPushButton::clicked, this, &Manager::centerStarStudioTarget);
-    connect(addTargetPlanB, &QPushButton::clicked, this, &Manager::addStarStudioTargetToCapturePlan);
-    connect(openSkyMapB, &QPushButton::clicked, this, &Manager::openStarStudioSkyMap);
-    connect(advancedEkosB, &QPushButton::toggled, this, &Manager::setStarStudioAdvancedVisible);
-    workspaceTitleL->setAccessibleName(i18n("Image Workspace"));
-    workspaceTitleL->setAccessibleDescription(i18n("Primary workspace for capture preview and frame inspection."));
-    globalSearchB->setAccessibleName(i18n("Find Target"));
-    globalSearchB->setAccessibleDescription(i18n("Open Target Finder without leaving the capture workspace."));
-    goToTargetB->setAccessibleName(i18n("Go To Target"));
-    goToTargetB->setAccessibleDescription(i18n("Slew the mount to the selected target."));
-    centerSelectedTargetB->setAccessibleName(i18n("Center Target"));
-    centerSelectedTargetB->setAccessibleDescription(
-        i18n("Capture, plate solve, and correct the mount for the selected target."));
-    addTargetPlanB->setAccessibleName(i18n("Add to Capture Plan"));
-    addTargetPlanB->setAccessibleDescription(i18n("Add the selected target to the capture plan."));
-    openSkyMapB->setAccessibleName(i18n("Open Star Map"));
-    openSkyMapB->setAccessibleDescription(i18n("Open the supporting sky map target-finding view."));
-    advancedEkosB->setAccessibleName(i18n("Advanced Controls"));
-    advancedEkosB->setAccessibleDescription(i18n("Show or hide expert module controls and diagnostics."));
-    updateStarStudioHeaderForWidth();
-    updateStarStudioTargetActions();
-    updateStarStudioTargetSummary();
-
-    // Lift the workspace shell out of the Setup tab so it remains visible while the user
-    // switches between image-heavy modules.
-    verticalLayout->removeWidget(deviceSplitter);
-    splitter->insertWidget(0, deviceSplitter);
-    deviceSplitter->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    toolsWidget->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Expanding);
-
-    splitter->setStretchFactor(0, 5);
-    splitter->setStretchFactor(1, 3);
-    splitter->setStretchFactor(2, 1);
-    splitter->setSizes(QList<int>({36000, 18000, 7000}));
-
-    // Give the embedded workspace clear visual priority over the contextual side panel.
-    deviceSplitter->setStretchFactor(0, 4);
-    deviceSplitter->setStretchFactor(1, 1);
-    deviceSplitter->setSizes(QList<int>({36000, 9000}));
-    deviceSplitter->setChildrenCollapsible(false);
-    rememberWorkspacePriorityRatio();
-    connect(deviceSplitter, &QSplitter::splitterMoved, this, [this]()
-    {
-        rememberWorkspacePriorityRatio();
-    });
-    capturePreview->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    rightLayoutWidget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    rightLayoutWidget->setMaximumWidth(480);
-    initializeStarStudioSessionPanel();
-    initializeStarStudioEquipmentPanel();
+    // position the vertical splitter by 2/3
+    deviceSplitter->setSizes(QList<int>({20000, 10000}));
 
     qRegisterMetaType<Ekos::CommunicationStatus>("Ekos::CommunicationStatus");
     qDBusRegisterMetaType<Ekos::CommunicationStatus>();
@@ -664,22 +247,18 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
         {
             processINDIB->setIcon(QIcon::fromTheme("media-playback-stop"));
             processINDIB->setToolTip(i18n("Stop"));
-            setWindowTitle(i18nc("@title:window", "Star Studio - %1 Devices", m_CurrentProfile->name));
-            setStarStudioAdvancedVisible(false);
+            setWindowTitle(i18nc("@title:window", "Ekos - %1 Profile", m_CurrentProfile->name));
         }
         else if (status == Ekos::Error || status == Ekos::Idle)
         {
             processINDIB->setIcon(QIcon::fromTheme("media-playback-start"));
             processINDIB->setToolTip(i18n("Start"));
-            setStarStudioAdvancedVisible(false);
         }
         else
         {
             processINDIB->setIcon(QIcon::fromTheme("call-stop"));
             processINDIB->setToolTip(i18n("Connection in progress. Click to abort."));
         }
-        updateStarStudioSessionPanel();
-        updateStarStudioTargetActions();
     });
     connect(indiControlPanelB, &QPushButton::clicked, this, [&]()
     {
@@ -715,11 +294,6 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
             [ = ](const QString & text)
     {
         Options::setProfile(text);
-        if (m_starStudioProfileCB != nullptr && m_starStudioProfileCB->currentText() != text)
-        {
-            const QSignalBlocker blocker(m_starStudioProfileCB);
-            m_starStudioProfileCB->setCurrentText(text);
-        }
         if (text == "Simulators")
         {
             editProfileB->setEnabled(false);
@@ -730,7 +304,6 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
             editProfileB->setEnabled(true);
             deleteProfileB->setEnabled(true);
         }
-        updateStarStudioSessionPanel();
     });
 
     // Settle timer
@@ -950,6 +523,14 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
     // FIXME
     //resize(1000,750);
 
+    m_SummaryView.reset(new SummaryFITSView(capturePreview->previewWidget));
+    m_SummaryView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    // sterne-jaeger 2021-08-08: Do not set base size here, otherwise the zoom will be incorrect
+    // summaryPreview->setBaseSize(capturePreview->previewWidget->size());
+    m_SummaryView->createFloatingToolBar();
+    m_SummaryView->setCursorMode(FITSView::dragCursor);
+    m_SummaryView->showProcessInfo(false);
+    capturePreview->setSummaryFITSView(m_SummaryView);
     mountStatusLayout->setAlignment(Qt::AlignVCenter);
 
     if (Options::ekosLeftIcons())
@@ -985,8 +566,6 @@ Manager::Manager(QWidget * parent) : QDialog(parent), m_networkManager(this)
     else
         resize(Options::ekosWindowWidth(), Options::ekosWindowHeight());
 
-    setStarStudioAdvancedVisible(false);
-
 }
 
 void Manager::changeAlwaysOnTop(Qt::ApplicationState state)
@@ -1013,13 +592,6 @@ void Manager::closeEvent(QCloseEvent * event)
 
     if (qgetenv("KDE_FULL_SESSION") != "true")
         Options::setEkosGeometry(QString::fromLatin1(saveGeometry().toBase64()));
-
-    if (qApp->property("starStudioEntrypoint").toBool())
-    {
-        event->accept();
-        qApp->quit();
-        return;
-    }
 
     // 2019-02-14 JM: Close event, for some reason, make all the children disappear
     // when the widget is shown again. Applying a workaround here
@@ -1124,10 +696,8 @@ void Manager::showEvent(QShowEvent * /*event*/)
     QAction * a = KStars::Instance()->actionCollection()->action("show_ekos");
     a->setChecked(true);
 
-    // Keep the image workspace unobstructed on normal first launch. The wizard
-    // remains available as an explicit action and only auto-opens when no
-    // profiles exist at all.
-    if (profileWizardLaunched == false && profiles.isEmpty())
+    // Just show the profile wizard ONCE per session
+    if (profileWizardLaunched == false && profiles.count() == 1)
     {
         profileWizardLaunched = true;
         wizardProfile();
@@ -1139,58 +709,8 @@ void Manager::resizeEvent(QResizeEvent *)
     if (qgetenv("KDE_FULL_SESSION") != "true")
         Options::setEkosGeometry(QString::fromLatin1(saveGeometry().toBase64()));
 
-    if (m_workspaceRepairQueued == false)
-    {
-        m_workspaceRepairQueued = true;
-        QTimer::singleShot(0, this, [this]()
-        {
-            m_workspaceRepairQueued = false;
-            repairWorkspacePriorityAfterResize();
-        });
-    }
-
     focusProgressWidget->updateFocusDetailView();
     guideManager->updateGuideDetailView();
-    updateStarStudioHeaderForWidth();
-}
-
-void Manager::rememberWorkspacePriorityRatio()
-{
-    const QList<int> sizes = deviceSplitter->sizes();
-    if (sizes.size() != 2)
-        return;
-
-    const int totalWidth = sizes[0] + sizes[1];
-    if (totalWidth <= 1 || sizes[0] <= sizes[1])
-        return;
-
-    m_workspacePriorityRatio = static_cast<double>(sizes[0]) / static_cast<double>(totalWidth);
-}
-
-void Manager::repairWorkspacePriorityAfterResize()
-{
-    const QList<int> sizes = deviceSplitter->sizes();
-    if (sizes.size() != 2)
-        return;
-
-    const int totalWidth = sizes[0] + sizes[1];
-    if (totalWidth <= 1)
-        return;
-
-    const int minimumWorkspaceWidth = totalWidth / 2 + 1;
-    if (sizes[0] >= minimumWorkspaceWidth)
-    {
-        rememberWorkspacePriorityRatio();
-        return;
-    }
-
-    const int preferredWorkspaceWidth = std::clamp(
-                                            static_cast<int>(std::lround(totalWidth * m_workspacePriorityRatio)),
-                                            minimumWorkspaceWidth,
-                                            totalWidth - 1);
-
-    QSignalBlocker blocker(deviceSplitter);
-    deviceSplitter->setSizes(QList<int>({preferredWorkspaceWidth, totalWidth - preferredWorkspaceWidth}));
 }
 
 void Manager::loadProfiles()
@@ -1214,13 +734,6 @@ void Manager::loadProfiles()
     profileCombo->setModel(profileModel.get());
     profileCombo->setModelColumn(1);
     profileCombo->blockSignals(false);
-    if (m_starStudioProfileCB != nullptr)
-    {
-        m_starStudioProfileCB->blockSignals(true);
-        m_starStudioProfileCB->setModel(profileModel.get());
-        m_starStudioProfileCB->setModelColumn(1);
-        m_starStudioProfileCB->blockSignals(false);
-    }
 
     // Load last used profile from options
     int index = profileCombo->findText(Options::profile());
@@ -1228,9 +741,6 @@ void Manager::loadProfiles()
     if (index == -1)
         index = 0;
     profileCombo->setCurrentIndex(index);
-    if (m_starStudioProfileCB != nullptr)
-        m_starStudioProfileCB->setCurrentIndex(index);
-    updateStarStudioSessionPanel();
 }
 
 void Manager::syncProfilesFromWebManager(const QSharedPointer<ProfileInfo> &pi)
@@ -1504,9 +1014,6 @@ void Manager::reset()
     m_syncedDevices.clear();
     m_ProfileManagedDevices.clear();
 
-    capturePreview->shareCaptureModule(nullptr);
-    capturePreview->shareMountModule(nullptr);
-    capturePreview->shareSchedulerModuleState(nullptr);
     removeTabs();
 
     captureProcess.reset();
@@ -1584,7 +1091,7 @@ void Manager::stop()
 
     profileGroup->setEnabled(true);
 
-    setWindowTitle(i18nc("@title:window", "Star Studio"));
+    setWindowTitle(i18nc("@title:window", "Ekos"));
 
     // Clear extensions list ready for rediscovery if start is called again
     extensionCombo->clear();
@@ -2112,7 +1619,6 @@ void Manager::checkINDITimeout()
 
         appendLogText(message);
         KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
-        updateStarStudioDevicePanel();
         return;
     }
 
@@ -2141,7 +1647,6 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
-            updateStarStudioDevicePanel();
         }
         else
         {
@@ -2150,7 +1655,6 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
-            updateStarStudioDevicePanel();
         }
     }
     else
@@ -2184,7 +1688,6 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
-            updateStarStudioDevicePanel();
         }
         else
         {
@@ -2193,12 +1696,10 @@ void Manager::checkINDITimeout()
             appendLogText(message);
             KSNotification::event(QLatin1String("IndiServerMessage"), message, KSNotification::General, KSNotification::Warn);
             KNotification::beep(i18n("Ekos startup error"));
-            updateStarStudioDevicePanel();
         }
     }
 
     m_ekosStatus = Ekos::Error;
-    updateStarStudioDevicePanel();
 }
 
 bool Manager::isINDIReady()
@@ -2358,8 +1859,6 @@ void Manager::processNewDevice(const QSharedPointer<ISD::GenericDevice> &device)
             Qt::UniqueConnection);
     connect(device.get(), &ISD::GenericDevice::messageUpdated, this, &Ekos::Manager::processMessage, Qt::UniqueConnection);
 
-    updateStarStudioDevicePanel();
-
     if (m_DriverDevicesCount <= 0)
     {
         m_ekosStatus = Ekos::Success;
@@ -2382,8 +1881,6 @@ void Manager::processNewDevice(const QSharedPointer<ISD::GenericDevice> &device)
                 appendLogText(i18n("Remote devices established. Please connect devices."));
         }
     }
-
-    updateStarStudioDevicePanel();
 }
 
 void Manager::deviceConnected()
@@ -2422,8 +1919,6 @@ void Manager::deviceConnected()
             }
         }
     }
-
-    updateStarStudioDevicePanel();
 }
 
 void Manager::deviceDisconnected()
@@ -2469,7 +1964,6 @@ void Manager::deviceDisconnected()
     processINDIB->setEnabled(true);
     extensionCombo->setEnabled(false);
     extensionB->setEnabled(false);
-    updateStarStudioDevicePanel();
 }
 
 void Manager::addMount(ISD::Mount *device)
@@ -2700,17 +2194,7 @@ void Manager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
         oneController->close();
     }
 
-    const QString defaultPrefix = device->getDeviceName() + QLatin1Char('/');
-    for (auto it = m_starStudioDeviceDefaultValues.begin(); it != m_starStudioDeviceDefaultValues.end();)
-    {
-        if (it.key().startsWith(defaultPrefix))
-            it = m_starStudioDeviceDefaultValues.erase(it);
-        else
-            ++it;
-    }
-
     appendLogText(i18n("%1 is offline.", device->getDeviceName()));
-    updateStarStudioDevicePanel();
 
 
     if (INDIListener::devices().isEmpty())
@@ -2723,7 +2207,6 @@ void Manager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
 void Manager::processDeleteProperty(INDI::Property prop)
 {
     ekosLiveClient.get()->message()->processDeleteProperty(prop);
-    updateStarStudioDevicePanel();
 }
 
 void Manager::processMessage(int id)
@@ -2737,18 +2220,11 @@ void Manager::processMessage(int id)
         return;
 
     ekosLiveClient.get()->message()->processMessage(device, id);
-    updateStarStudioDevicePanel();
 }
 
 void Manager::processUpdateProperty(INDI::Property prop)
 {
     ekosLiveClient.get()->message()->processUpdateProperty(prop);
-    if (prop.isValid() && !m_starStudioDeviceDefaultValues.contains(starStudioPropertyKey(prop)))
-        m_starStudioDeviceDefaultValues.insert(starStudioPropertyKey(prop), starStudioPropertyValueText(prop));
-
-    if (prop.isNameMatch("CONNECTION") ||
-            (m_starStudioOpenINDIPanelB != nullptr && m_starStudioOpenINDIPanelB->isChecked()))
-        updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("CCD_INFO") ||
             prop.isNameMatch("GUIDER_INFO") ||
@@ -2777,9 +2253,6 @@ void Manager::processNewProperty(INDI::Property prop)
     settleTimer.start();
 
     ekosLiveClient.get()->message()->processNewProperty(prop);
-    if (prop.isValid() && !m_starStudioDeviceDefaultValues.contains(starStudioPropertyKey(prop)))
-        m_starStudioDeviceDefaultValues.insert(starStudioPropertyKey(prop), starStudioPropertyValueText(prop));
-    updateStarStudioDevicePanel();
 
     if (prop.isNameMatch("DEVICE_PORT_SCAN") || prop.isNameMatch("CONNECTION_TYPE"))
     {
@@ -2860,22 +2333,7 @@ void Manager::processNewProperty(INDI::Property prop)
 
 void Manager::processTabChange()
 {
-    auto * const currentWidget = toolsWidget->currentWidget();
-    auto * const summaryPreview = getSummaryPreview();
-
-    if (m_workspaceSession != nullptr && summaryPreview != nullptr)
-    {
-        if (const auto previousSource = m_workspaceSession->activeSource();
-                previousSource.has_value() &&
-                m_workspaceSession->frame(*previousSource) == summaryPreview->imageData())
-            m_workspaceSession->captureViewport(*previousSource, summaryPreview);
-
-        if (const auto currentSource = workspaceSourceForWidget(currentWidget); currentSource.has_value())
-        {
-            m_workspaceSession->activateSource(*currentSource);
-            m_workspaceSession->applyTo(*currentSource, summaryPreview);
-        }
-    }
+    auto currentWidget = toolsWidget->currentWidget();
 
     if (alignProcess && alignModule() == currentWidget)
     {
@@ -3039,10 +2497,6 @@ void Manager::initAlign()
     int index = addModuleTab(EkosModule::Align, alignModule(), QIcon(":/icons/ekos_align.png"));
     toolsWidget->tabBar()->setTabToolTip(index, i18n("Align"));
     connect(alignModule(), &Ekos::Align::newLog, this, &Ekos::Manager::updateLog);
-    connect(alignModule(), &Ekos::Align::newImage, this, [this](const QSharedPointer<FITSView> &view)
-    {
-        publishWorkspaceView(WorkspaceSession::Source::Align, view);
-    });
     connect(alignModule(), &Ekos::Align::newLog, this, [this]()
     {
         QJsonObject cStatus =
@@ -3089,10 +2543,6 @@ void Manager::initFocus()
 
     // Focus <---> Manager connections (restricted to the main focuser)
     connect(focusModule()->mainFocuser().get(), &Ekos::Focus::newStatus, this, &Ekos::Manager::updateFocusStatus);
-    connect(focusModule()->mainFocuser().get(), &Ekos::Focus::newImage, this, [this](const QSharedPointer<FITSView> &view)
-    {
-        publishWorkspaceView(WorkspaceSession::Source::Focus, view);
-    });
     connect(focusModule()->mainFocuser().get(), &Ekos::Focus::newStarPixmap, focusProgressWidget,
             &Ekos::FocusProgressWidget::updateFocusStarPixmap);
     connect(focusModule()->mainFocuser().get(), &Ekos::Focus::newHFR, this, &Ekos::Manager::updateCurrentHFR);
@@ -3312,10 +2762,6 @@ void Manager::initGuide()
         int index = addModuleTab(EkosModule::Guide, guideModule(), QIcon(":/icons/ekos_guide.png"));
         toolsWidget->tabBar()->setTabToolTip(index, i18n("Guide"));
         connect(guideModule(), &Ekos::Guide::newLog, this, &Ekos::Manager::updateLog);
-        connect(guideModule(), &Ekos::Guide::newImage, this, [this](const QSharedPointer<FITSView> &view)
-        {
-            publishWorkspaceView(WorkspaceSession::Source::Guide, view);
-        });
         connect(guideModule(), &Ekos::Guide::driverTimedout, this, &Ekos::Manager::restartDriver);
 
         guideManager->setEnabled(true);
@@ -3748,9 +3194,6 @@ void Manager::updateMountCoords(const SkyPoint position, ISD::Mount::PierSide pi
 
 void Manager::updateCaptureStatus(Ekos::CaptureState status, const QString &trainname)
 {
-    if (captureModule() == nullptr)
-        return;
-
     capturePreview->updateCaptureStatus(status, captureModule()->isActiveJobPreview(), trainname);
 
     switch (status)
@@ -3783,16 +3226,7 @@ void Manager::updateCaptureStatus(Ekos::CaptureState status, const QString &trai
 void Manager::updateCaptureProgress(const QSharedPointer<SequenceJob> &job, const QSharedPointer<FITSData> &data,
                                     const QString &trainname)
 {
-    if (captureModule() == nullptr)
-        return;
-
-    if (m_workspaceSession != nullptr &&
-            workspaceSourceForWidget(toolsWidget->currentWidget()) == WorkspaceSession::Source::Capture)
-        m_workspaceSession->activateSource(WorkspaceSession::Source::Capture);
-
     capturePreview->updateJobProgress(job, data, trainname);
-    if (m_workspaceSession != nullptr && data)
-        m_workspaceSession->publishFrame(WorkspaceSession::Source::Capture, data);
 
     QJsonObject status =
     {
@@ -3875,1162 +3309,6 @@ void Manager::setTarget(const QString &name)
     // forward it to the mount tab
     if (mountModule())
         mountModule()->setTargetName(name);
-}
-
-void Manager::setStarStudioTarget(const SkyObject &object)
-{
-    m_starStudioTarget.reset(object.clone());
-    if (m_starStudioTarget == nullptr)
-        return;
-
-    auto const data = KStarsData::Instance();
-    m_starStudioTarget->updateCoords(data->updateNum(), true, data->geo()->lat(), data->lst(), false);
-    m_starStudioTarget->EquatorialToHorizontal(data->lst(), data->geo()->lat());
-
-    const QString targetName = m_starStudioTarget->name();
-    updateStarStudioHeaderForWidth();
-    setTarget(targetName);
-
-    if (captureModule())
-        captureModule()->setTargetName(targetName);
-
-    if (alignModule())
-        alignModule()->setTarget(*m_starStudioTarget);
-
-    updateStarStudioTargetActions();
-    updateStarStudioTargetSummary();
-    updateStarStudioSessionPanel();
-}
-
-bool Manager::selectStarStudioTarget(const QString &name)
-{
-    SkyObject *object = KStarsData::Instance()->objectNamed(name);
-    if (object == nullptr && name.compare(QStringLiteral("North America Nebula"), Qt::CaseInsensitive) == 0)
-        object = KStarsData::Instance()->objectNamed(QStringLiteral("NGC 7000"));
-    if (object == nullptr)
-        return false;
-
-    setStarStudioTarget(*object);
-    return true;
-}
-
-void Manager::updateStarStudioTargetActions()
-{
-    const bool hasTarget = m_starStudioTarget != nullptr && !m_starStudioTarget->name().isEmpty();
-    const bool devicesConnected = ekosStatus() == Ekos::Success;
-    const bool targetVisible = !hasTarget || m_starStudioTarget->alt().Degrees() > 0;
-    const bool canCenterTarget = hasTarget && targetVisible && alignModule() != nullptr && devicesConnected;
-
-    goToTargetB->setEnabled(hasTarget && mountModule() != nullptr && devicesConnected);
-    centerSelectedTargetB->setEnabled(canCenterTarget);
-    addTargetPlanB->setEnabled(hasTarget && schedulerModule() != nullptr);
-    capturePreview->setCenterTargetAvailable(canCenterTarget);
-
-    if (!hasTarget)
-        starStudioCenterStatusL->setText(devicesConnected ? i18n("Find target") : i18n("Connect devices"));
-    else if (!devicesConnected)
-        starStudioCenterStatusL->setText(i18n("Connect devices"));
-    else if (!targetVisible)
-    {
-        m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
-        starStudioCenterStatusL->setText(i18n("Target too low"));
-    }
-    else if (canCenterTarget)
-        starStudioCenterStatusL->setText(i18n("Ready"));
-}
-
-void Manager::updateStarStudioTargetSummary()
-{
-    if (m_starStudioTarget == nullptr)
-    {
-        starStudioTargetStatusL->setText(i18n("No target selected"));
-        return;
-    }
-
-    const double altitude = m_starStudioTarget->alt().Degrees();
-    const QString visibility = altitude > 0 ? i18n("Ready") : i18n("Low");
-    m_workspaceSession->setTargetContext(Ekos::WorkspaceSession::TargetContext
-    {
-        m_starStudioTarget->name(),
-        altitude,
-        altitude > 0,
-        altitude > 0,
-    });
-    const QString altitudeText = QString::number(altitude, 'f', 1);
-    starStudioTargetStatusL->setText(width() < 1100
-                                     ? i18n("%1 Alt %2", m_starStudioTarget->name(), altitudeText)
-                                     : i18n("%1 - Alt %2 %3", m_starStudioTarget->name(), altitudeText, visibility));
-}
-
-void Manager::handleStarStudioAlignStatus(Ekos::AlignState state)
-{
-    switch (state)
-    {
-        case ALIGN_COMPLETE:
-        case ALIGN_SUCCESSFUL:
-            m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Complete);
-            starStudioCenterStatusL->setText(i18n("Center complete"));
-            break;
-        case ALIGN_FAILED:
-            m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Failed);
-            starStudioCenterStatusL->setText(i18n("Center failed"));
-            break;
-        case ALIGN_ABORTED:
-            m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Aborted);
-            starStudioCenterStatusL->setText(i18n("Center aborted"));
-            break;
-        case ALIGN_PROGRESS:
-        case ALIGN_SYNCING:
-        case ALIGN_SLEWING:
-        case ALIGN_ROTATING:
-        case ALIGN_SUSPENDED:
-            m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Running);
-            starStudioCenterStatusL->setText(i18n("Center: %1", getAlignStatusString(state)));
-            break;
-        case ALIGN_IDLE:
-            m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Idle);
-            updateStarStudioTargetActions();
-            break;
-    }
-}
-
-void Manager::goToStarStudioTarget()
-{
-    if (m_starStudioTarget == nullptr)
-        return;
-
-    setTarget(m_starStudioTarget->name());
-
-    if (captureModule())
-        captureModule()->setTargetName(m_starStudioTarget->name());
-
-    if (mountModule())
-        mountModule()->gotoTarget(m_starStudioTarget->name());
-}
-
-void Manager::centerStarStudioTarget()
-{
-    if (m_starStudioTarget == nullptr)
-    {
-        m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::NeedsTarget);
-        starStudioCenterStatusL->setText(i18n("Find target"));
-        return;
-    }
-
-    const std::optional targetContext = m_workspaceSession->targetContext();
-    if (targetContext.has_value() && !targetContext->visible)
-    {
-        m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::TargetNotVisible);
-        starStudioCenterStatusL->setText(i18n("Target too low"));
-        return;
-    }
-
-    if (alignModule() == nullptr)
-    {
-        m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Unavailable);
-        starStudioCenterStatusL->setText(i18n("Center unavailable"));
-        return;
-    }
-
-    alignModule()->setTarget(*m_starStudioTarget);
-
-    starStudioCenterStatusL->setText(i18n("Centering"));
-    m_workspaceSession->setCenterTargetState(Ekos::WorkspaceSession::CenterTargetState::Running);
-    alignModule()->setSolverAction(Ekos::Align::GOTO_SLEW);
-    alignModule()->captureAndSolve(true);
-}
-
-void Manager::addStarStudioTargetToCapturePlan()
-{
-    if (m_starStudioTarget == nullptr)
-        return;
-
-    addObjectToScheduler(m_starStudioTarget.get());
-}
-
-void Manager::openStarStudioSkyMap()
-{
-    auto * const kstars = KStars::Instance();
-    if (kstars == nullptr)
-        return;
-
-    kstars->setWindowTitle(i18nc("@title:window", "Star Map"));
-    kstars->showNormal();
-    kstars->raise();
-    kstars->activateWindow();
-}
-
-void Manager::clearStarStudioBusyCursor()
-{
-    while (QApplication::overrideCursor() != nullptr)
-        QApplication::restoreOverrideCursor();
-
-    setCursor(Qt::ArrowCursor);
-    if (capturePreview != nullptr)
-        capturePreview->setCursor(Qt::ArrowCursor);
-}
-
-void Manager::initializeStarStudioSessionPanel()
-{
-    if (m_starStudioSessionPanel != nullptr)
-        return;
-
-    auto *panel = new QFrame(rightLayoutWidget);
-    panel->setObjectName(QStringLiteral("starStudioSessionPanel"));
-    panel->setAccessibleName(i18n("Star Studio Devices"));
-    panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    auto *layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(0, 0, 0, 10);
-    layout->setSpacing(6);
-
-    auto *title = new QLabel(i18n("Devices"), panel);
-    title->setObjectName(QStringLiteral("starStudioSessionTitleL"));
-    QFont titleFont = title->font();
-    titleFont.setBold(true);
-    title->setFont(titleFont);
-    layout->addWidget(title);
-
-    m_starStudioConnectionStateL = new QLabel(panel);
-    m_starStudioConnectionStateL->setObjectName(QStringLiteral("starStudioConnectionStateL"));
-    m_starStudioConnectionStateL->setWordWrap(true);
-    layout->addWidget(m_starStudioConnectionStateL);
-
-    auto *profileLayout = new QHBoxLayout();
-    profileLayout->setContentsMargins(0, 0, 0, 0);
-    profileLayout->setSpacing(6);
-    auto *profileLabel = new QLabel(i18n("Saved List"), panel);
-    profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
-    profileLayout->addWidget(profileLabel);
-
-    m_starStudioProfileCB = new QComboBox(panel);
-    m_starStudioProfileCB->setObjectName(QStringLiteral("starStudioDeviceProfileCB"));
-    m_starStudioProfileCB->setAccessibleName(i18n("Saved Device List"));
-    m_starStudioProfileCB->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_starStudioProfileCB->setMinimumContentsLength(14);
-    profileLayout->addWidget(m_starStudioProfileCB, 1);
-    layout->addLayout(profileLayout);
-
-    auto *listButtonLayout = new QHBoxLayout();
-    listButtonLayout->setContentsMargins(0, 0, 0, 0);
-    listButtonLayout->setSpacing(6);
-
-    m_starStudioAddDeviceListB = new QPushButton(i18n("Add Devices..."), panel);
-    m_starStudioAddDeviceListB->setObjectName(QStringLiteral("starStudioAddDeviceListB"));
-    m_starStudioAddDeviceListB->setAccessibleName(i18n("Add Devices to a Saved List"));
-    m_starStudioAddDeviceListB->setIcon(starStudioSymbolicIcon({QStringLiteral("list-add-symbolic")},
-                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
-    m_starStudioAddDeviceListB->setIconSize(QSize(16, 16));
-    listButtonLayout->addWidget(m_starStudioAddDeviceListB);
-
-    m_starStudioEditDeviceListB = new QPushButton(i18n("Edit List..."), panel);
-    m_starStudioEditDeviceListB->setObjectName(QStringLiteral("starStudioEditDeviceListB"));
-    m_starStudioEditDeviceListB->setAccessibleName(i18n("Edit Saved Device List"));
-    m_starStudioEditDeviceListB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-edit-symbolic")},
-                                         QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
-    m_starStudioEditDeviceListB->setIconSize(QSize(16, 16));
-    listButtonLayout->addWidget(m_starStudioEditDeviceListB);
-    layout->addLayout(listButtonLayout);
-
-    m_starStudioConnectB = new QPushButton(panel);
-    m_starStudioConnectB->setObjectName(QStringLiteral("starStudioConnectDevicesB"));
-    m_starStudioConnectB->setAccessibleName(i18n("Connect Devices"));
-    m_starStudioConnectB->setIconSize(QSize(16, 16));
-    layout->addWidget(m_starStudioConnectB);
-
-    m_starStudioDeviceSummaryL = new QLabel(panel);
-    m_starStudioDeviceSummaryL->setObjectName(QStringLiteral("starStudioDeviceSummaryL"));
-    m_starStudioDeviceSummaryL->setWordWrap(true);
-    layout->addWidget(m_starStudioDeviceSummaryL);
-
-    m_starStudioDeviceListSA = new QScrollArea(panel);
-    m_starStudioDeviceListSA->setObjectName(QStringLiteral("starStudioDeviceListSA"));
-    m_starStudioDeviceListSA->setAccessibleName(i18n("INDI Device Status"));
-    m_starStudioDeviceListSA->setWidgetResizable(true);
-    m_starStudioDeviceListSA->setFrameShape(QFrame::NoFrame);
-    m_starStudioDeviceListSA->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_starStudioDeviceListSA->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    m_starStudioDeviceListSA->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    m_starStudioDeviceListW = new QWidget(m_starStudioDeviceListSA);
-    m_starStudioDeviceListW->setObjectName(QStringLiteral("starStudioDeviceListW"));
-    m_starStudioDeviceListW->setAccessibleName(i18n("INDI Device Status"));
-    m_starStudioDeviceListW->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_starStudioDeviceListLayout = new QVBoxLayout(m_starStudioDeviceListW);
-    m_starStudioDeviceListLayout->setContentsMargins(0, 0, 0, 0);
-    m_starStudioDeviceListLayout->setSpacing(4);
-    m_starStudioDeviceListSA->setWidget(m_starStudioDeviceListW);
-    layout->addWidget(m_starStudioDeviceListSA);
-
-    m_starStudioDeviceDiagnosticsTitleL = new QLabel(i18n("Device Details"), panel);
-    m_starStudioDeviceDiagnosticsTitleL->setObjectName(QStringLiteral("starStudioDeviceDiagnosticsTitleL"));
-    QFont diagnosticsFont = m_starStudioDeviceDiagnosticsTitleL->font();
-    diagnosticsFont.setBold(true);
-    m_starStudioDeviceDiagnosticsTitleL->setFont(diagnosticsFont);
-    layout->addWidget(m_starStudioDeviceDiagnosticsTitleL);
-
-    m_starStudioDeviceDiagnosticsFrame = starStudioContainerFrame(panel, QStringLiteral("starStudioDeviceDiagnosticsFrame"));
-    m_starStudioDeviceDiagnosticsFrame->setMinimumHeight(104);
-    auto *diagnosticsLayout = new QHBoxLayout(m_starStudioDeviceDiagnosticsFrame);
-    diagnosticsLayout->setContentsMargins(8, 6, 8, 6);
-    diagnosticsLayout->setSpacing(8);
-    diagnosticsLayout->setAlignment(Qt::AlignTop);
-    diagnosticsLayout->addWidget(starStudioIconLabel(starStudioSymbolicIcon({QStringLiteral("dialog-information-symbolic")},
-                                 QStringLiteral(":/icons/star-studio-setting-symbolic.svg")),
-                                 m_starStudioDeviceDiagnosticsFrame, i18n("Device diagnostics")));
-
-    m_starStudioDeviceDetailL = new QLabel(m_starStudioDeviceDiagnosticsFrame);
-    m_starStudioDeviceDetailL->setObjectName(QStringLiteral("starStudioDeviceDetailL"));
-    m_starStudioDeviceDetailL->setWordWrap(true);
-    m_starStudioDeviceDetailL->setTextFormat(Qt::PlainText);
-    m_starStudioDeviceDetailL->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    m_starStudioDeviceDetailL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-    diagnosticsLayout->addWidget(m_starStudioDeviceDetailL, 1);
-    layout->addWidget(m_starStudioDeviceDiagnosticsFrame);
-
-    m_starStudioDeviceDetailsSA = new QScrollArea(panel);
-    m_starStudioDeviceDetailsSA->setObjectName(QStringLiteral("starStudioDeviceDetailsSA"));
-    m_starStudioDeviceDetailsSA->setAccessibleName(i18n("Device Setting Changes"));
-    m_starStudioDeviceDetailsSA->setWidgetResizable(true);
-    m_starStudioDeviceDetailsSA->setFrameShape(QFrame::NoFrame);
-    m_starStudioDeviceDetailsSA->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_starStudioDeviceDetailsSA->setMaximumHeight(420);
-    m_starStudioDeviceDetailsSA->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-
-    m_starStudioDeviceDetailsW = new QWidget(m_starStudioDeviceDetailsSA);
-    m_starStudioDeviceDetailsW->setObjectName(QStringLiteral("starStudioDeviceDetailsW"));
-    m_starStudioDeviceDetailsW->setAccessibleName(i18n("Device Setting Changes"));
-    m_starStudioDeviceDetailsLayout = new QVBoxLayout(m_starStudioDeviceDetailsW);
-    m_starStudioDeviceDetailsLayout->setContentsMargins(0, 0, 0, 0);
-    m_starStudioDeviceDetailsLayout->setSpacing(4);
-    m_starStudioDeviceDetailsSA->setWidget(m_starStudioDeviceDetailsW);
-    layout->addWidget(m_starStudioDeviceDetailsSA);
-
-    m_starStudioOpenINDIPanelB = new QPushButton(i18n("Show Device Details"), panel);
-    m_starStudioOpenINDIPanelB->setObjectName(QStringLiteral("starStudioOpenINDIPanelB"));
-    m_starStudioOpenINDIPanelB->setAccessibleName(i18n("Show Device Details in Star Studio"));
-    m_starStudioOpenINDIPanelB->setCheckable(true);
-    m_starStudioOpenINDIPanelB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-properties-symbolic"),
-                                        QStringLiteral("view-list-symbolic")},
-                                        QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
-    m_starStudioOpenINDIPanelB->setIconSize(QSize(16, 16));
-    layout->addWidget(m_starStudioOpenINDIPanelB);
-
-    m_starStudioWorkflowL = new QLabel(panel);
-    m_starStudioWorkflowL->setObjectName(QStringLiteral("starStudioWorkflowL"));
-    m_starStudioWorkflowL->setWordWrap(true);
-    layout->addWidget(m_starStudioWorkflowL);
-
-    connect(m_starStudioProfileCB, &QComboBox::currentTextChanged, this, [this](const QString & text)
-    {
-        if (profileCombo->currentText() != text)
-            profileCombo->setCurrentText(text);
-    });
-    connect(m_starStudioConnectB, &QPushButton::clicked, this, &Manager::processINDI);
-    connect(m_starStudioAddDeviceListB, &QPushButton::clicked, this, qOverload<>(&Manager::addProfile));
-    connect(m_starStudioEditDeviceListB, &QPushButton::clicked, this, qOverload<>(&Manager::editProfile));
-    connect(m_starStudioOpenINDIPanelB, &QPushButton::toggled, this, [this]()
-    {
-        updateStarStudioDevicePanel();
-    });
-
-    rightLayout->insertWidget(0, panel);
-    rightLayout->setAlignment(panel, Qt::AlignTop);
-    m_starStudioSessionPanel = panel;
-    updateStarStudioSessionPanel();
-}
-
-void Manager::updateStarStudioSessionPanel()
-{
-    if (m_starStudioConnectionStateL == nullptr || m_starStudioConnectB == nullptr || m_starStudioProfileCB == nullptr ||
-            m_starStudioWorkflowL == nullptr || m_starStudioAddDeviceListB == nullptr || m_starStudioEditDeviceListB == nullptr)
-        return;
-
-    const bool hasProfile = profileCombo->currentIndex() >= 0 && !profileCombo->currentText().isEmpty();
-    const bool hasTarget = m_starStudioTarget != nullptr && !m_starStudioTarget->name().isEmpty();
-    const Ekos::CommunicationStatus status = ekosStatus();
-
-    switch (status)
-    {
-        case Ekos::Success:
-            m_starStudioConnectionStateL->setText(i18n("Saved device list connected"));
-            m_starStudioConnectB->setText(i18n("Disconnect Devices"));
-            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("media-playback-stop-symbolic"),
-                                          QStringLiteral("process-stop-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
-            m_starStudioConnectB->setEnabled(true);
-            m_starStudioProfileCB->setEnabled(false);
-            m_starStudioAddDeviceListB->setEnabled(true);
-            m_starStudioEditDeviceListB->setEnabled(false);
-            break;
-        case Ekos::Pending:
-            m_starStudioConnectionStateL->setText(i18n("Connecting devices"));
-            m_starStudioConnectB->setText(i18n("Cancel Connection"));
-            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("process-stop-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
-            m_starStudioConnectB->setEnabled(true);
-            m_starStudioProfileCB->setEnabled(false);
-            m_starStudioAddDeviceListB->setEnabled(false);
-            m_starStudioEditDeviceListB->setEnabled(false);
-            break;
-        case Ekos::Error:
-            m_starStudioConnectionStateL->setText(i18n("Device connection failed"));
-            m_starStudioConnectB->setText(i18n("Retry Device Connection"));
-            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("view-refresh-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
-            m_starStudioConnectB->setEnabled(hasProfile);
-            m_starStudioProfileCB->setEnabled(true);
-            m_starStudioAddDeviceListB->setEnabled(true);
-            m_starStudioEditDeviceListB->setEnabled(hasProfile);
-            break;
-        case Ekos::Idle:
-            m_starStudioConnectionStateL->setText(hasProfile
-                                                  ? i18n("Choose saved devices, then connect")
-                                                  : i18n("Add devices to connect"));
-            m_starStudioConnectB->setText(i18n("Connect Devices"));
-            m_starStudioConnectB->setIcon(starStudioSymbolicIcon({QStringLiteral("media-playback-start-symbolic")},
-                                          QStringLiteral(":/icons/star-studio-device-symbolic.svg")));
-            m_starStudioConnectB->setEnabled(hasProfile);
-            m_starStudioProfileCB->setEnabled(true);
-            m_starStudioAddDeviceListB->setEnabled(true);
-            m_starStudioEditDeviceListB->setEnabled(hasProfile);
-            break;
-    }
-
-    if (status != Ekos::Success)
-        m_starStudioWorkflowL->setText(i18n("Next: connect devices, then find a target."));
-    else if (!hasTarget)
-        m_starStudioWorkflowL->setText(i18n("Next: find a target, then rough solve and focus."));
-    else
-        m_starStudioWorkflowL->setText(i18n("Next: rough solve, polar align, focus, then go to target."));
-
-    updateStarStudioDevicePanel();
-}
-
-void Manager::updateStarStudioDevicePanel()
-{
-    if (m_starStudioDeviceSummaryL == nullptr || m_starStudioDeviceDiagnosticsTitleL == nullptr ||
-            m_starStudioDeviceDiagnosticsFrame == nullptr || m_starStudioDeviceDetailL == nullptr ||
-            m_starStudioDeviceListLayout == nullptr ||
-            m_starStudioDeviceListSA == nullptr || m_starStudioOpenINDIPanelB == nullptr ||
-            m_starStudioDeviceDetailsLayout == nullptr || m_starStudioDeviceDetailsW == nullptr ||
-            m_starStudioDeviceDetailsSA == nullptr)
-        return;
-
-    while (QLayoutItem *item = m_starStudioDeviceListLayout->takeAt(0))
-    {
-        delete item->widget();
-        delete item;
-    }
-    while (QLayoutItem *item = m_starStudioDeviceDetailsLayout->takeAt(0))
-    {
-        delete item->widget();
-        delete item;
-    }
-
-    const QString profileName = profileCombo->currentText();
-    QSharedPointer<ProfileInfo> selectedProfile = m_CurrentProfile;
-    if (selectedProfile == nullptr || selectedProfile->name != profileName)
-    {
-        selectedProfile.clear();
-        for (const auto &oneProfile : profiles)
-        {
-            if (oneProfile->name == profileName)
-            {
-                selectedProfile = oneProfile;
-                break;
-            }
-        }
-    }
-
-    QList<QPair<QString, DeviceFamily>> expectedDevices;
-    if (selectedProfile != nullptr)
-    {
-        for (auto it = selectedProfile->drivers.cbegin(); it != selectedProfile->drivers.cend(); ++it)
-        {
-            for (const QString &driverName : it.value())
-                expectedDevices.append({driverName, it.key()});
-        }
-    }
-
-    const auto connectedDevices = INDIListener::devices();
-    QList<StarStudioDeviceRow> rows;
-    QSet<QString> matchedDeviceNames;
-
-    const auto deviceRow = [this](const QSharedPointer<ISD::GenericDevice> &device)
-    {
-        StarStudioDeviceRow row;
-        row.name = device->getDeviceName();
-        row.role = starStudioDriverInterfaceText(device->getDriverInterface());
-        row.icon = starStudioInterfaceIcon(device->getDriverInterface());
-
-        const IPState connectionState = device->getState("CONNECTION");
-        if (connectionState == IPS_ALERT)
-        {
-            row.state = StarStudioDeviceRow::State::Problem;
-            row.status = i18n("Needs attention");
-            row.detail =
-                i18n("The connection property reported an error. Check power, cable, USB/network mapping, and the selected driver.");
-        }
-        else if (device->isConnected() && device->isReady())
-        {
-            row.state = StarStudioDeviceRow::State::Connected;
-            row.status = i18n("Connected");
-            row.driverName = device->getDriverInfo() != nullptr ? device->getDriverInfo()->getName() : row.name;
-            row.driverVersion = device->getDriverVersion().isEmpty() ? i18n("unknown") : device->getDriverVersion();
-            row.propertyCount = device->getProperties().size();
-            row.detail = i18n("Driver %1, version %2, %3 properties loaded.",
-                              row.driverName, row.driverVersion, row.propertyCount);
-        }
-        else if (device->isConnected() || connectionState == IPS_BUSY || ekosStatus() == Ekos::Pending)
-        {
-            row.state = StarStudioDeviceRow::State::Connecting;
-            row.status = i18n("Connecting");
-            row.detail = i18n("Waiting for the driver to finish loading properties and become ready.");
-        }
-        else
-        {
-            row.state = StarStudioDeviceRow::State::Problem;
-            row.status = i18n("Disconnected");
-            row.detail = i18n("The device is known to INDI but is not connected. Try reconnecting it or check the device port.");
-        }
-
-        row.statusIcon = starStudioDeviceStateIcon(row.state);
-        return row;
-    };
-
-    for (const auto &expectedDevice : expectedDevices)
-    {
-        QSharedPointer<ISD::GenericDevice> matchedDevice;
-        for (const auto &device : connectedDevices)
-        {
-            if (starStudioMatchesDriver(device, expectedDevice.first))
-            {
-                matchedDevice = device;
-                break;
-            }
-        }
-
-        if (matchedDevice != nullptr)
-        {
-            rows << deviceRow(matchedDevice);
-            matchedDeviceNames.insert(matchedDevice->getDeviceName());
-            continue;
-        }
-
-        StarStudioDeviceRow row;
-        row.name = expectedDevice.first;
-        row.role = starStudioFamilyText(expectedDevice.second);
-        row.icon = starStudioFamilyIcon(expectedDevice.second);
-        row.state = ekosStatus() == Ekos::Error ? StarStudioDeviceRow::State::Problem : StarStudioDeviceRow::State::Expected;
-        row.status = ekosStatus() == Ekos::Error ? i18n("Missing") : i18n("Ready to connect");
-        row.detail = i18n("Saved in this device list. Check whether this is the device you meant to connect.");
-        row.statusIcon = starStudioDeviceStateIcon(row.state);
-        rows << row;
-    }
-
-    for (const auto &device : connectedDevices)
-    {
-        if (!matchedDeviceNames.contains(device->getDeviceName()))
-            rows << deviceRow(device);
-    }
-
-    const int expectedCount = expectedDevices.count();
-    int connectedCount = 0;
-    int problemCount = 0;
-    int connectingCount = 0;
-    for (const auto &row : rows)
-    {
-        if (row.state == StarStudioDeviceRow::State::Connected)
-            connectedCount++;
-        else if (row.state == StarStudioDeviceRow::State::Problem)
-            problemCount++;
-        else if (row.state == StarStudioDeviceRow::State::Connecting)
-            connectingCount++;
-    }
-
-    if (rows.isEmpty())
-        m_starStudioDeviceSummaryL->setText(i18n("No devices are saved in this list."));
-    else if (connectingCount > 0)
-        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 connecting · %3 need attention · %4 saved",
-                                            connectedCount, connectingCount, problemCount, expectedCount));
-    else
-        m_starStudioDeviceSummaryL->setText(i18n("%1 connected · %2 need attention · %3 saved",
-                                            connectedCount, problemCount, expectedCount));
-
-    const int maximumRows = m_starStudioOpenINDIPanelB->isChecked() ? 1 : 3;
-    const int visibleRows = std::min<int>(rows.count(), maximumRows);
-    m_starStudioDeviceListSA->setVerticalScrollBarPolicy(m_starStudioOpenINDIPanelB->isChecked() ? Qt::ScrollBarAlwaysOff
-            : Qt::ScrollBarAsNeeded);
-    m_starStudioDeviceListSA->setMinimumHeight(visibleRows > 0 ? visibleRows * 68 : 0);
-    m_starStudioDeviceListSA->setMaximumHeight(visibleRows > 0 ? visibleRows * 72 : 0);
-    m_starStudioDeviceListSA->updateGeometry();
-    m_starStudioDeviceListW->setMinimumHeight(visibleRows > 0 ? visibleRows * 68 : 0);
-    m_starStudioDeviceListW->updateGeometry();
-    for (int rowIndex = 0; rowIndex < visibleRows; ++rowIndex)
-    {
-        const auto &row = rows.at(rowIndex);
-        auto *rowFrame = starStudioContainerFrame(m_starStudioDeviceListW, QStringLiteral("starStudioDeviceRow"));
-        rowFrame->setMinimumHeight(56);
-        rowFrame->setMaximumHeight(64);
-        rowFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-        auto *rowLayout = new QHBoxLayout(rowFrame);
-        rowLayout->setContentsMargins(8, 6, 8, 6);
-        rowLayout->setSpacing(8);
-        rowLayout->addWidget(starStudioIconLabel(row.icon, rowFrame, i18n("Device type")));
-
-        auto *textLayout = new QVBoxLayout();
-        textLayout->setContentsMargins(0, 0, 0, 0);
-        textLayout->setSpacing(1);
-
-        auto *nameLabel = new QLabel(row.name, rowFrame);
-        QFont nameFont = nameLabel->font();
-        nameFont.setBold(true);
-        nameLabel->setFont(nameFont);
-        nameLabel->setWordWrap(false);
-        textLayout->addWidget(nameLabel);
-
-        auto *stateLabel = new QLabel(row.role, rowFrame);
-        stateLabel->setWordWrap(false);
-        textLayout->addWidget(stateLabel);
-
-        rowLayout->addLayout(textLayout, 1);
-
-        rowLayout->addWidget(starStudioIconLabel(row.statusIcon, rowFrame, i18n("Device status")));
-
-        auto *statusLabel = new QLabel(row.status, rowFrame);
-        statusLabel->setObjectName(QStringLiteral("starStudioDeviceStatusL"));
-        statusLabel->setAlignment(Qt::AlignRight | Qt::AlignTop);
-        statusLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
-        statusLabel->setVisible(!m_starStudioOpenINDIPanelB->isChecked());
-        rowLayout->addWidget(statusLabel);
-
-        rowFrame->setToolTip(row.detail);
-        m_starStudioDeviceListLayout->addWidget(rowFrame);
-        rowFrame->show();
-    }
-
-    QList<StarStudioDeviceSettingRow> settingRows;
-    for (const auto &device : connectedDevices)
-    {
-        for (const INDI::Property &prop : device->getProperties())
-        {
-            if (!prop.isValid() || prop.getType() == INDI_BLOB || prop.isNameMatch("CONNECTION"))
-                continue;
-
-            const QString key = starStudioPropertyKey(prop);
-            const QString value = starStudioPropertyValueText(prop);
-            if (!m_starStudioDeviceDefaultValues.contains(key))
-                m_starStudioDeviceDefaultValues.insert(key, value);
-
-            const QString defaultValue = m_starStudioDeviceDefaultValues.value(key);
-            const bool changed = value != defaultValue;
-            const bool priority = starStudioIsPriorityProperty(prop);
-            if (!priority)
-                continue;
-
-            settingRows << StarStudioDeviceSettingRow
-            {
-                device->getDeviceName(),
-                starStudioSafeLabel(prop.getLabel(), prop.getName()),
-                value,
-                defaultValue,
-                starStudioPropertyStateText(prop.getState()),
-                changed,
-            };
-        }
-    }
-
-    std::stable_sort(settingRows.begin(), settingRows.end(),
-                     [](const StarStudioDeviceSettingRow & left, const StarStudioDeviceSettingRow & right)
-    {
-        if (left.changed != right.changed)
-            return left.changed;
-        return left.deviceName.localeAwareCompare(right.deviceName) < 0;
-    });
-
-    const int changedSettingCount = std::count_if(settingRows.cbegin(), settingRows.cend(),
-                                    [](const StarStudioDeviceSettingRow & row)
-    {
-        return row.changed;
-    });
-
-    QList<StarStudioDeviceRow> diagnosticRows;
-    const auto appendDiagnostics = [&diagnosticRows](const QList<StarStudioDeviceRow> &allRows,
-                                   StarStudioDeviceRow::State state)
-    {
-        for (const auto &row : allRows)
-        {
-            if (row.state == state)
-                diagnosticRows << row;
-            if (diagnosticRows.count() >= 3)
-                return;
-        }
-    };
-
-    appendDiagnostics(rows, StarStudioDeviceRow::State::Problem);
-    if (diagnosticRows.isEmpty())
-        appendDiagnostics(rows, StarStudioDeviceRow::State::Connecting);
-    if (diagnosticRows.isEmpty())
-        appendDiagnostics(rows, StarStudioDeviceRow::State::Connected);
-    if (diagnosticRows.isEmpty())
-        appendDiagnostics(rows, StarStudioDeviceRow::State::Expected);
-
-    const bool hasDetails = !diagnosticRows.isEmpty();
-
-    auto *settingSummary = new QLabel(m_starStudioDeviceDetailsW);
-    settingSummary->setObjectName(QStringLiteral("starStudioDeviceDefaultSummaryL"));
-    settingSummary->setWordWrap(true);
-    const auto changedSetting = std::find_if(settingRows.cbegin(), settingRows.cend(),
-                                [](const StarStudioDeviceSettingRow & row)
-    {
-        return row.changed;
-    });
-    settingSummary->setText(changedSetting != settingRows.cend()
-                            ? i18n("%1 changed from driver default: %2, default %3.",
-                                   changedSetting->name, changedSetting->value, changedSetting->defaultValue)
-                            : i18n("Visible settings are using driver defaults."));
-    m_starStudioDeviceDetailsLayout->addWidget(settingSummary);
-
-    QStringList details;
-    for (const auto &row : diagnosticRows)
-        details << i18nc("device diagnostics row", "%1: %2", row.name, row.status);
-
-    const bool hasProblems = problemCount > 0;
-    m_starStudioDeviceDetailL->setText(hasDetails
-                                       ? details.join(QLatin1Char('\n'))
-                                       : i18n("Add devices, save the list, then connect."));
-    m_starStudioDeviceDiagnosticsTitleL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
-    m_starStudioDeviceDiagnosticsFrame->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
-    m_starStudioDeviceDetailL->setVisible(hasProblems || m_starStudioOpenINDIPanelB->isChecked());
-    m_starStudioDeviceDetailsSA->setMinimumHeight(m_starStudioOpenINDIPanelB->isChecked()
-            ? changedSettingCount > 0 ? 72 : 44
-            : 0);
-    m_starStudioDeviceDetailsSA->setMaximumHeight(m_starStudioOpenINDIPanelB->isChecked() ? 420 : 0);
-    m_starStudioDeviceDetailsSA->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_starStudioDeviceDetailsSA->setVisible(m_starStudioOpenINDIPanelB->isChecked());
-    m_starStudioOpenINDIPanelB->setEnabled(hasDetails);
-    m_starStudioOpenINDIPanelB->setText(m_starStudioOpenINDIPanelB->isChecked()
-                                        ? i18n("Hide Device Details")
-                                        : i18n("Show Device Details"));
-}
-
-void Manager::initializeStarStudioEquipmentPanel()
-{
-    if (m_starStudioEquipmentPanel != nullptr)
-        return;
-
-    auto *panel = new QFrame(rightLayoutWidget);
-    panel->setObjectName(QStringLiteral("essentialSimulatorPanel"));
-    panel->setFrameShape(QFrame::NoFrame);
-    panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    panel->setAccessibleName(i18n("Star Studio Equipment"));
-    panel->setAccessibleDescription(i18n("Session equipment controls for the image workspace."));
-
-    auto *outerLayout = new QVBoxLayout(panel);
-    outerLayout->setContentsMargins(0, 6, 0, 6);
-    outerLayout->setSpacing(6);
-
-    auto *title = new QLabel(i18n("Session Setup"), panel);
-    title->setObjectName(QStringLiteral("essentialSimulatorTitleL"));
-    QFont titleFont = title->font();
-    titleFont.setBold(true);
-    title->setFont(titleFont);
-    title->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    outerLayout->addWidget(title);
-
-    auto *summaryLayout = new QVBoxLayout();
-    summaryLayout->setContentsMargins(0, 0, 0, 0);
-    summaryLayout->setSpacing(4);
-    outerLayout->addLayout(summaryLayout);
-
-    m_simulatorControlsB = new QPushButton(i18n("Adjust Simulator"), panel);
-    m_simulatorControlsB->setObjectName(QStringLiteral("essentialSimulatorControlsB"));
-    m_simulatorControlsB->setAccessibleName(i18n("Adjust Simulator Settings"));
-    m_simulatorControlsB->setIcon(starStudioSymbolicIcon({QStringLiteral("document-edit-symbolic")},
-                                  QStringLiteral(":/icons/star-studio-setting-symbolic.svg")));
-    m_simulatorControlsB->setIconSize(QSize(16, 16));
-    m_simulatorControlsB->setCheckable(true);
-    outerLayout->addWidget(m_simulatorControlsB);
-
-    m_simulatorControlsW = new QWidget(panel);
-    m_simulatorControlsW->setObjectName(QStringLiteral("essentialSimulatorControlsW"));
-    m_simulatorControlsW->setAccessibleName(i18n("Simulator Settings"));
-    m_simulatorControlsW->setVisible(false);
-    outerLayout->addWidget(m_simulatorControlsW);
-
-    auto *layout = new QGridLayout(m_simulatorControlsW);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setHorizontalSpacing(0);
-    layout->setVerticalSpacing(6);
-
-    const auto sectionLabel = [panel](const QString & text, const QString & objectName)
-    {
-        auto *label = new QLabel(text, panel);
-        label->setObjectName(objectName);
-        label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        return label;
-    };
-
-    const auto fieldLabel = [panel](const QString & text, const QString & objectName)
-    {
-        auto *label = new QLabel(text, panel);
-        label->setObjectName(objectName);
-        label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        return label;
-    };
-
-    const auto stateLabel = [panel](const QString & objectName)
-    {
-        auto *label = new QLabel(panel);
-        label->setObjectName(objectName);
-        QFont stateFont = label->font();
-        stateFont.setBold(true);
-        label->setFont(stateFont);
-        label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        return label;
-    };
-
-    const auto summaryRow = [panel](const QIcon & icon, QLabel * titleLabel, QLabel * subtitleLabel, const QString & objectName)
-    {
-        auto *frame = starStudioContainerFrame(panel, objectName);
-        frame->setMinimumHeight(64);
-        frame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-        auto *rowLayout = new QHBoxLayout(frame);
-        rowLayout->setContentsMargins(8, 6, 8, 6);
-        rowLayout->setSpacing(8);
-        rowLayout->addWidget(starStudioIconLabel(icon, frame, titleLabel->text()));
-
-        auto *textLayout = new QVBoxLayout();
-        textLayout->setContentsMargins(0, 0, 0, 0);
-        textLayout->setSpacing(1);
-
-        QFont titleFont = titleLabel->font();
-        titleFont.setBold(true);
-        titleLabel->setFont(titleFont);
-        titleLabel->setWordWrap(false);
-        titleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        textLayout->addWidget(titleLabel);
-
-        subtitleLabel->setWordWrap(true);
-        subtitleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        textLayout->addWidget(subtitleLabel);
-
-        rowLayout->addLayout(textLayout, 1);
-        return frame;
-    };
-
-    m_simulatorCameraStateL = stateLabel(QStringLiteral("essentialSimulatorCameraStateL"));
-
-    m_simulatorCoolerCB = new QCheckBox(i18n("Cool sensor"), panel);
-    m_simulatorCoolerCB->setObjectName(QStringLiteral("essentialSimulatorCoolerCB"));
-    m_simulatorCoolerCB->setChecked(true);
-    m_simulatorCoolerCB->setToolTip(i18n("Cool the simulated camera sensor toward the target temperature."));
-
-    m_simulatorCameraTargetTempSB = new QDoubleSpinBox(panel);
-    m_simulatorCameraTargetTempSB->setObjectName(QStringLiteral("essentialSimulatorCameraTargetTempSB"));
-    m_simulatorCameraTargetTempSB->setRange(-40.0, 20.0);
-    m_simulatorCameraTargetTempSB->setDecimals(1);
-    m_simulatorCameraTargetTempSB->setSingleStep(1.0);
-    m_simulatorCameraTargetTempSB->setValue(-10.0);
-    m_simulatorCameraTargetTempSB->setSuffix(i18n(" C"));
-    m_simulatorCameraTargetTempSB->setMaximumWidth(92);
-    m_simulatorCameraTargetTempSB->setAccessibleName(i18n("Camera Target Temperature"));
-    m_simulatorCameraTargetTempSB->setToolTip(i18n("Target sensor temperature for the simulated camera."));
-
-    m_simulatorGainSB = new QSpinBox(panel);
-    m_simulatorGainSB->setObjectName(QStringLiteral("essentialSimulatorGainSB"));
-    m_simulatorGainSB->setRange(0, 30);
-    m_simulatorGainSB->setMaximumWidth(72);
-    m_simulatorGainSB->setAccessibleName(i18n("Camera Gain"));
-    m_simulatorGainSB->setToolTip(i18n("Camera gain used for the simulated frame."));
-
-    m_simulatorFocusSB = new QSpinBox(panel);
-    m_simulatorFocusSB->setObjectName(QStringLiteral("essentialSimulatorFocusSB"));
-    m_simulatorFocusSB->setRange(0, 100);
-    m_simulatorFocusSB->setValue(50);
-    m_simulatorFocusSB->setMaximumWidth(72);
-    m_simulatorFocusSB->setAccessibleName(i18n("Focuser Position"));
-    m_simulatorFocusSB->setToolTip(i18n("Focuser position used for the simulated frame."));
-
-    m_simulatorCameraStatusL = new QLabel(panel);
-    m_simulatorCameraStatusL->setObjectName(QStringLiteral("essentialSimulatorCameraStatusL"));
-    m_simulatorCameraStatusL->setWordWrap(true);
-    m_simulatorCameraStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    m_simulatorMountStateL = stateLabel(QStringLiteral("essentialSimulatorMountStateL"));
-
-    m_simulatorTrackingCB = new QCheckBox(i18n("Track sky"), panel);
-    m_simulatorTrackingCB->setObjectName(QStringLiteral("essentialSimulatorTrackingCB"));
-    m_simulatorTrackingCB->setChecked(true);
-    m_simulatorTrackingCB->setToolTip(i18n("Keep the simulated mount tracking the sky."));
-
-    m_simulatorMountModeCB = new QComboBox(panel);
-    m_simulatorMountModeCB->setObjectName(QStringLiteral("essentialSimulatorMountModeCB"));
-    m_simulatorMountModeCB->addItems(QStringList { i18n("Sidereal"), i18n("Manual Move"), i18n("Go To"), i18n("Parked") });
-    m_simulatorMountModeCB->setAccessibleName(i18n("Mount Mode"));
-
-    m_simulatorMountStatusL = new QLabel(panel);
-    m_simulatorMountStatusL->setObjectName(QStringLiteral("essentialSimulatorMountStatusL"));
-    m_simulatorMountStatusL->setWordWrap(true);
-    m_simulatorMountStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    m_simulatorTrainCB = new QComboBox(panel);
-    m_simulatorTrainCB->setObjectName(QStringLiteral("essentialSimulatorTrainCB"));
-    m_simulatorTrainCB->addItems(QStringList
-    {
-        i18n("Wide refractor + reducer"),
-        i18n("Main OTA native"),
-        i18n("SCT + reducer"),
-        i18n("Guide scope"),
-        i18n("Lens + filter wheel"),
-        i18n("Flat calibration"),
-    });
-    m_simulatorTrainCB->setCurrentText(i18n("Wide refractor + reducer"));
-    m_simulatorTrainCB->setAccessibleName(i18n("Imaging Optics"));
-
-    m_simulatorTrainStatusL = new QLabel(panel);
-    m_simulatorTrainStatusL->setObjectName(QStringLiteral("essentialSimulatorTrainStatusL"));
-    m_simulatorTrainStatusL->setWordWrap(true);
-    m_simulatorTrainStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    m_simulatorSiteStateL = stateLabel(QStringLiteral("essentialSimulatorSiteStateL"));
-
-    m_simulatorGpsdCB = new QCheckBox(i18n("Use site fix"), panel);
-    m_simulatorGpsdCB->setObjectName(QStringLiteral("essentialSimulatorGpsdCB"));
-    m_simulatorGpsdCB->setChecked(true);
-    m_simulatorGpsdCB->setToolTip(i18n("Use the simulated GPS site and time source."));
-
-    m_simulatorGpsdStatusL = new QLabel(panel);
-    m_simulatorGpsdStatusL->setObjectName(QStringLiteral("essentialSimulatorGpsdStatusL"));
-    m_simulatorGpsdStatusL->setWordWrap(true);
-    m_simulatorGpsdStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    m_simulatorGuideStateL = stateLabel(QStringLiteral("essentialSimulatorGuideStateL"));
-
-    m_simulatorGuideCB = new QCheckBox(i18n("Use guide corrections"), panel);
-    m_simulatorGuideCB->setObjectName(QStringLiteral("essentialSimulatorGuideCB"));
-    m_simulatorGuideCB->setChecked(true);
-    m_simulatorGuideCB->setToolTip(i18n("Use simulated external guiding corrections."));
-
-    m_simulatorGuideModeCB = new QComboBox(panel);
-    m_simulatorGuideModeCB->setObjectName(QStringLiteral("essentialSimulatorGuideModeCB"));
-    m_simulatorGuideModeCB->addItems(QStringList { i18n("Looping"), i18n("Guiding"), i18n("Dither") });
-    m_simulatorGuideModeCB->setCurrentText(i18n("Guiding"));
-    m_simulatorGuideModeCB->setAccessibleName(i18n("Guiding Mode"));
-
-    m_simulatorGuideStatusL = new QLabel(panel);
-    m_simulatorGuideStatusL->setObjectName(QStringLiteral("essentialSimulatorGuideStatusL"));
-    m_simulatorGuideStatusL->setWordWrap(true);
-    m_simulatorGuideStatusL->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-
-    auto *cameraControls = new QWidget(m_simulatorControlsW);
-    auto *cameraControlsLayout = new QGridLayout(cameraControls);
-    cameraControlsLayout->setContentsMargins(0, 0, 0, 0);
-    cameraControlsLayout->setHorizontalSpacing(6);
-    cameraControlsLayout->setVerticalSpacing(4);
-    cameraControlsLayout->addWidget(m_simulatorCoolerCB, 0, 0, 1, 2);
-    cameraControlsLayout->addWidget(fieldLabel(i18n("Target temp"), QStringLiteral("essentialSimulatorTargetTempLabelL")), 0,
-                                    2);
-    cameraControlsLayout->addWidget(m_simulatorCameraTargetTempSB, 0, 3);
-    cameraControlsLayout->addWidget(fieldLabel(i18n("Gain"), QStringLiteral("essentialSimulatorGainLabelL")), 1, 0);
-    cameraControlsLayout->addWidget(m_simulatorGainSB, 1, 1);
-    cameraControlsLayout->addWidget(fieldLabel(i18n("Focus"), QStringLiteral("essentialSimulatorFocusLabelL")), 1, 2);
-    cameraControlsLayout->addWidget(m_simulatorFocusSB, 1, 3);
-
-    auto *mountControls = new QWidget(m_simulatorControlsW);
-    auto *mountControlsLayout = new QHBoxLayout(mountControls);
-    mountControlsLayout->setContentsMargins(0, 0, 0, 0);
-    mountControlsLayout->setSpacing(6);
-    mountControlsLayout->addWidget(m_simulatorTrackingCB);
-    mountControlsLayout->addWidget(m_simulatorMountModeCB, 1);
-
-    auto *guideControls = new QWidget(m_simulatorControlsW);
-    auto *guideControlsLayout = new QHBoxLayout(guideControls);
-    guideControlsLayout->setContentsMargins(0, 0, 0, 0);
-    guideControlsLayout->setSpacing(6);
-    guideControlsLayout->addWidget(m_simulatorGuideCB);
-    guideControlsLayout->addWidget(m_simulatorGuideModeCB, 1);
-
-    auto *trainTitleL = sectionLabel(i18n("Imaging Optics"), QStringLiteral("essentialSimulatorTrainSectionL"));
-
-    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("camera-photo-symbolic")},
-                                        QStringLiteral(":/categories/camera.svg")),
-                                        m_simulatorCameraStateL, m_simulatorCameraStatusL,
-                                        QStringLiteral("essentialSimulatorCameraRow")));
-    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("applications-science-symbolic")},
-                                        QStringLiteral(":/categories/mount.svg")),
-                                        m_simulatorMountStateL, m_simulatorMountStatusL,
-                                        QStringLiteral("essentialSimulatorMountRow")));
-    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("view-grid-symbolic")},
-                                        QStringLiteral(":/categories/filterwheel.svg")),
-                                        trainTitleL, m_simulatorTrainStatusL,
-                                        QStringLiteral("essentialSimulatorTrainRow")));
-    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("network-wired-symbolic")},
-                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")),
-                                        m_simulatorSiteStateL, m_simulatorGpsdStatusL,
-                                        QStringLiteral("essentialSimulatorSiteRow")));
-    summaryLayout->addWidget(summaryRow(starStudioSymbolicIcon({QStringLiteral("camera-video-symbolic")},
-                                        QStringLiteral(":/icons/star-studio-device-symbolic.svg")),
-                                        m_simulatorGuideStateL, m_simulatorGuideStatusL,
-                                        QStringLiteral("essentialSimulatorGuideRow")));
-
-    layout->addWidget(sectionLabel(i18n("Camera"), QStringLiteral("essentialSimulatorCameraSectionL")), 0, 0);
-    layout->addWidget(cameraControls, 2, 0);
-    layout->addWidget(sectionLabel(i18n("Mount"), QStringLiteral("essentialSimulatorMountSectionL")), 4, 0);
-    layout->addWidget(mountControls, 6, 0);
-    layout->addWidget(sectionLabel(i18n("Imaging Optics"), QStringLiteral("essentialSimulatorTrainControlsSectionL")), 8, 0);
-    layout->addWidget(m_simulatorTrainCB, 9, 0);
-    layout->addWidget(sectionLabel(i18n("Site"), QStringLiteral("essentialSimulatorSiteSectionL")), 11, 0);
-    layout->addWidget(m_simulatorGpsdCB, 13, 0);
-    layout->addWidget(sectionLabel(i18n("Guiding"), QStringLiteral("essentialSimulatorGuideSectionL")), 15, 0);
-    layout->addWidget(guideControls, 17, 0);
-    layout->setColumnStretch(0, 1);
-
-    rightLayout->insertWidget(m_starStudioSessionPanel == nullptr ? 0 : 1, panel);
-    rightLayout->setAlignment(panel, Qt::AlignTop);
-    m_starStudioEquipmentPanel = panel;
-
-    const auto refresh = [this]
-    {
-        updateStarStudioEquipmentPanel();
-    };
-    connect(m_simulatorCoolerCB, &QCheckBox::toggled, this, refresh);
-    connect(m_simulatorCameraTargetTempSB, qOverload<double>(&QDoubleSpinBox::valueChanged), this, refresh);
-    connect(m_simulatorGainSB, qOverload<int>(&QSpinBox::valueChanged), this, refresh);
-    connect(m_simulatorFocusSB, qOverload<int>(&QSpinBox::valueChanged), this, refresh);
-    connect(m_simulatorTrackingCB, &QCheckBox::toggled, this, refresh);
-    connect(m_simulatorMountModeCB, &QComboBox::currentTextChanged, this, refresh);
-    connect(m_simulatorTrainCB, &QComboBox::currentTextChanged, this, refresh);
-    connect(m_simulatorGpsdCB, &QCheckBox::toggled, this, refresh);
-    connect(m_simulatorGuideCB, &QCheckBox::toggled, this, refresh);
-    connect(m_simulatorGuideModeCB, &QComboBox::currentTextChanged, this, refresh);
-    connect(m_simulatorControlsB, &QPushButton::toggled, m_simulatorControlsW, &QWidget::setVisible);
-    updateStarStudioEquipmentPanel();
-}
-
-void Manager::updateStarStudioEquipmentPanel()
-{
-    const double targetTemp = m_simulatorCameraTargetTempSB->value();
-    const bool coolerEnabled = m_simulatorCoolerCB->isChecked();
-    m_simulatorCameraTargetTempSB->setEnabled(coolerEnabled);
-    const double sensorTemp = coolerEnabled ? targetTemp + 0.2 + m_simulatorGainSB->value() * 0.02
-                              : 18.0 + m_simulatorGainSB->value() * 0.05;
-    const double cameraNoise = 1.2 + m_simulatorGainSB->value() * 0.12;
-    const double focusBlur = std::abs(m_simulatorFocusSB->value() - 50) * 0.04;
-    m_simulatorCameraStateL->setText(coolerEnabled ? i18n("Camera Cooling") : i18n("Camera Warm"));
-    m_simulatorCameraStatusL->setText(coolerEnabled
-                                      ? i18n("Live %1 C - target %2 C - gain %3 - noise %4 e- - focus blur %5 px",
-                                              QString::number(sensorTemp, 'f', 1),
-                                              QString::number(targetTemp, 'f', 1),
-                                              QString::number(m_simulatorGainSB->value()),
-                                              QString::number(cameraNoise, 'f', 1),
-                                              QString::number(focusBlur, 'f', 1))
-                                      : i18n("Live %1 C - cooling off - gain %2 - noise %3 e- - focus blur %4 px",
-                                              QString::number(sensorTemp, 'f', 1),
-                                              QString::number(m_simulatorGainSB->value()),
-                                              QString::number(cameraNoise, 'f', 1),
-                                              QString::number(focusBlur, 'f', 1)));
-
-    const bool tracking = m_simulatorTrackingCB->isChecked();
-    const QString mountMode = m_simulatorMountModeCB->currentText();
-    m_simulatorTrackingCB->setEnabled(mountMode != i18n("Parked"));
-    if (mountMode == i18n("Parked"))
-    {
-        m_simulatorMountStateL->setText(i18n("Parked"));
-        m_simulatorMountStatusL->setText(i18n("Tracking paused while parked"));
-    }
-    else
-    {
-        const double drift = tracking && mountMode == i18n("Sidereal") ? 0.2 : 8.0;
-        m_simulatorMountStateL->setText(!tracking ? i18n("Tracking off")
-                                        : mountMode == i18n("Go To") ? i18n("Going to target")
-                                        : mountMode == i18n("Manual Move") ? i18n("Manual motion")
-                                        : i18n("Tracking"));
-        m_simulatorMountStatusL->setText(i18n("Unparked - %1 - drift %2 arcsec/min",
-                                              tracking ? mountMode : i18n("tracking off"),
-                                              QString::number(drift, 'f', 1)));
-    }
-
-    const QHash<QString, QString> trainSummary
-    {
-        { i18n("Wide refractor + reducer"), i18n("Short focal length train for large nebulae") },
-        { i18n("Main OTA native"), i18n("Primary telescope at native focal length") },
-        { i18n("SCT + reducer"), i18n("Long focal length train with reduced focal ratio") },
-        { i18n("Guide scope"), i18n("Separate guide camera and guide optics") },
-        { i18n("Lens + filter wheel"), i18n("Camera lens train with motorized filters") },
-        { i18n("Flat calibration"), i18n("Flat panel and cover for calibration frames") },
-    };
-    m_simulatorTrainStatusL->setText(trainSummary.value(m_simulatorTrainCB->currentText()));
-
-    m_simulatorSiteStateL->setText(m_simulatorGpsdCB->isChecked() ? i18n("Site from GPS") : i18n("Site entered manually"));
-    m_simulatorGpsdStatusL->setText(m_simulatorGpsdCB->isChecked()
-                                    ? i18n("Live location - 35.7N 139.7E")
-                                    : i18n("User setting - 35.7N 139.7E"));
-
-    if (!m_simulatorGuideCB->isChecked())
-    {
-        m_simulatorGuideModeCB->setEnabled(false);
-        m_simulatorGuideStateL->setText(i18n("Guiding Off"));
-        m_simulatorGuideStatusL->setText(i18n("No guide corrections"));
-        return;
-    }
-
-    m_simulatorGuideModeCB->setEnabled(true);
-    const QString guideMode = m_simulatorGuideModeCB->currentText();
-    const double rms = guideMode == i18n("Guiding") ? 0.38 : guideMode == i18n("Dither") ? 0.72 : 1.10;
-    m_simulatorGuideStateL->setText(guideMode == i18n("Dither") ? i18n("Dithering")
-                                    : guideMode == i18n("Looping") ? i18n("Looping")
-                                    : i18n("Guiding"));
-    m_simulatorGuideStatusL->setText(i18n("External input - %1 - RMS %2 px", guideMode, QString::number(rms, 'f', 2)));
-}
-
-void Manager::setStarStudioAdvancedVisible(bool visible)
-{
-    if (visible)
-        m_starStudioCompactSize = size();
-
-    toolsWidget->setVisible(visible);
-    layoutWidget->setVisible(visible);
-    rightLayoutWidget->setVisible(true);
-    mountGroup->setVisible(visible);
-    focusProgressWidget->setVisible(visible);
-    guideManager->setVisible(visible);
-
-    if (advancedEkosB->isChecked() != visible)
-    {
-        const QSignalBlocker blocker(advancedEkosB);
-        advancedEkosB->setChecked(visible);
-    }
-
-    splitter->setStretchFactor(0, visible ? 5 : 1);
-    splitter->setStretchFactor(1, visible ? 3 : 0);
-    splitter->setStretchFactor(2, visible ? 1 : 0);
-    splitter->setSizes(visible ? QList<int>({36000, 18000, 7000}) : QList<int>({1, 0, 0}));
-    deviceSplitter->setStretchFactor(0, 4);
-    deviceSplitter->setStretchFactor(1, 1);
-    deviceSplitter->setSizes(QList<int>({36000, 9000}));
-    updateStarStudioHeaderForWidth();
-    repairWorkspacePriorityAfterResize();
-
-    if (!visible && m_starStudioCompactSize.isValid())
-        resize(m_starStudioCompactSize);
-}
-
-void Manager::updateStarStudioHeaderForWidth()
-{
-    const bool compact = width() < 1100;
-    globalSearchB->setText(compact ? i18n("Find") : i18n("Find Target"));
-    goToTargetB->setText(compact ? i18n("Slew") : i18n("Go To"));
-    centerSelectedTargetB->setText(compact ? i18n("Center") : i18n("Center Target"));
-    addTargetPlanB->setText(i18n("Plan"));
-    openSkyMapB->setText(compact ? i18n("Map") : i18n("Star Map"));
-    advancedEkosB->setText(advancedEkosB->isChecked()
-                           ? (compact ? i18n("Hide") : i18n("Hide Advanced"))
-                           : i18n("Advanced"));
-    updateStarStudioTargetSummary();
 }
 
 void Manager::showEkosOptions()
@@ -5314,8 +3592,6 @@ void Manager::connectModules()
     {
         // Alignment flag
         connect(alignModule(), &Ekos::Align::newStatus, captureModule(), &Ekos::Capture::setAlignStatus,
-                Qt::UniqueConnection);
-        connect(alignModule(), &Ekos::Align::newStatus, this, &Manager::handleStarStudioAlignStatus,
                 Qt::UniqueConnection);
         // Solver data
         connect(alignModule(), &Ekos::Align::newSolverResults, captureModule(),  &Ekos::Capture::setAlignResults,
@@ -5889,7 +4165,6 @@ void Manager::setDeviceReady()
 
         // Set the profile for OpticalTrainManager only once after all devices have been processed.
         OpticalTrainManager::Instance()->setProfile(m_CurrentProfile);
-        updateStarStudioDevicePanel();
     }
 }
 
@@ -5975,66 +4250,5 @@ void Manager::previewFile(QString filePath)
 {
     capturePreview->updateJobPreview(filePath);
     appendLogText(i18n("Received external preview file"));
-}
-
-void Manager::publishWorkspaceView(WorkspaceSession::Source source, const QSharedPointer<FITSView> &view)
-{
-    if (m_workspaceSession == nullptr || view.isNull())
-        return;
-
-    m_workspaceSession->publishView(source, view);
-    if (source == WorkspaceSession::Source::Focus && view->imageData() != nullptr)
-    {
-        m_workspaceSession->setFocusOverlay(WorkspaceSession::FocusOverlayState
-        {
-            .trackingBoxEnabled = view->isTrackingBoxEnabled(),
-            .trackingBox = view->getTrackingBox(),
-            .starsEnabled = view->imageData()->getDetectedStars() > 0,
-            .starsHfrEnabled = view->imageData()->getDetectedStars() > 0,
-        });
-    }
-    else if (source == WorkspaceSession::Source::Align && view->imageData() != nullptr)
-    {
-        m_workspaceSession->setAlignOverlay(WorkspaceSession::AlignOverlayState
-        {
-            .crosshairEnabled = true,
-            .eqGridEnabled = view->imageData()->hasWCS(),
-            .objectsEnabled = view->imageData()->hasWCS(),
-        });
-    }
-    else if (source == WorkspaceSession::Source::Guide && view->imageData() != nullptr)
-    {
-        m_workspaceSession->setGuideOverlay(WorkspaceSession::GuideOverlayState
-        {
-            .trackingBoxEnabled = view->isTrackingBoxEnabled(),
-            .trackingBox = view->getTrackingBox(),
-        });
-    }
-
-    const auto currentSource = workspaceSourceForWidget(toolsWidget->currentWidget());
-    if (currentSource != source)
-        return;
-
-    m_workspaceSession->activateSource(source);
-
-    auto * const summaryPreview = getSummaryPreview();
-    if (summaryPreview == nullptr)
-        return;
-
-    m_workspaceSession->applyTo(source, summaryPreview);
-}
-
-std::optional<WorkspaceSession::Source> Manager::workspaceSourceForWidget(const QWidget *widget)
-{
-    if (widget == captureModule())
-        return WorkspaceSession::Source::Capture;
-    if (widget == focusModule())
-        return WorkspaceSession::Source::Focus;
-    if (widget == alignModule())
-        return WorkspaceSession::Source::Align;
-    if (widget == guideModule())
-        return WorkspaceSession::Source::Guide;
-
-    return std::nullopt;
 }
 }

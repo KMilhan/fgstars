@@ -27,13 +27,16 @@
 #include "ekos/focus/focusutils.h"
 #include "placeholderpath.h"
 
+// Wait 3-minutes as maximum beyond exposure
+// value.
+#define CAPTURE_TIMEOUT_THRESHOLD  180000
+
 class FITSData;
 
 namespace Ekos
 {
 
 constexpr double HFR_CHECK_DEFAULT_THRESHOLD = 10.0;
-constexpr int CAPTURE_TIMEOUT_THRESHOLD_MS = 180000;
 
 class SequenceJob;
 class SequenceQueue;

@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>CapturePreviewWidget</class>
  <widget class="QWidget" name="CapturePreviewWidget">
@@ -64,12 +64,12 @@
      <item>
       <widget class="QLabel" name="captureLabel">
        <property name="text">
-        <string>Capture Preview</string>
+        <string>Capture</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QComboBox" name="trainSelectionCB" />
+      <widget class="QComboBox" name="trainSelectionCB"/>
      </item>
      <item>
       <spacer name="horizontalSpacer_2">
@@ -112,33 +112,7 @@
         </size>
        </property>
        <property name="text">
-        <string />
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="centerTargetB">
-       <property name="text">
-        <string>⌖ Center Target</string>
-       </property>
-       <property name="toolTip">
-        <string>Capture, Plate Solve, and Slew to center the current target</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="centerTargetSettingsB">
-       <property name="text">
-        <string>⚙</string>
-       </property>
-       <property name="toolTip">
-        <string>Astrometry Settings</string>
-       </property>
-       <property name="maximumSize">
-        <size>
-         <width>24</width>
-         <height>24</height>
-        </size>
+        <string/>
        </property>
       </widget>
      </item>
@@ -187,7 +161,10 @@
      <property name="autoFillBackground">
       <bool>false</bool>
      </property>
-     </widget>
+     <property name="styleSheet">
+      <string notr="true"/>
+     </property>
+    </widget>
    </item>
    <item>
     <widget class="CaptureCountsWidget" name="captureCountsWidget" native="true">
@@ -214,6 +191,6 @@
    <container>1</container>
   </customwidget>
  </customwidgets>
- <resources />
- <connections />
+ <resources/>
+ <connections/>
 </ui>

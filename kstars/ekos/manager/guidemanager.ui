@@ -1,4 +1,4 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>GuideManager</class>
  <widget class="QWidget" name="GuideManager">
@@ -85,6 +85,9 @@
              <height>20</height>
             </size>
            </property>
+           <property name="styleSheet">
+            <string notr="true">font-weight:bold;</string>
+           </property>
            <property name="text">
             <string>Guide: </string>
            </property>
@@ -106,6 +109,9 @@
              <width>16777215</width>
              <height>20</height>
             </size>
+           </property>
+           <property name="styleSheet">
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>Idle</string>
@@ -151,7 +157,7 @@
           <widget class="QLabel" name="label_15">
            <property name="minimumSize">
             <size>
-             <width>0</width>
+             <width>30</width>
              <height>24</height>
             </size>
            </property>
@@ -171,7 +177,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string>RMS: </string>
+            <string>Total RMS: </string>
            </property>
            <property name="textFormat">
             <enum>Qt::RichText</enum>
@@ -202,7 +208,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string />
+            <string/>
            </property>
            <property name="textFormat">
             <enum>Qt::RichText</enum>
@@ -270,7 +276,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string />
+            <string/>
            </property>
            <property name="textFormat">
             <enum>Qt::RichText</enum>
@@ -287,7 +293,7 @@
           <widget class="QLabel" name="label_14">
            <property name="minimumSize">
             <size>
-             <width>0</width>
+             <width>30</width>
              <height>24</height>
             </size>
            </property>
@@ -341,7 +347,7 @@
             <bool>false</bool>
            </property>
            <property name="text">
-            <string />
+            <string/>
            </property>
            <property name="textFormat">
             <enum>Qt::RichText</enum>
@@ -416,8 +422,12 @@
         <number>0</number>
        </property>
        <widget class="GuideDriftGraph" name="driftGraph">
-        </widget>
-       <widget class="GuideTargetPlot" name="targetPlot" />
+        <property name="styleSheet">
+         <string notr="true">background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.5,
+                                      stop:0 darkgray, stop:1 black);</string>
+        </property>
+       </widget>
+       <widget class="GuideTargetPlot" name="targetPlot"/>
        <widget class="QWidget" name="guideStarPage">
         <property name="sizePolicy">
          <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
@@ -445,6 +455,10 @@
           <widget class="QLabel" name="guideStarView">
            <property name="toolTip">
             <string>Guide star</string>
+           </property>
+           <property name="styleSheet">
+            <string notr="true">background-color: qlineargradient(x1:0, y1:0, x2:0, y2:0.5,
+                                      stop:0 darkgray, stop:1 black);</string>
            </property>
            <property name="text">
             <string>guide star</string>
@@ -508,6 +522,6 @@
    <container>1</container>
   </customwidget>
  </customwidgets>
- <resources />
- <connections />
+ <resources/>
+ <connections/>
 </ui>

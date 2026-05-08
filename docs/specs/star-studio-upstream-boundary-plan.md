@@ -1,0 +1,136 @@
+# Star Studio Upstream Boundary Plan
+
+## Status
+
+Active plan for separating Star Studio product work from upstream-tracked
+KStars and Ekos code.
+
+## Goal
+
+Keep KStars and Ekos close enough to upstream that merges remain routine, while
+Star Studio becomes the product surface for capture-first GNOME HIG work.
+
+Star Studio should stop improving itself by reshaping legacy Ekos windows. It
+should consume smaller service boundaries for device control, image capture,
+target finding, and alignment.
+
+## Scope
+
+This plan covers:
+
+- reverting Star Studio-specific changes from upstream-tracked KStars and Ekos
+  files
+- keeping legacy KStars tests visible but outside the default Star Studio gate
+- strengthening the existing `kstars/starstudio/` product boundary
+- adding an opt-in `starstudio-zig` experiment only after the default product
+  path is protected
+- documenting progress through repository plan files instead of issue comments
+
+This plan does not cover:
+
+- rewriting KStars in Zig
+- replacing CMake globally
+- deleting legacy KStars tests
+- hiding upstream test failures by removing test sources
+- making `libqt6zig` the default release path before it has screenshot-backed
+  product evidence
+
+## Ownership Boundaries
+
+| Area | Ownership | Policy |
+| --- | --- | --- |
+| `kstars/` upstream application code | Upstream-tracked | Revert local Star Studio UX edits unless they are required as a narrow backend adapter |
+| `kstars/ekos/` legacy UI code | Upstream-tracked | Do not continue product polish here; keep changes minimal and merge-friendly |
+| `Tests/` legacy KStars tests | Upstream-tracked | Keep sources present; skip or exclude from default Star Studio gates |
+| `kstars/starstudio/` | Star Studio-owned | Main Qt/C++ product surface and service boundary host |
+| future `starstudio-zig/` | Star Studio-owned experiment | Opt-in shell only; no default release replacement until proven |
+| `docs/specs/star-studio-*` | Star Studio-owned | Product direction, gates, and progress logs |
+| `build.zig` | Boundary infrastructure | Drive Star Studio gates while preserving upstream build compatibility |
+
+## Testing Policy
+
+Legacy KStars tests should remain trackable. The default Star Studio gate should
+not depend on the whole legacy KStars test suite.
+
+Preferred order:
+
+1. Use CTest labels, wrapper scripts, or Zig build steps to keep legacy KStars
+   tests out of the default Star Studio gate.
+2. Keep an opt-in command for upstream-tracking checks, such as a dedicated
+   KStars test step or documented CTest invocation.
+3. Avoid adding `QSKIP` directly inside upstream test sources unless the test is
+   impossible to build or run in this repository.
+4. If a direct skip is required, keep the source file and use a short reason
+   that names the upstream-tracking policy.
+
+## Migration Tickets
+
+| ID | Goal | Dependencies | Acceptance | Gate |
+| --- | --- | --- | --- | --- |
+| USB-01 | Classify local divergence | none | Changed KStars, Ekos, test, Star Studio, build, and doc files are listed by ownership area | `git diff --name-only upstream/master...HEAD` plus working tree diff |
+| USB-02 | Revert legacy UI drift | USB-01 | Star Studio-specific product polish is removed from upstream-tracked KStars/Ekos UI files without touching owned Star Studio code | focused diff review |
+| USB-03 | Move legacy tests out of default gate | USB-01 | Legacy KStars tests remain in the tree but default Star Studio validation runs only product gates | `zig build test-ui` |
+| USB-04 | Add upstream-tracking test entry point | USB-03 | Developers can still run the skipped legacy tests intentionally | documented command or Zig step |
+| USB-05 | Define device service boundary | USB-02 | Star Studio has a narrow model for INDI device status and property groups without reusing legacy INDI GUI as the product UI | product/unit test |
+| USB-06 | Define capture service boundary | USB-02 | Star Studio can request preview capture and display last-frame metadata through a product-owned API | product/unit test |
+| USB-07 | Add opt-in Zig shell experiment | USB-05, USB-06 | `starstudio-zig` can render the capture-first shell against mock or process-boundary state without replacing `starstudio` | opt-in build and screenshot gate |
+| USB-08 | Compare product evidence | USB-07 | C++ and Zig shells can be compared with screenshots, HIG checks, and interaction tests | `zig build screenshots` plus opt-in Zig screenshots |
+
+## `libqt6zig` Policy
+
+`libqt6zig` is allowed as an experiment, not as the default migration target.
+
+The first Zig shell must:
+
+- build as a separate binary such as `starstudio-zig`
+- keep `zig-out/bin/starstudio` and release gates unchanged
+- use a mock, JSON, local socket, or other process boundary before a C ABI
+- avoid reaching directly into `QString`, `QWidget`, or KStars object ownership
+  from Zig
+- have its own screenshot artifacts and non-headless gate
+
+It can become a replacement candidate only after it proves lower product
+complexity with real screenshots and tests.
+
+## Progress Log
+
+| ID | Commit | Notes |
+| --- | --- | --- |
+| USB-00 | this commit | Retire the global CMake-to-Zig rewrite plan and define the upstream boundary strategy |
+| USB-01 | this commit | Classify divergence into upstream-tracked KStars/Ekos, legacy tests, Star Studio-owned product code, build-boundary work, and docs/other |
+| USB-02 | this commit | Restore `kstars/ekos/` from `upstream/master` so legacy Ekos UI code remains upstream-trackable |
+| USB-03 | this commit | Keep legacy KStars/Ekos tests as a skipped default CTest placeholder and make `zig build test` run the Star Studio product gate |
+
+## USB-01 Classification
+
+| Area | Current divergence |
+| --- | --- |
+| Upstream-tracked KStars/Ekos | `kstars/ekos/**` had Star Studio UX and workspace drift and is restored by USB-02 |
+| Legacy Tests | `Tests/kstars_ui/**`, `Tests/ekos/**`, and related subsystem tests remain in source but leave the default Star Studio gate |
+| Star Studio-owned | `kstars/starstudio/**`, `Tests/starstudio/**`, and `docs/specs/star-studio-*` remain the product work area |
+| Build-boundary | `build.zig`, `build.zig.zon`, `.forgejo/**`, `scripts/**`, `tools/**`, and vendored dependency/runtime work support the product boundary |
+| Docs/other | Repository policy, CI notes, licensing, and deprecated docs are not part of legacy UI drift |
+
+## USB-03 Default Test Contract
+
+Default validation is product-first:
+
+```bash
+zig build test
+```
+
+This runs the Star Studio acceptance gate. Legacy KStars/Ekos tests remain
+present in the tree, but CMake registers `LegacyKStarsTestsSkipped` by default
+instead of building the full legacy suite.
+
+To intentionally run legacy tests while tracking upstream, configure with:
+
+```bash
+zig build -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy
+```
+
+## Next Action
+
+Continue with USB-04 only after USB-03 validation stays green. The next change
+should document any legacy-test opt-in gaps found while running
+`FGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON`.

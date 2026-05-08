@@ -1392,7 +1392,7 @@ void FITSData::stackFITSLoaded()
                 QString target;
                 if (getRecordValue("OBJECT", value, true))
                     target = value.toString();
-                double exposure = 0.0;
+                double exposure;
                 if (getRecordValue("EXPTIME", value, true))
                     exposure = value.toDouble();
                 initLiveStackMetadata(target, exposure);
@@ -1571,7 +1571,7 @@ void FITSData::solverDone(const bool timedOut, const bool success, const double 
         auto wcsStackAlign = new struct wcsprm;
         wcsStackAlign->flag = -1; // Allocate space
         int status = 0;
-        if ((status = wcssub(1, m_StackWCSHandle, nullptr, nullptr, wcsStackAlign)) != 0)
+        if ((status = wcssub(1, m_StackWCSHandle, 0x0, 0x0, wcsStackAlign)) != 0)
         {
             qCDebug(KSTARS_FITS) << QString("%1 wcssub error processing %1 %2")
                                  .arg(__FUNCTION__).arg(status)
@@ -1604,7 +1604,7 @@ void FITSData::solverDone(const bool timedOut, const bool success, const double 
         QString target;
         if (getRecordValue("OBJECT", value, true))
             target = value.toString();
-        double exposure = 0.0;
+        double exposure;
         if (getRecordValue("EXPTIME", value, true))
             exposure = value.toDouble();
         initLiveStackMetadata(target, exposure);
@@ -1800,7 +1800,7 @@ void FITSData::stackSetupWCS()
     m_WCSHandle = new struct wcsprm;
     m_WCSHandle->flag = -1; // Allocate space
     int status = 0;
-    if ((status = wcssub(1, wcsRef, nullptr, nullptr, m_WCSHandle)) != 0)
+    if ((status = wcssub(1, wcsRef, 0x0, 0x0, m_WCSHandle)) != 0)
     {
         qCDebug(KSTARS_FITS) << QString("%1 wcssub error processing %1 %2").arg(__FUNCTION__).arg(status)
                              .arg(wcs_errmsg[status]);
@@ -1866,10 +1866,10 @@ bool FITSData::privateLoad(const QByteArray &buffer)
         return loadFITSImage(buffer);
     if (m_Extension.contains("xisf"))
         return loadXISFImage(buffer);
-    if (RAWFormats.contains(m_Extension))
-        return loadRAWImage(buffer);
     if (QImageReader::supportedImageFormats().contains(m_Extension.toLatin1()))
         return loadCanonicalImage(buffer);
+    else if (RAWFormats.contains(m_Extension))
+        return loadRAWImage(buffer);
 
     return false;
 }
@@ -1984,7 +1984,7 @@ bool FITSData::loadFITSImage(const QByteArray &buffer, const bool isCompressed)
     }
 
     // Size probing may change current HDU; always continue from the first image HDU.
-    if (fits_movabs_hdu(fptr, 1, nullptr, &status))
+    if (fits_movabs_hdu(fptr, 1, IMAGE_HDU, &status))
     {
         status = 0;
         fits_close_file(fptr, &status);
@@ -2240,7 +2240,7 @@ bool FITSData::stackLoadFITSImage(QString filename, const bool isCompressed)
         }
     }
 
-    if (fits_movabs_hdu(m_Stackfptr, 1, nullptr, &status))
+    if (fits_movabs_hdu(m_Stackfptr, 1, IMAGE_HDU, &status))
     {
         qCDebug(KSTARS_FITS) << QString("Error %1 locating image HDU in %2").arg(fitsErrorToString(status)).arg(filename);
         return false;
@@ -4314,7 +4314,7 @@ bool FITSData::parseSolution(FITSImage::Solution &solution, const bool stack) co
     // Reset all
     solution.fieldWidth = solution.fieldHeight = solution.pixscale = solution.ra = solution.dec = -1;
     solution.raError = solution.decError = solution.orientation = 0.0;
-    solution.parity = FITSImage::NEGATIVE;
+    solution.parity == FITSImage::NEGATIVE;
 
     // RA
     if (getRecordValue("OBJCTRA", value, stack))

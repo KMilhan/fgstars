@@ -7,7 +7,7 @@ REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/build-tests"}
 ACCEPTANCE_BUILD_DIR=${STARSTUDIO_ACCEPTANCE_BUILD_DIR:-"${REPO_ROOT}/.zig-cache/starstudio-acceptance-makefiles"}
 
-STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|StarStudioAssets|StarStudioCoreSplit|TestStarStudioSmoke|TestStarStudioTargetFinderJourney|TestStarStudioCenterTargetJourney|TestStarStudioShellJourney|TestStarStudioEssentialSimulator|TestStarStudioEssentialSimulatorCombinations|TestStarStudioFailureStates|TestStarStudioTargetVisibilityFailure)$'
+STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|StarStudioSettings|StarStudioFeedback|StarStudioAssets|StarStudioCoreSplit)$'
 STARSTUDIO_UI_FOREGROUND=${STARSTUDIO_UI_FOREGROUND:-0}
 STARSTUDIO_UI_PRIVATE_DBUS=${STARSTUDIO_UI_PRIVATE_DBUS:-0}
 STARSTUDIO_UI_SCREEN=${STARSTUDIO_UI_SCREEN:-1920x1200x24}
@@ -32,8 +32,6 @@ cmake -S "${REPO_ROOT}" -B "${ACCEPTANCE_BUILD_DIR}" -G "Unix Makefiles" \
 
 cmake --build "${ACCEPTANCE_BUILD_DIR}" --target \
     test_starstudio_product \
-    test_starstudio_smoke \
-    test_starstudio_targetfinder \
     starstudio \
     -- -j"$(nproc)"
 

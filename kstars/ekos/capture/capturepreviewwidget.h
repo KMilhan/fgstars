@@ -11,7 +11,6 @@
 #include "captureprocessoverlay.h"
 
 #include <QObject>
-#include <QPointer>
 #include <QWidget>
 
 class FITSData;
@@ -23,7 +22,6 @@ class Capture;
 class Mount;
 class SchedulerModuleState;
 class SequenceJob;
-class WorkspaceSession;
 }
 
 class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
@@ -35,7 +33,6 @@ class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
         void shareCaptureModule(Ekos::Capture *module);
         void shareSchedulerModuleState(QSharedPointer<Ekos::SchedulerModuleState> state);
         void shareMountModule(Ekos::Mount *module);
-        void shareWorkspaceSession(Ekos::WorkspaceSession *session);
 
         /**
          * @brief display information about the currently running job
@@ -66,12 +63,9 @@ class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
         void deleteCurrentFrame();
 
         /**
-         * @brief Access the embedded workspace view owned by this widget.
+         * @brief Set the summary FITS view
          */
-        SummaryFITSView *summaryFITSView() const
-        {
-            return m_fitsPreview.get();
-        }
+        void setSummaryFITSView(const QSharedPointer<SummaryFITSView> &view);
 
         /**
          * @brief enable / disable display widgets
@@ -87,11 +81,6 @@ class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
          * @brief set the target name
          */
         void setTargetName(QString name);
-        void setCenterTargetAvailable(bool available);
-
-    signals:
-        void centerTargetRequested();
-        void centerTargetSettingsRequested();
 
     public Q_SLOTS:
         /**
@@ -117,7 +106,6 @@ class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
         void selectedTrainChanged(QString newName);
 
     private:
-        void initializeSummaryFITSView();
 
         void updateExposureProgress(const QSharedPointer<Ekos::SequenceJob> &job, const QString &devicename);
         void updateDownloadProgress(double downloadTimeLeft, const QString &devicename);
@@ -125,7 +113,6 @@ class CapturePreviewWidget : public QWidget, public Ui::CapturePreviewWidget
         QSharedPointer<Ekos::SchedulerModuleState> m_schedulerModuleState = nullptr;
         Ekos::Capture *m_captureModule = nullptr;
         Ekos::Mount *m_mountModule = nullptr;
-        QPointer<Ekos::WorkspaceSession> m_workspaceSession;
 
         // cache frame data
         QMap<QString, CaptureHistory::FrameData> m_currentFrame;

@@ -6,12 +6,15 @@
 
 #pragma once
 
+#ifdef USE_QT5_INDI
+#include <baseclientqt.h>
+#else
 #include <baseclient.h>
+#endif
 
 #include "ui_manager.h"
 
 #include "ekos.h"
-#include "workspacesession.h"
 #include "fitsviewer/summaryfitsview.h"
 #include "indi/indistd.h"
 #include "auxiliary/portselector.h"
@@ -22,8 +25,6 @@
 
 #include <QDialog>
 #include <QHash>
-#include <QScrollArea>
-#include <QSize>
 #include <QTimer>
 
 #include <memory>
@@ -40,15 +41,6 @@ class DriverInfo;
 class ProfileInfo;
 class KPageWidgetItem;
 class OpsEkos;
-class SkyObject;
-class QCheckBox;
-class QComboBox;
-class QDoubleSpinBox;
-class QLabel;
-class QPushButton;
-class QSpinBox;
-class QVBoxLayout;
-class QWidget;
 
 /**
  * @class Manager
@@ -149,13 +141,8 @@ class Manager : public QDialog, public Ui::Manager
         }
         FITSView *getSummaryPreview()
         {
-            return capturePreview != nullptr ? capturePreview->summaryFITSView() : nullptr;
+            return m_SummaryView.get();
         }
-        WorkspaceSession *workspaceSession() const
-        {
-            return m_workspaceSession.get();
-        }
-        bool selectStarStudioTarget(const QString &name);
 
         // Filter Manager
         void createFilterManager(ISD::FilterWheel *device);
@@ -568,24 +555,6 @@ class Manager : public QDialog, public Ui::Manager
         void initAlign();
         void initMount();
         void initObservatory();
-        void rememberWorkspacePriorityRatio();
-        void repairWorkspacePriorityAfterResize();
-        void setStarStudioTarget(const SkyObject &object);
-        void updateStarStudioTargetActions();
-        void updateStarStudioTargetSummary();
-        void handleStarStudioAlignStatus(Ekos::AlignState state);
-        void goToStarStudioTarget();
-        void centerStarStudioTarget();
-        void addStarStudioTargetToCapturePlan();
-        void openStarStudioSkyMap();
-        void setStarStudioAdvancedVisible(bool visible);
-        void updateStarStudioHeaderForWidth();
-        void initializeStarStudioSessionPanel();
-        void initializeStarStudioEquipmentPanel();
-        void clearStarStudioBusyCursor();
-        void updateStarStudioSessionPanel();
-        void updateStarStudioDevicePanel();
-        void updateStarStudioEquipmentPanel();
 
         void loadDrivers();
         void loadProfiles();
@@ -670,6 +639,8 @@ class Manager : public QDialog, public Ui::Manager
         // Capture Summary
         QTimer m_CountdownTimer;
         QTimer settleTimer;
+        // Preview Frame
+        QSharedPointer<SummaryFITSView> m_SummaryView;
         bool FITSfromFile = false;
         QTimer extensionTimer;
         bool extensionAbort = false;
@@ -692,57 +663,9 @@ class Manager : public QDialog, public Ui::Manager
 
         // Used by the help button.
         bool checkIfPageExists(const QString &urlString);
-        void publishWorkspaceView(WorkspaceSession::Source source, const QSharedPointer<FITSView> &view);
-        std::optional<WorkspaceSession::Source> workspaceSourceForWidget(const QWidget *widget);
         QNetworkAccessManager m_networkManager;
         QSet<QString> m_syncedDevices;
         QSet<QString> m_ProfileManagedDevices;
-        QHash<QString, QString> m_starStudioDeviceDefaultValues;
-        std::unique_ptr<WorkspaceSession> m_workspaceSession;
-        std::unique_ptr<SkyObject> m_starStudioTarget;
-        double m_workspacePriorityRatio { 0.8 };
-        bool m_workspaceRepairQueued { false };
-        QSize m_starStudioCompactSize;
-        QWidget *m_starStudioSessionPanel { nullptr };
-        QComboBox *m_starStudioProfileCB { nullptr };
-        QPushButton *m_starStudioConnectB { nullptr };
-        QPushButton *m_starStudioOpenINDIPanelB { nullptr };
-        QPushButton *m_starStudioAddDeviceListB { nullptr };
-        QPushButton *m_starStudioEditDeviceListB { nullptr };
-        QPushButton *m_simulatorControlsB { nullptr };
-        QLabel *m_starStudioConnectionStateL { nullptr };
-        QLabel *m_starStudioDeviceDiagnosticsTitleL { nullptr };
-        QFrame *m_starStudioDeviceDiagnosticsFrame { nullptr };
-        QLabel *m_starStudioDeviceSummaryL { nullptr };
-        QLabel *m_starStudioDeviceDetailL { nullptr };
-        QLabel *m_starStudioWorkflowL { nullptr };
-        QScrollArea *m_starStudioDeviceListSA { nullptr };
-        QWidget *m_starStudioDeviceListW { nullptr };
-        QVBoxLayout *m_starStudioDeviceListLayout { nullptr };
-        QScrollArea *m_starStudioDeviceDetailsSA { nullptr };
-        QWidget *m_starStudioDeviceDetailsW { nullptr };
-        QVBoxLayout *m_starStudioDeviceDetailsLayout { nullptr };
-        QWidget *m_starStudioEquipmentPanel { nullptr };
-        QWidget *m_simulatorControlsW { nullptr };
-        QLabel *m_simulatorCameraStateL { nullptr };
-        QCheckBox *m_simulatorCoolerCB { nullptr };
-        QDoubleSpinBox *m_simulatorCameraTargetTempSB { nullptr };
-        QSpinBox *m_simulatorGainSB { nullptr };
-        QSpinBox *m_simulatorFocusSB { nullptr };
-        QLabel *m_simulatorCameraStatusL { nullptr };
-        QLabel *m_simulatorMountStateL { nullptr };
-        QCheckBox *m_simulatorTrackingCB { nullptr };
-        QComboBox *m_simulatorMountModeCB { nullptr };
-        QLabel *m_simulatorMountStatusL { nullptr };
-        QComboBox *m_simulatorTrainCB { nullptr };
-        QLabel *m_simulatorTrainStatusL { nullptr };
-        QLabel *m_simulatorSiteStateL { nullptr };
-        QCheckBox *m_simulatorGpsdCB { nullptr };
-        QLabel *m_simulatorGpsdStatusL { nullptr };
-        QLabel *m_simulatorGuideStateL { nullptr };
-        QCheckBox *m_simulatorGuideCB { nullptr };
-        QComboBox *m_simulatorGuideModeCB { nullptr };
-        QLabel *m_simulatorGuideStatusL { nullptr };
 
         friend class EkosLive::Client;
         friend class EkosLive::Message;

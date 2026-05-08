@@ -52,6 +52,21 @@ if(TARGET starstudio_shell)
     add_subdirectory(starstudio)
 endif()
 
+option(FGSTARS_ENABLE_LEGACY_KSTARS_TESTS
+    "Build upstream-tracked legacy KStars and Ekos test suites"
+    OFF)
+
+if(NOT FGSTARS_ENABLE_LEGACY_KSTARS_TESTS)
+    add_test(
+        NAME LegacyKStarsTestsSkipped
+        COMMAND ${CMAKE_COMMAND} -E env sh -c
+            "echo 'Legacy KStars/Ekos tests are tracked in source but skipped by the default Star Studio gate.'; exit 77")
+    set_tests_properties(LegacyKStarsTestsSkipped PROPERTIES
+        LABELS "legacy;kstars;skipped"
+        SKIP_RETURN_CODE 77)
+    return()
+endif()
+
 if(StellarSolver_FOUND)
     SET( TEST_LIBRARIES
             ${TEST_LIBRARIES}

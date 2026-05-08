@@ -16,12 +16,8 @@
 #include "sequencejob.h"
 #include "fitsviewer/fitsdata.h"
 #include "fitsviewer/summaryfitsview.h"
-#include "ekos/workspacesession.h"
 #include "ekos/scheduler/schedulerjob.h"
 #include "ekos/scheduler/schedulermodulestate.h"
-
-#include <QCheckBox>
-#include <QComboBox>
 
 using Ekos::SequenceJob;
 
@@ -38,26 +34,12 @@ CapturePreviewWidget::CapturePreviewWidget(QWidget *parent) : QWidget(parent)
     // deleting of captured frames
     connect(m_overlay->deleteCurrentFrameButton, &QPushButton::clicked, this, &CapturePreviewWidget::deleteCurrentFrame);
 
-    connect(centerTargetB, &QPushButton::clicked, this, &CapturePreviewWidget::centerTargetRequested);
-    connect(centerTargetSettingsB, &QPushButton::clicked, this, &CapturePreviewWidget::centerTargetSettingsRequested);
-    centerTargetB->setAccessibleName(i18n("Center Target"));
-    centerTargetB->setAccessibleDescription(i18n("Capture, plate solve, and correct the mount for the selected target."));
-    centerTargetSettingsB->setAccessibleName(i18n("Center Target Settings"));
-    centerTargetSettingsB->setAccessibleDescription(
-        i18n("Open advanced astrometry settings for centering the selected target."));
-    setCenterTargetAvailable(false);
-
     // make invisible until we have at least two cameras active
     trainSelectionCB->setVisible(false);
-
-    initializeSummaryFITSView();
 }
 
 void CapturePreviewWidget::shareCaptureModule(Ekos::Capture *module)
 {
-    if (m_captureModule != nullptr && m_captureModule != module)
-        disconnect(m_captureModule, nullptr, this, nullptr);
-
     m_captureModule = module;
     captureCountsWidget->shareCaptureProcess(module);
     m_trainNames.clear();
@@ -68,12 +50,9 @@ void CapturePreviewWidget::shareCaptureModule(Ekos::Capture *module)
 
     if (m_captureModule != nullptr)
     {
-        connect(m_captureModule, &Ekos::Capture::newDownloadProgress, this, &CapturePreviewWidget::updateDownloadProgress,
-                Qt::UniqueConnection);
-        connect(m_captureModule, &Ekos::Capture::newExposureProgress, this, &CapturePreviewWidget::updateExposureProgress,
-                Qt::UniqueConnection);
-        connect(m_captureModule, &Ekos::Capture::captureTarget, this, &CapturePreviewWidget::setTargetName,
-                Qt::UniqueConnection);
+        connect(m_captureModule, &Ekos::Capture::newDownloadProgress, this, &CapturePreviewWidget::updateDownloadProgress);
+        connect(m_captureModule, &Ekos::Capture::newExposureProgress, this, &CapturePreviewWidget::updateExposureProgress);
+        connect(m_captureModule, &Ekos::Capture::captureTarget, this, &CapturePreviewWidget::setTargetName);
     }
 }
 
@@ -85,22 +64,8 @@ void CapturePreviewWidget::shareSchedulerModuleState(QSharedPointer<Ekos::Schedu
 
 void CapturePreviewWidget::shareMountModule(Ekos::Mount *module)
 {
-    if (m_mountModule != nullptr && m_mountModule != module)
-        disconnect(m_mountModule, nullptr, this, nullptr);
-
     m_mountModule = module;
-    if (m_mountModule != nullptr)
-    {
-        connect(m_mountModule, &Ekos::Mount::newTargetName, this, &CapturePreviewWidget::setTargetName,
-                Qt::UniqueConnection);
-    }
-}
-
-void CapturePreviewWidget::shareWorkspaceSession(Ekos::WorkspaceSession *session)
-{
-    m_workspaceSession = session;
-    if (m_fitsPreview != nullptr)
-        m_fitsPreview->setWorkspaceSession(session);
+    connect(m_mountModule, &Ekos::Mount::newTargetName, this, &CapturePreviewWidget::setTargetName);
 }
 
 void CapturePreviewWidget::updateJobProgress(const QSharedPointer<Ekos::SequenceJob> &job,
@@ -151,11 +116,8 @@ void CapturePreviewWidget::updateJobProgress(const QSharedPointer<Ekos::Sequence
         }
 
         const auto ISOIndex = job->getCoreProperty(SequenceJob::SJ_Offset).toInt();
-        auto *const captureISOs = m_captureModule != nullptr && m_captureModule->mainCamera() != nullptr
-                                  ? m_captureModule->mainCamera()->captureISOS
-                                  : nullptr;
-        if (captureISOs != nullptr && ISOIndex >= 0 && ISOIndex < captureISOs->count())
-            m_currentFrame[trainname].iso = captureISOs->itemText(ISOIndex);
+        if (ISOIndex >= 0 && ISOIndex <= m_captureModule->mainCamera()->captureISOS->count())
+            m_currentFrame[trainname].iso = m_captureModule->mainCamera()->captureISOS->itemText(ISOIndex);
         else
             m_currentFrame[trainname].iso = "";
     }
@@ -284,35 +246,27 @@ void CapturePreviewWidget::deleteCurrentFrame()
 
 }
 
-void CapturePreviewWidget::initializeSummaryFITSView()
+void CapturePreviewWidget::setSummaryFITSView(const QSharedPointer<SummaryFITSView> &view)
 {
-    if (m_fitsPreview != nullptr)
-        return;
-
-    // The capture preview widget owns the embedded workspace and its overlay host.
-    m_fitsPreview.reset(new SummaryFITSView(previewWidget));
-    m_fitsPreview->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    m_fitsPreview->createFloatingToolBar();
-    m_fitsPreview->setCursorMode(FITSView::dragCursor);
-    m_fitsPreview->showProcessInfo(false);
-    m_fitsPreview->setWorkspaceSession(m_workspaceSession);
-
-    auto *previewLayout = new QVBoxLayout();
-    previewLayout->setContentsMargins(0, 0, 0, 0);
-    previewLayout->addWidget(m_fitsPreview.get());
-    previewWidget->setLayout(previewLayout);
+    m_fitsPreview = view;
+    QVBoxLayout * vlayout = new QVBoxLayout();
+    vlayout->setContentsMargins(0, 0, 0, 0);
+    vlayout->addWidget(view.get());
+    previewWidget->setLayout(vlayout);
     previewWidget->setContentsMargins(0, 0, 0, 0);
 
-    auto *layout = new QVBoxLayout(m_fitsPreview->processInfoWidget);
-    layout->setContentsMargins(0, 0, 0, 0);
+    // initialize the FITS data overlay
+    // create vertically info box as overlay
+    QVBoxLayout *layout = new QVBoxLayout(view->processInfoWidget);
     layout->addWidget(m_overlay.get(), 0);
 
-    m_fitsPreview->processInfoWidget->setLayout(layout);
-    connect(m_fitsPreview.get(), &FITSView::loaded, this, [this]()
+    view->processInfoWidget->setLayout(layout);
+    // react upon signals
+    connect(view.get(), &FITSView::loaded, [&]()
     {
         m_overlay->setEnabled(true);
     });
-    connect(m_fitsPreview.get(), &FITSView::failed, this, [this]()
+    connect(view.get(), &FITSView::failed, [&]()
     {
         m_overlay->setEnabled(true);
     });
@@ -327,19 +281,6 @@ void CapturePreviewWidget::setEnabled(bool enabled)
 
 void CapturePreviewWidget::reset()
 {
-    shareCaptureModule(nullptr);
-    shareMountModule(nullptr);
-    shareSchedulerModuleState(nullptr);
-
-    m_currentFrame.clear();
-    m_trainNames.clear();
-    trainSelectionCB->clear();
-    trainSelectionCB->setVisible(false);
-    captureLabel->setVisible(true);
-    targetLabel->setVisible(false);
-    mountTarget->setVisible(false);
-    m_mountTarget.clear();
-
     if (m_overlay->hasFrames())
         m_overlay->captureHistory().reset();
     m_overlay->setVisible(false);
@@ -406,9 +347,4 @@ void CapturePreviewWidget::setTargetName(QString name)
     mountTarget->setText(name);
     m_mountTarget = name;
     m_currentFrame[trainSelectionCB->currentText()].target = name;
-}
-
-void CapturePreviewWidget::setCenterTargetAvailable(bool available)
-{
-    centerTargetB->setEnabled(available);
 }
