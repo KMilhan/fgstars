@@ -75,6 +75,7 @@ Common developer tasks:
 ```bash
 zig build test
 zig build test-ui
+zig build screenshots
 zig build format
 zig build check
 zig build install
@@ -114,6 +115,17 @@ session.
 Subsystem tests still matter, especially around astronomy calculations, device
 control, capture, focus, guiding, and plate solving. They are not a substitute
 for the Star Studio journey gate when changing the product surface.
+
+For development screenshots, use the screenshot capture gate:
+
+```bash
+zig build screenshots
+```
+
+The gate builds the Star Studio screenshot tests, captures the product shell,
+main shell, device details, and simulator surfaces, then writes PNG files under
+`.artifacts/starstudio-screenshots/<timestamp>/`. The
+`.artifacts/starstudio-screenshots/latest` symlink points at the newest capture.
 
 ## CI
 

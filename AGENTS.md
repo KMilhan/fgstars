@@ -1,6 +1,7 @@
 Use $(nproc) when compiling
 Run UI tests non-headless mode, as headless mode is currently unstable
 For Star Studio UI/UX work, use docs/specs/star-studio-gnome-hig-philosophy.md as the product design source of truth and docs/specs/star-studio-implementation-blueprint.md as the implementation-order source of truth
+For Star Studio visual review during development, run `zig build screenshots`; inspect `.artifacts/starstudio-screenshots/latest` for the newest product shell, main shell, device-detail, and simulator PNG captures
 Use topic plan documents under `docs/specs/` as the repository's issue-tracker replacement for multi-step work; before starting a broad theme, create or update a sequential `*-plan.md` with ticket-style IDs, dependencies, acceptance criteria, gates, and a progress log
 When executing a documented plan, update the plan's progress log as commits land instead of relying on external issue comments
 When a documented plan changes while you work, update that plan in the same change: add newly discovered next tasks, delete tasks that are no longer needed, revise dependencies and gates that no longer match the code, and keep the next actionable ticket clear before ending the turn
