@@ -164,8 +164,16 @@ pub fn build(b: *std.Build) void {
         "zig-out/bin/starstudio",
     });
     starstudio_zig_skeleton_cmd.step.dependOn(&install_starstudio_zig.step);
+    const starstudio_zig_boundary_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/eval_starstudio_zig_boundary.sh",
+        ".",
+    });
     const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell");
     starstudio_zig_step.dependOn(&starstudio_zig_skeleton_cmd.step);
+    starstudio_zig_step.dependOn(&starstudio_zig_boundary_cmd.step);
+    const starstudio_zig_boundary_step = b.step("starstudio-zig-boundary", "Verify the opt-in Zig shell stays behind the process-boundary contract");
+    starstudio_zig_boundary_step.dependOn(&starstudio_zig_boundary_cmd.step);
     const starstudio_zig_launch_cmd = b.addSystemCommand(&.{
         "bash",
         "tools/eval_starstudio_zig_shell_launch.sh",

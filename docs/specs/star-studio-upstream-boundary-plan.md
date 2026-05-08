@@ -83,7 +83,7 @@ Preferred order:
 | USB-07C | Render the first GNOME HIG-aligned Zig capture shell from the boundary contract | USB-07B | `starstudio-zig` renders a minimal capture-first shell from the USB-07A state contract, follows the Star Studio GNOME HIG philosophy from the first visible frame, and remains separate from the C++ product shell | opt-in Zig run/smoke gate plus HIG review |
 | USB-07C.1 | Refine the Zig shell around frame review during capture | USB-07C | `starstudio-zig` keeps recent frames reviewable while capture is running, lets left/right arrow keys move through frame history, distinguishes selected and latest frames, and shows drift context without stealing focus from the review surface | opt-in Zig run/smoke gate plus HIG review |
 | USB-07D | Add separate Zig screenshot evidence | USB-07C.1 | Zig screenshots are produced under a Zig-owned artifact root and do not replace `.artifacts/starstudio-screenshots/latest` | `zig build starstudio-zig-screenshots` plus `zig build screenshots` |
-| USB-07E | Prove the Zig experiment keeps the ownership boundary | USB-07D | The Zig shell avoids direct `QString`, `QWidget`, KStars object, Ekos widget, FITS widget, and legacy INDI GUI ownership and consumes only the process-boundary state contract | Zig boundary scan plus default Star Studio gates |
+| USB-07E | Prove the Zig experiment keeps the ownership boundary | USB-07D | The Zig shell avoids direct `QString`, `QWidget`, KStars object, Ekos widget, FITS widget, and legacy INDI GUI ownership and consumes only the process-boundary state contract | `zig build starstudio-zig-boundary` plus default Star Studio gates |
 | USB-08A | Define the C++/Zig evidence comparison rubric | USB-07E | The plan names the screenshots, states, HIG checks, and interaction evidence that can be compared without declaring a replacement | rubric review |
 | USB-08B | Automate side-by-side product evidence collection | USB-08A | C++ and Zig shells can produce comparable evidence from separate artifact roots in one documented workflow | `zig build screenshots` plus opt-in Zig screenshots |
 | USB-08C | Decide whether the Zig shell is a replacement candidate | USB-08B | Replacement discussion is based on repeated screenshot-backed evidence, lower product complexity, and unchanged upstream-tracking/release gates | decision record update |
@@ -666,6 +666,45 @@ Implemented evidence:
 - `zig build screenshots` remains unchanged and still writes C++ product
   evidence to `.artifacts/starstudio-screenshots/latest`.
 
+## USB-07E Zig Ownership Boundary
+
+Validation plan:
+
+1. Add a Zig-specific ownership scan that runs against `starstudio-zig/`.
+2. Fail the scan if the Zig experiment references Qt/KStars/Ekos/FITS/legacy
+   INDI ownership symbols such as `QString`, `QWidget`, `KStars`, `Ekos`,
+   `FITSView`, `FITSData`, `INDI::`, or `ISD::`.
+3. Fail the scan if the Zig experiment imports C/C++ ownership surfaces via
+   `@cImport`, `#include`, `kstars/`, `ekos/`, `fitsviewer/`, or `indi/`.
+4. Require the USB-07A schema string and a `BoundaryState` value in the Zig
+   shell so the renderer stays tied to the process-boundary contract.
+5. Wire the scan into both a dedicated opt-in command and the existing
+   `starstudio-zig` gate:
+
+   ```bash
+   zig build starstudio-zig-boundary
+   zig build starstudio-zig
+   ```
+
+6. Re-run default product gates to prove the C++ Star Studio path remains
+   unchanged:
+
+   ```bash
+   zig build
+   zig build test
+   ```
+
+Implemented evidence:
+
+- `tools/eval_starstudio_zig_boundary.sh` now scans `starstudio-zig/` for
+  forbidden Qt/KStars/Ekos/FITS/legacy-INDI ownership symbols and import paths.
+- `zig build starstudio-zig-boundary` exposes the scan as a dedicated opt-in
+  gate.
+- `zig build starstudio-zig` now also depends on the boundary scan, so visible
+  Zig shell work cannot skip the ownership check.
+- The scan requires `starstudio.process-boundary-state.v1` and `BoundaryState`
+  in the Zig source.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -678,10 +717,11 @@ editing Ekos or FITS widgets. Device and capture work must keep moving through
 product-owned service APIs that can later be used by the C++ shell or an
 opt-in Zig shell.
 
-USB-07A through USB-07D are complete. USB-07E should now add ownership scan
-coverage so the Zig shell can prove it still consumes only the process-boundary
-state contract. The experiment should render against mock, JSON, local socket,
-or another process boundary before any C ABI is introduced.
+USB-07A through USB-07E are complete. The Zig experiment now has a process
+boundary contract, opt-in build, first GTK4 shell, frame-review UX, separate
+screenshot evidence, and ownership scan coverage. The experiment should still
+render against mock, JSON, local socket, or another process boundary before any
+C ABI is introduced.
 
 USB-08A through USB-08C compare product evidence, not implementation
 preference. The C++ shell and any Zig shell need separate screenshot artifact
@@ -690,8 +730,8 @@ decision is made.
 
 ## Next Action
 
-Continue with USB-07E by adding a Zig ownership boundary scan that proves the
-opt-in shell does not own Qt/KStars/Ekos/FITS/legacy-INDI objects directly and
-still reads only the USB-07A process-boundary state contract. Keep
-`zig-out/bin/starstudio`, release gates, default tests, and C++ screenshot
-artifacts unchanged.
+Continue with USB-08A by defining the C++/Zig evidence comparison rubric. The
+rubric should name the screenshot states, GNOME HIG checks, interaction
+evidence, and ownership/complexity signals that must be compared before any
+replacement-candidate decision. Keep `zig-out/bin/starstudio`, release gates,
+default tests, and C++ screenshot artifacts unchanged.
