@@ -141,6 +141,28 @@ pub fn build(b: *std.Build) void {
     const process_boundary_contract_step = b.step("process-boundary-contract", "Verify the Star Studio process-boundary state contract");
     process_boundary_contract_step.dependOn(&process_boundary_contract_cmd.step);
 
+    const starstudio_zig_module = b.createModule(.{
+        .root_source_file = b.path("starstudio-zig/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const starstudio_zig_exe = b.addExecutable(.{
+        .name = "starstudio-zig",
+        .root_module = starstudio_zig_module,
+    });
+    const install_starstudio_zig = b.addInstallArtifact(starstudio_zig_exe, .{
+        .dest_sub_path = "starstudio-zig",
+    });
+    const starstudio_zig_skeleton_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/eval_starstudio_zig_shell_skeleton.sh",
+        "zig-out/bin/starstudio-zig",
+        "zig-out/bin/starstudio",
+    });
+    starstudio_zig_skeleton_cmd.step.dependOn(&install_starstudio_zig.step);
+    const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell skeleton");
+    starstudio_zig_step.dependOn(&starstudio_zig_skeleton_cmd.step);
+
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });

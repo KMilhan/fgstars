@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+binary=${1:-zig-out/bin/starstudio-zig}
+product_binary=${2:-zig-out/bin/starstudio}
+
+printf 'starstudio_zig_shell_skeleton=begin\n'
+printf 'binary=%s\n' "${binary}"
+
+if [[ ! -x "${binary}" ]]; then
+    printf 'error=missing_starstudio_zig_binary\n' >&2
+    exit 1
+fi
+
+output=$("${binary}" 2>&1)
+printf '%s\n' "${output}"
+
+if [[ "${output}" != *"starstudio_zig_skeleton=ready"* ]]; then
+    printf 'error=missing_zig_skeleton_status\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"state_contract=starstudio.process-boundary-state.v1"* ]]; then
+    printf 'error=missing_process_boundary_contract_reference\n' >&2
+    exit 1
+fi
+
+if [[ -e "${product_binary}" ]]; then
+    zig_realpath=$(realpath "${binary}")
+    product_realpath=$(realpath "${product_binary}")
+    if [[ "${zig_realpath}" == "${product_realpath}" ]]; then
+        printf 'error=zig_skeleton_replaced_product_binary\n' >&2
+        exit 1
+    fi
+fi
+
+printf 'starstudio_zig_shell_skeleton=pass\n'

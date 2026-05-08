@@ -152,6 +152,7 @@ whether the Zig shell is a replacement candidate.
 | USB-06 | this commit | Add the Star Studio-owned preview capture request/result model on top of the device boundary, preserve last-frame state across session and dependency failures, scan capture UI ownership, and render preview status from the capture model |
 | USB-07-GROOM | this commit | Split the remaining Zig experiment work into process-boundary state, opt-in build, renderer, screenshot, boundary-scan, evidence-comparison, and replacement-candidate tickets |
 | USB-07A | this commit | Add the Star Studio process-boundary state snapshot and compact JSON payload for device and capture preview state, plus a focused CTest, boundary scan, and `zig build process-boundary-contract` gate |
+| USB-07B | this commit | Add the opt-in `starstudio-zig` Zig build skeleton, keep it outside the default product/release path, and verify it names the USB-07A process-boundary schema without replacing `zig-out/bin/starstudio` |
 
 ## USB-01 Classification
 
@@ -428,6 +429,50 @@ Implemented evidence:
 - `StarStudioProcessBoundaryContractIncludes` scans the process-boundary source
   and future `starstudio-zig/` sources for ownership leaks.
 
+## USB-07B Opt-In Zig Shell Skeleton
+
+Validation plan:
+
+1. Add a `starstudio-zig/` source root for the experimental shell.
+2. Build it only through an explicit opt-in Zig step:
+
+   ```bash
+   zig build starstudio-zig
+   ```
+
+3. Keep the skeleton small enough that it proves build wiring only. It should
+   name the USB-07A process-boundary schema but should not render UI yet.
+4. Verify the skeleton binary does not replace `zig-out/bin/starstudio`:
+
+   ```bash
+   bash tools/eval_starstudio_zig_shell_skeleton.sh zig-out/bin/starstudio-zig zig-out/bin/starstudio
+   ```
+
+5. Re-run the default product build to prove the C++ Star Studio binary remains
+   the default:
+
+   ```bash
+   zig build
+   ```
+
+Non-goals:
+
+- Do not introduce libqt6zig rendering yet.
+- Do not add screenshots for the Zig shell yet.
+- Do not make `starstudio-zig` part of `zig build`, `zig build test`,
+  `zig build screenshots`, release packaging, or completion evidence.
+- Do not consume C++/Qt/KStars objects directly from Zig.
+
+Implemented evidence:
+
+- `starstudio-zig/main.zig` builds as a standalone opt-in Zig executable.
+- `zig build starstudio-zig` installs `zig-out/bin/starstudio-zig` and runs the
+  skeleton smoke verifier.
+- The skeleton prints the `starstudio.process-boundary-state.v1` contract name
+  while leaving rendering explicitly not started.
+- `tools/eval_starstudio_zig_shell_skeleton.sh` verifies the skeleton output and
+  confirms it did not replace `zig-out/bin/starstudio`.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -440,12 +485,12 @@ editing Ekos or FITS widgets. Device and capture work must keep moving through
 product-owned service APIs that can later be used by the C++ shell or an
 opt-in Zig shell.
 
-USB-07A is complete. USB-07B should add only the opt-in `starstudio-zig` build
-skeleton and keep the C++ product binary, release gates, and screenshot
-artifacts unchanged. USB-07C through USB-07E should then move from renderer to
-screenshot evidence and ownership scan. The experiment should render against
-mock, JSON, local socket, or another process boundary before any C ABI is
-introduced.
+USB-07A and USB-07B are complete. USB-07C should render the first minimal
+capture shell from the USB-07A process-boundary schema while keeping the C++
+product binary, release gates, and screenshot artifacts unchanged. USB-07D and
+USB-07E should then add screenshot evidence and ownership scan coverage. The
+experiment should render against mock, JSON, local socket, or another process
+boundary before any C ABI is introduced.
 
 USB-08A through USB-08C compare product evidence, not implementation
 preference. The C++ shell and any Zig shell need separate screenshot artifact
@@ -454,6 +499,6 @@ decision is made.
 
 ## Next Action
 
-Continue with USB-07B by adding only the opt-in `starstudio-zig` build skeleton
-around the USB-07A process-boundary contract. Keep `zig-out/bin/starstudio`,
-release gates, default tests, and C++ screenshot artifacts unchanged.
+Continue with USB-07C by rendering a minimal capture-first Zig shell from the
+USB-07A process-boundary schema. Keep `zig-out/bin/starstudio`, release gates,
+default tests, and C++ screenshot artifacts unchanged.

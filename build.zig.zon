@@ -15,6 +15,7 @@
         "docs",
         "kstars",
         "scripts",
+        "starstudio-zig",
         "Tests",
         "tools",
         "utils",
