@@ -12,8 +12,8 @@ Studio, not as a transition milestone from another interface.
 ## Guiding Rule
 
 Keep user-facing improvements tied to simulator-backed, non-headless UI tests.
-The product may keep internal KStars and Ekos classes while the external
-experience becomes Star Studio.
+The product may keep internal KStars and Ekos backend adapters while the
+external experience and product state stay in Star Studio-owned boundaries.
 
 ## Current Gate
 
@@ -28,7 +28,8 @@ The gate covers:
 - The Sky Map is secondary and does not own process lifetime.
 - bundled data resolves from the installed Star Studio layout.
 - Target Finder and Center Target journeys stay in the capture context.
-- device connection and failure states remain visible.
+- device activation, session uncertainty, and failure states remain visible.
+- later device attach or failure does not reset already usable devices.
 - essential simulator combinations cover camera, mount, optical train, site,
   and guiding inputs.
 - screenshots are available for GNOME HIG review.
@@ -37,12 +38,12 @@ The gate covers:
 
 | Step | Goal | Primary files | Gate |
 | --- | --- | --- | --- |
-| 1 | Keep the image workspace visually dominant | `Manager`, `CapturePreviewWidget`, workspace host | Star Studio shell screenshots |
-| 2 | Make device connection obvious | Manager device rows, profile/device selection UI | failure-state and simulator tests |
-| 3 | Bring device diagnostics into Star Studio | INDI panel bridge, diagnostics containers | simulator combinations |
+| 1 | Keep the image workspace visually dominant | `kstars/starstudio/workspace.cpp`, `ShellWindow` | Star Studio shell screenshots |
+| 2 | Make device readiness obvious | `starstudio_devices`, workspace device rows, product tests | `StarStudioDevices`, screenshots |
+| 3 | Bring diagnostics into Star Studio-owned state | `starstudio_devices`, diagnostics containers, narrow backend adapters | boundary scan, simulator screenshots |
 | 4 | Make Target Finder the sky-map entry point | target search, sky map launch behavior | target finder journey |
 | 5 | Make Center Target the normal alignment action | align orchestration, solve feedback | center target journey |
-| 6 | Polish capture review | preview, history, image overlays | capture and shell journey |
+| 6 | Define capture preview state on the device boundary | `starstudio_capture`, `starstudio_devices`, image workspace | capture model tests, screenshots |
 | 7 | Keep advanced tools available without owning the first screen | menu actions, advanced panels | smoke and screenshot checks |
 
 ## Layout Rules
@@ -59,11 +60,29 @@ The gate covers:
 Each device category should expose the same understandable model:
 
 - desired device
+- activation state
 - connection state
+- session identity or uncertainty
 - blocking issue, if any
 - most important live value
 - settings changed from defaults
 - diagnostics link
+
+Device state is isolated by default:
+
+- adding, starting, stopping, or repairing one device does not restart the full
+  device profile
+- a failed non-camera device does not erase the camera's last known connected
+  or capture-ready state
+- shared process loss is shown as session uncertainty, not as a silent reset of
+  every device row
+
+Capture state must consume the device model instead of duplicating it:
+
+- preview capture can run only from a capture-ready camera
+- capture blocking reasons name the specific missing or failed dependency
+- last-frame metadata remains visible when a later dependency fails
+- Ekos capture widgets and FITS viewer widgets stay outside the product shell
 
 Priority device facts:
 

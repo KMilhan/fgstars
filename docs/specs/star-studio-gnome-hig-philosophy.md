@@ -126,6 +126,17 @@ Each device category should show:
 Device state should use text, icons, grouping, and severity levels rather than
 ambiguous colored backgrounds.
 
+Device failures should be isolated by default. Adding or repairing a focuser,
+mount, filter wheel, guide device, or auxiliary device should not require the
+whole device profile to stop and restart when another device is already usable.
+A failure in one device should stay on that device unless a requested operation
+directly depends on it.
+
+Shared process or server failure is different from device failure. Star Studio
+should show that as session uncertainty, preserve each device's last known
+state, and avoid erasing capture readiness or last-frame context until the
+camera itself is known to be unusable.
+
 ## Star Map Role
 
 The star map is `Target Finder` or `Sky Map`, depending on context. It should

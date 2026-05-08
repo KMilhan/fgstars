@@ -72,7 +72,7 @@ Preferred order:
 | USB-03 | Move legacy tests out of default gate | USB-01 | Legacy KStars tests remain in the tree but default Star Studio validation runs only product gates | `zig build test-ui` |
 | USB-04 | Validate upstream-tracking legacy test entry point | USB-03 | The existing opt-in legacy test command is run, any configure/build/test blockers are recorded, and the next legacy-test action is explicit | `zig build -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy` |
 | USB-05 | Define Star Studio device service boundary without legacy INDI GUI ownership | USB-02, USB-04 | Star Studio has a narrow model for INDI device status and property groups without reusing legacy INDI GUI as the product UI | device model/unit test, boundary include scan, `zig build test`, `zig build screenshots` |
-| USB-06 | Define Star Studio capture service boundary without Ekos/FITS UI ownership | USB-02, USB-04 | Star Studio can request preview capture and display last-frame metadata through a product-owned API without depending on Ekos/FITS widgets | capture model/unit test, boundary include scan, `zig build test`, `zig build screenshots` |
+| USB-06 | Define Star Studio capture service boundary on the device model without Ekos/FITS UI ownership | USB-05 | Star Studio can request preview capture from a capture-ready camera, preserve device failure isolation, and display last-frame metadata through a product-owned API without depending on Ekos/FITS widgets | capture model/unit test, boundary include scan, `zig build test`, `zig build screenshots` |
 | USB-07 | Add opt-in Zig shell experiment against mock or process-boundary state | USB-05, USB-06 | `starstudio-zig` can render the capture-first shell without replacing `starstudio`, release gates, or C++ product evidence | opt-in build and screenshot gate |
 | USB-08 | Compare C++ and Zig product evidence with separate screenshot gates | USB-07 | C++ and Zig shells can be compared with screenshots, HIG checks, and interaction tests from separate artifact roots | `zig build screenshots` plus opt-in Zig screenshots |
 
@@ -248,45 +248,61 @@ Implemented evidence:
 
 ## USB-06 Capture Boundary Validation Plan
 
-USB-06 is the matching capture service boundary. It should let Star Studio ask
-for preview capture and display last-frame metadata without depending on Ekos
-capture widgets or FITS viewer widgets as UI components.
+USB-06 is the matching capture service boundary on top of the USB-05 device
+model. It should let Star Studio ask for preview capture and display
+last-frame metadata without depending on Ekos capture widgets or FITS viewer
+widgets as UI components.
 
 Required evidence:
 
-1. Add focused model coverage for capture request and result state.
-   The test should cover a preview request, pending/running/completed/error
-   states, exposure metadata, image identity, and last-frame summary fields.
-2. Add or extend a boundary check that fails when Star Studio capture code
+1. Add focused model coverage for capture request and result state. The test
+   should cover a preview request, pending/running/completed/error states,
+   exposure metadata, image identity, and last-frame summary fields.
+2. Bind preview eligibility to the USB-05 device model. A request may proceed
+   only when the selected camera is capture-ready and not session-uncertain.
+   A session-level problem should block or defer capture without erasing the
+   camera's last known device state.
+3. Preserve failure isolation across capture dependencies. A focuser, mount,
+   filter wheel, or auxiliary failure may make a specific preview request
+   blocked, degraded, or waiting for user action, but it must not downgrade the
+   camera device unless the camera itself failed.
+4. Represent dependency failures as capture-state problems. The capture model
+   should name the blocking dependency, keep the last usable frame metadata,
+   and expose a next step without reopening Ekos or a FITS viewer.
+5. Add or extend a boundary check that fails when Star Studio capture code
    includes Ekos capture widgets, FITS viewer widgets, or upstream UI classes
    directly. Data adapters may depend on stable value types, but the product
    shell must consume Star Studio-owned capture state.
-3. Run the default product gate:
+6. Run the default product gate:
 
    ```bash
    zig build test
    ```
 
-4. Capture visual evidence:
+7. Capture visual evidence:
 
    ```bash
    zig build screenshots
    ```
 
    Inspect `.artifacts/starstudio-screenshots/latest` and verify the product
-   shell shows preview capture state and last-frame metadata without reopening
+   shell, main-shell, and simulator screenshots show preview capture state,
+   last-frame metadata, and blocked/degraded capture state without reopening
    Ekos or FITS UI ownership.
 
 Non-goals:
 
 - Do not make legacy Ekos capture UI the Star Studio workflow.
 - Do not make FITS viewer widgets part of the product shell.
+- Do not let a failed non-camera device erase the camera's last known capture
+  readiness or last-frame summary.
 - Do not start the `libqt6zig` shell experiment before USB-05 and USB-06 have
   both produced service-boundary evidence.
 
 USB-06 is complete when Star Studio can drive a preview-capture-shaped workflow
-through owned state, the boundary scan protects the capture ownership line, and
-the screenshot evidence shows a capture-first product path.
+through owned state, capture readiness follows the USB-05 device boundary,
+the boundary scan protects the capture ownership line, and the screenshot
+evidence shows a capture-first product path.
 
 ## Remaining Plan Notes
 
@@ -295,10 +311,10 @@ USB-04 is no longer about creating a new entry point. USB-03 already added
 entry point against the current upstream-tracked tree and record the first real
 blocker, if any.
 
-USB-05 and USB-06 are now the critical product boundary work. Star Studio should
-not regain velocity by editing Ekos or FITS widgets. Device and capture work
-must move through product-owned service APIs that can later be consumed by the
-C++ shell or an opt-in Zig shell.
+USB-05 is complete and USB-06 is the next critical product boundary. Star Studio
+should not regain velocity by editing Ekos or FITS widgets. Capture work must
+move through product-owned service APIs that consume the USB-05 device model
+and can later be used by the C++ shell or an opt-in Zig shell.
 
 USB-07 remains experimental. It should start only after the service boundaries
 exist and should render against mock, JSON, local socket, or another process
@@ -310,6 +326,7 @@ reviewed side by side.
 
 ## Next Action
 
-Continue with USB-05 by adding the device model test and boundary include scan
-first. Keep legacy-source warning fixes separate from Star Studio device-service
+Continue with USB-06 by adding the capture request/result model first, then
+wire preview readiness to the USB-05 device state and add the capture boundary
+scan. Keep legacy-source warning fixes separate from Star Studio capture-service
 work so upstream-tracked repairs stay reviewable.
