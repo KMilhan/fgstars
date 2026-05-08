@@ -172,6 +172,9 @@ whether the Zig shell is a replacement candidate.
 | USB-07C | this commit | Render the first opt-in GTK4 Zig capture shell from the USB-07A schema, enforce GNOME HIG self-check markers, and add a non-default launch smoke while keeping the C++ product path unchanged |
 | USB-07C.1-GROOM | this commit | Add the capture-time frame review journey to the Zig experiment plan, stable verification checklist, GNOME HIG philosophy, and implementation blueprint before changing the shell |
 | USB-07C.1 | this commit | Add mock recent-frame review to the opt-in GTK4 Zig shell, keep selected/latest/capture-wait/drift/triage state separate, support left/right frame navigation, and defer storage identity policy |
+| USB-07D | this commit | Add Zig-owned screenshot evidence under `.artifacts/starstudio-zig-screenshots/latest`, lock the four review states, and keep C++ screenshots under `.artifacts/starstudio-screenshots/latest` |
+| USB-07E | this commit | Add `zig build starstudio-zig-boundary` and require the Zig shell to stay behind the process-boundary state contract without Qt/KStars/Ekos/FITS/legacy-INDI ownership |
+| USB-08A | this commit | Define the evidence comparison rubric for C++ and Zig shells before automating side-by-side capture or making a replacement-candidate decision |
 
 ## USB-01 Classification
 
@@ -705,6 +708,96 @@ Implemented evidence:
 - The scan requires `starstudio.process-boundary-state.v1` and `BoundaryState`
   in the Zig source.
 
+## USB-08A Evidence Comparison Rubric
+
+Validation plan:
+
+1. Compare product evidence, not implementation preference.
+2. Require both shells to keep separate artifact roots:
+   `.artifacts/starstudio-screenshots/latest` for the C++ product shell and
+   `.artifacts/starstudio-zig-screenshots/latest` for the Zig experiment.
+3. Define comparable visual states before automating side-by-side capture.
+4. Define GNOME HIG and inclusive-design checks that can be reviewed from
+   screenshots and focused smoke output.
+5. Define interaction evidence for frame review, status feedback, and
+   keyboard-readable navigation.
+6. Define ownership, default-gate, and complexity signals that must be reviewed
+   before USB-08C can decide whether the Zig shell is a replacement candidate.
+
+Required evidence set:
+
+| Evidence | C++ product shell | Zig experiment |
+| --- | --- | --- |
+| Artifact root | `.artifacts/starstudio-screenshots/latest` | `.artifacts/starstudio-zig-screenshots/latest` |
+| Build gate | `zig build screenshots` | `zig build starstudio-zig-screenshots` |
+| Product binary identity | `zig-out/bin/starstudio` remains the release candidate | `zig-out/bin/starstudio-zig` remains opt-in |
+| Boundary gate | `zig build test` device/capture boundary tests | `zig build starstudio-zig-boundary` |
+| Default path check | `zig build` and `zig build test` pass without requiring Zig screenshots | `zig build starstudio-zig` passes without replacing the product binary |
+
+Comparable screenshot states:
+
+| State | Required visual evidence | Replacement relevance |
+| --- | --- | --- |
+| Product shell baseline | Image workspace is primary, session/device context is readable, and advanced controls do not dominate first view | Prevents a shell that looks simpler only because it removed necessary product context |
+| Latest selected / Follow Latest on | Latest frame is selected, incoming-frame intent is visible, and automatic-follow state is represented as state rather than a one-shot command | Tests whether live capture review has a clear default mode |
+| Previous selected / Follow Latest off | Previous frame remains selected while new-frame feedback is visible and does not steal focus | Tests the user journey that motivated USB-07C.1 |
+| Marked Bad | Bad is shown as a non-destructive review mark, not deletion or storage policy | Preserves the Lightroom-like triage rhythm without committing to file identity |
+| Capture wait | Wait reason is visible in capture/session context while frame review remains usable | Tests calm status handling during dither/guiding/recenter/device waits |
+
+GNOME HIG and inclusive-design checks:
+
+| Check | Pass condition |
+| --- | --- |
+| Image-first layout | The image/review workspace gets the dominant stable area and is not framed as a decorative preview card |
+| Discoverable controls | Previous/next navigation, Follow Latest, Good/Bad, and capture actions are visible without requiring hidden keyboard knowledge |
+| Keyboard-readable flow | Left/right frame review remains named in self-check or smoke evidence and visible focus does not depend on color alone |
+| Proportional status | Persistent session state, transient new-frame or mark feedback, and blocking failure alerts are visually distinct |
+| Task language | Primary visible labels avoid legacy module jargon such as INDI, Ekos, FITS, PHD2, or driver internals |
+| Inclusive state cues | Selected/latest/bad/wait states are expressed with labels or structure, not only hue |
+| Density discipline | Session/device status is scannable without becoming a settings wall or nested-card layout |
+
+Interaction evidence:
+
+| Interaction | Required proof before USB-08C |
+| --- | --- |
+| Frame navigation | Recent frames can be moved backward and forward with visible previous/next controls and left/right keyboard evidence |
+| Follow Latest | Selecting an older frame disables follow-latest; selecting the latest frame or the switch enables it again |
+| New frame feedback | A newly arrived frame is noticeable while the user remains on a previous selected frame |
+| Triage | Good/Bad marks update visible review feedback and stay non-destructive |
+| Capture wait | The reason for waiting is visible without resetting selected-frame state |
+
+Ownership and complexity signals:
+
+| Signal | C++ product shell | Zig experiment |
+| --- | --- | --- |
+| Upstream boundary | Does not reintroduce Ekos/KStars UI drift outside owned Star Studio code | Does not import or own KStars/Ekos/FITS/legacy-INDI objects |
+| Release impact | Default `zig build`, `zig build test`, and release product remain stable | Opt-in target only until USB-08C decision |
+| Artifact clarity | C++ evidence is still produced by `zig build screenshots` | Zig evidence is produced separately and cannot overwrite C++ `latest` |
+| Cognitive load | Review touched files, LOC, and number of concepts required to implement the same user journey | Review whether Zig reduces UI complexity without hiding required operational state |
+| Failure isolation | Device/capture failures remain isolated in product-owned models | Process-boundary state can represent device/capture failures without coupling shells to live object ownership |
+
+Replacement-candidate blockers:
+
+- The Zig shell cannot become a replacement candidate if it needs direct
+  KStars, Ekos, FITS, legacy INDI GUI, `QString`, or `QWidget` ownership.
+- The Zig shell cannot become a replacement candidate if its screenshots are
+  not comparable to the C++ product states above.
+- The Zig shell cannot become a replacement candidate if it looks simpler by
+  omitting required capture/session/device status.
+- The Zig shell cannot become a replacement candidate if it changes
+  `zig-out/bin/starstudio`, default release gates, or C++ screenshot evidence
+  before an explicit USB-08C decision.
+- The C++ product shell remains the release path unless USB-08B produces
+  repeatable side-by-side evidence and USB-08C records a replacement decision.
+
+Implemented evidence:
+
+- This rubric defines the screenshot states, HIG checks, interaction evidence,
+  ownership signals, complexity signals, and replacement blockers required
+  before USB-08B and USB-08C.
+- USB-08A does not change binaries, screenshot scripts, release gates, or C++
+  product behavior.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -723,15 +816,15 @@ screenshot evidence, and ownership scan coverage. The experiment should still
 render against mock, JSON, local socket, or another process boundary before any
 C ABI is introduced.
 
-USB-08A through USB-08C compare product evidence, not implementation
-preference. The C++ shell and any Zig shell need separate screenshot artifact
-roots so regressions can be reviewed side by side before any replacement
-decision is made.
+USB-08A is complete. USB-08B should now automate collection of the C++ and Zig
+evidence sets named by the rubric without merging their artifact roots. USB-08C
+should decide replacement candidacy only after reviewing that repeated
+side-by-side evidence.
 
 ## Next Action
 
-Continue with USB-08A by defining the C++/Zig evidence comparison rubric. The
-rubric should name the screenshot states, GNOME HIG checks, interaction
-evidence, and ownership/complexity signals that must be compared before any
-replacement-candidate decision. Keep `zig-out/bin/starstudio`, release gates,
-default tests, and C++ screenshot artifacts unchanged.
+Continue with USB-08B by automating side-by-side product evidence collection
+from `zig build screenshots` and `zig build starstudio-zig-screenshots` while
+keeping their artifact roots separate. The workflow should produce a single
+review pointer that names both latest directories and the USB-08A rubric rows
+that are covered.
