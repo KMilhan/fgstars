@@ -49,15 +49,26 @@ but it should not steal the selected frame unless the user has chosen to follow
 latest. Capture progress, selected frame, latest frame, and drift context should
 remain visually distinct.
 
+`Follow Latest` is a visible mode, not a one-shot action. It is on by default.
+Choosing a previous frame turns it off so new frames arrive as noticeable
+updates without stealing the selected frame. Choosing the latest frame or
+turning `Follow Latest` back on resumes automatic selection of incoming frames.
+
 Waiting between captures should be explained in the capture context. Dither,
 guiding settle, recenter, cooldown, and device delay states should show the
 reason for the wait and the next expected transition without covering or
 resetting the selected frame.
 
+Status feedback should stay proportional to the event. Ongoing capture status
+belongs in persistent session rows, newly arrived frames or mark changes belong
+in transient inline feedback such as a small badge or toast, and blocking
+alerts are reserved for failures that stop the journey.
+
 Frame review should support fast triage before dedicated blink comparison is
 needed. Users should be able to mark obvious bad frames, compare neighboring
-frames, and keep or reject frames with a Lightroom-like review rhythm while the
-capture sequence continues.
+frames, and mark frames as `Good` or `Bad` with a Lightroom-like review rhythm
+while the capture sequence continues. `Bad` is a non-destructive review mark,
+not a file deletion or storage policy.
 
 The first version should sell the feel of the workflow before it commits to a
 storage identity scheme. It should make frame review approachable with GNOME

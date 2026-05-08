@@ -65,8 +65,10 @@ When a USB task lands:
 | SV-76 | The Zig shell keeps recent frames reviewable while capture is running | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame/capture UI changes |
 | SV-77 | The Zig shell keeps selected frame, latest frame, capture progress, and drift context visibly distinct | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame/capture UI changes |
 | SV-78 | Capture wait reasons stay visible without covering or resetting frame review | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig capture-state UI changes |
-| SV-79 | Bad-frame triage is reachable from frame review before a dedicated blink workflow is required | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame review changes |
+| SV-79 | Bad-frame triage is reachable from frame review as non-destructive `Good`/`Bad` marks before a dedicated blink workflow is required | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame review changes |
 | SV-80 | First-pass frame review proves inclusive GNOME HIG look-and-feel before choosing a storage identity scheme | USB-07C.1 HIG review plus diff review showing no filename, directory, sidecar, or catalog policy is introduced | USB-07C.1 or later frame triage changes |
+| SV-81 | `Follow Latest` is visible as a stateful mode: previous-frame review turns it off, latest-frame review turns it on, and new-frame feedback does not steal selection while it is off | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and self-check markers | USB-07C.1 or later frame navigation changes |
+| SV-82 | Capture and review status uses proportional feedback layers: persistent session rows for ongoing state, transient inline feedback or toast for new frames and marks, and blocking alerts only for failures | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and HIG review | USB-07C.1 or later status feedback changes |
 
 ## Ownership Boundaries
 

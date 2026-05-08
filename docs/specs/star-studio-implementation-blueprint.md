@@ -95,12 +95,20 @@ Capture state must consume the device model instead of duplicating it:
   focus
 - selected frame and latest frame remain distinct so capture progress or frame
   arrival does not erase what the user is inspecting
+- `Follow Latest` is a visible mode: selecting a previous frame turns it off,
+  selecting the latest frame or the mode control turns it on
+- newly arrived frames use a badge, toast, or similarly transient feedback when
+  the user is reviewing a previous frame
 - drift context is visible near the selected frame without requiring a
   diagnostic panel
 - dither, guiding settle, recenter, cooldown, and device delay states explain
   why capture is waiting without covering frame review
 - obvious bad-frame triage is available from the frame review path so users can
-  mark, keep, or reject frames before opening a dedicated blink workflow
+  mark frames as `Good` or `Bad` before opening a dedicated blink workflow
+- bad-frame triage marks are non-destructive review marks until a later storage
+  identity policy explicitly says otherwise
+- persistent status, transient feedback, and blocking alerts are visually
+  distinct and proportional to the event
 - the first frame-review implementation prioritizes inclusive GNOME HIG
   look-and-feel over filename, directory, or storage-identity policy
 - Ekos capture widgets and FITS viewer widgets stay outside the product shell

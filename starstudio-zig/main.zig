@@ -29,6 +29,8 @@ extern fn gtk_label_new(str: [*:0]const u8) ?*GtkWidget;
 extern fn gtk_label_set_text(label: ?*GtkWidget, str: [*:0]const u8) void;
 extern fn gtk_label_set_wrap(label: ?*GtkWidget, wrap: c_int) void;
 extern fn gtk_label_set_xalign(label: ?*GtkWidget, xalign: f32) void;
+extern fn gtk_toggle_button_new_with_label(label: [*:0]const u8) ?*GtkWidget;
+extern fn gtk_toggle_button_set_active(toggle_button: ?*GtkWidget, is_active: c_int) void;
 extern fn gtk_window_present(window: ?*GtkWindow) void;
 extern fn gtk_window_set_child(window: ?*GtkWindow, child: ?*GtkWidget) void;
 extern fn gtk_window_set_default_size(window: ?*GtkWindow, width: c_int, height: c_int) void;
@@ -46,6 +48,7 @@ extern fn gtk_widget_set_sensitive(widget: ?*GtkWidget, sensitive: c_int) void;
 extern fn gtk_widget_set_size_request(widget: ?*GtkWidget, width: c_int, height: c_int) void;
 extern fn gtk_widget_set_tooltip_text(widget: ?*GtkWidget, text: ?[*:0]const u8) void;
 extern fn gtk_widget_set_vexpand(widget: ?*GtkWidget, expand: c_int) void;
+extern fn gtk_widget_set_visible(widget: ?*GtkWidget, visible: c_int) void;
 extern fn g_application_run(application: ?*GApplication, argc: c_int, argv: ?[*]?[*:0]u8) c_int;
 extern fn g_object_unref(object: gpointer) void;
 extern fn g_signal_connect_data(
@@ -88,7 +91,7 @@ const review_frames = [_]ReviewFrame{
         .title = "Frame 3 of 4",
         .detail = "Focus is slightly softer than the latest frame.",
         .drift = "Drift from latest: 0.8 px left",
-        .triage = "Triage: reject candidate",
+        .triage = "Triage: bad candidate",
     },
     .{
         .title = "Frame 4 of 4",
@@ -105,8 +108,11 @@ const ShellRuntime = struct {
     drift_label: ?*GtkWidget = null,
     triage_label: ?*GtkWidget = null,
     action_label: ?*GtkWidget = null,
+    new_frame_label: ?*GtkWidget = null,
     previous_button: ?*GtkWidget = null,
     next_button: ?*GtkWidget = null,
+    follow_latest_button: ?*GtkWidget = null,
+    following_latest: bool = true,
 };
 
 var shell_runtime: ShellRuntime = .{};
@@ -154,18 +160,25 @@ fn boolInt(value: bool) c_int {
     return if (value) 1 else 0;
 }
 
+fn shouldFollowLatestForSelection(index: usize) bool {
+    return index + 1 == review_frames.len;
+}
+
 fn updateSelectedFrame() void {
     const frame = review_frames[shell_runtime.selected_index];
+    shell_runtime.following_latest = shouldFollowLatestForSelection(shell_runtime.selected_index);
     gtk_label_set_text(shell_runtime.selected_label, frame.title);
     gtk_label_set_text(shell_runtime.detail_label, frame.detail);
     gtk_label_set_text(shell_runtime.drift_label, frame.drift);
     gtk_label_set_text(shell_runtime.triage_label, frame.triage);
+    gtk_toggle_button_set_active(shell_runtime.follow_latest_button, boolInt(shell_runtime.following_latest));
+    gtk_widget_set_visible(shell_runtime.new_frame_label, boolInt(!shell_runtime.following_latest));
     gtk_widget_set_sensitive(shell_runtime.previous_button, boolInt(canMovePrevious(shell_runtime.selected_index)));
     gtk_widget_set_sensitive(shell_runtime.next_button, boolInt(canMoveNext(shell_runtime.selected_index)));
-    if (shell_runtime.selected_index + 1 == review_frames.len) {
-        gtk_label_set_text(shell_runtime.action_label, "Latest frame selected");
+    if (shell_runtime.following_latest) {
+        gtk_label_set_text(shell_runtime.action_label, "Following latest frames");
     } else {
-        gtk_label_set_text(shell_runtime.action_label, "Reviewing previous frame");
+        gtk_label_set_text(shell_runtime.action_label, "Reviewing previous frame; latest stays ready");
     }
 }
 
@@ -226,16 +239,16 @@ fn onNextClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
 fn onKeepClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
     _ = button;
     _ = user_data;
-    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked keep for review");
+    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked good for review");
 }
 
-fn onRejectClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+fn onBadClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
     _ = button;
     _ = user_data;
-    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked reject for review");
+    gtk_label_set_text(shell_runtime.triage_label, "Triage: marked bad for review");
 }
 
-fn onFollowLatestClicked(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
+fn onFollowLatestToggled(button: ?*GtkWidget, user_data: gpointer) callconv(.c) void {
     _ = button;
     _ = user_data;
     selectFrame(review_frames.len - 1);
@@ -280,13 +293,17 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     shell_runtime.detail_label = label(review_frames[shell_runtime.selected_index].detail, null);
     shell_runtime.drift_label = label(review_frames[shell_runtime.selected_index].drift, "dim-label");
     shell_runtime.triage_label = label(review_frames[shell_runtime.selected_index].triage, "caption-heading");
-    shell_runtime.action_label = label("Latest frame selected", "dim-label");
+    shell_runtime.action_label = label("Following latest frames", "dim-label");
+    shell_runtime.new_frame_label = label("New frame ready", "caption-heading");
+    gtk_widget_add_css_class(shell_runtime.new_frame_label, "accent");
+    gtk_widget_set_visible(shell_runtime.new_frame_label, 0);
     gtk_box_append(preview_box, shell_runtime.selected_label);
     gtk_box_append(preview_box, label("Selected frame stays in view when a new capture finishes.", "dim-label"));
     gtk_box_append(preview_box, shell_runtime.detail_label);
     gtk_box_append(preview_box, shell_runtime.drift_label);
     gtk_box_append(preview_box, shell_runtime.triage_label);
     gtk_box_append(preview_box, shell_runtime.action_label);
+    gtk_box_append(preview_box, shell_runtime.new_frame_label);
 
     const navigation_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_margin_top(navigation_actions, 12);
@@ -300,14 +317,14 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
 
     const triage_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_margin_top(triage_actions, 12);
-    const keep_button = gtk_button_new_with_label("Keep");
-    const reject_button = gtk_button_new_with_label("Reject");
-    gtk_widget_set_tooltip_text(keep_button, "Mark this frame as a keep candidate");
-    gtk_widget_set_tooltip_text(reject_button, "Mark this frame as a reject candidate");
+    const keep_button = gtk_button_new_with_label("Good");
+    const bad_button = gtk_button_new_with_label("Bad");
+    gtk_widget_set_tooltip_text(keep_button, "Mark this frame as a good candidate");
+    gtk_widget_set_tooltip_text(bad_button, "Mark this frame as a bad candidate");
     _ = g_signal_connect_data(keep_button, "clicked", @ptrCast(&onKeepClicked), null, null, 0);
-    _ = g_signal_connect_data(reject_button, "clicked", @ptrCast(&onRejectClicked), null, null, 0);
+    _ = g_signal_connect_data(bad_button, "clicked", @ptrCast(&onBadClicked), null, null, 0);
     gtk_box_append(triage_actions, keep_button);
-    gtk_box_append(triage_actions, reject_button);
+    gtk_box_append(triage_actions, bad_button);
     gtk_box_append(preview_box, triage_actions);
 
     const side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
@@ -319,12 +336,12 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     appendStatusRow(side, "Capture wait", "Settling after dither. Next capture starts when guiding is steady.");
     appendStatusRow(side, "Review", state.next_step);
 
-    const capture_button = gtk_button_new_with_label("Follow Latest");
-    gtk_widget_set_tooltip_text(capture_button, "Return review to the newest frame");
-    _ = g_signal_connect_data(capture_button, "clicked", @ptrCast(&onFollowLatestClicked), null, null, 0);
-    gtk_widget_add_css_class(capture_button, "suggested-action");
-    gtk_widget_set_margin_top(capture_button, 12);
-    gtk_box_append(side, capture_button);
+    shell_runtime.follow_latest_button = gtk_toggle_button_new_with_label("Follow Latest");
+    gtk_widget_set_tooltip_text(shell_runtime.follow_latest_button, "Keep review on the newest incoming frame");
+    _ = g_signal_connect_data(shell_runtime.follow_latest_button, "clicked", @ptrCast(&onFollowLatestToggled), null, null, 0);
+    gtk_widget_add_css_class(shell_runtime.follow_latest_button, "suggested-action");
+    gtk_widget_set_margin_top(shell_runtime.follow_latest_button, 12);
+    gtk_box_append(side, shell_runtime.follow_latest_button);
 
     gtk_window_present(window);
     updateSelectedFrame();
@@ -347,11 +364,15 @@ fn printSelfCheck() void {
         \\preview_status=reviewing_recent_frames
         \\selected_frame=4_of_4
         \\latest_frame=4_of_4
+        \\follow_latest_mode=on
+        \\new_frame_feedback=badge-when-reviewing-previous
         \\keyboard_navigation=left-right
-        \\visible_navigation_controls=previous,next,follow-latest
+        \\visible_navigation_controls=previous,next,follow-latest-toggle
         \\capture_wait_reason=dither_settling
+        \\status_feedback=persistent-session-row,transient-inline-badge,blocking-alert-only-for-failures
         \\drift_context=visible
-        \\triage_actions=keep,reject
+        \\triage_actions=good,bad
+        \\triage_semantics=non-destructive-review-mark
         \\action_feedback=selection-and-triage-labels
         \\storage_identity_policy=deferred
         \\
@@ -392,9 +413,10 @@ test "frame review starts at latest while preserving history" {
 test "frame review exposes drift and triage without storage policy" {
     const frame = review_frames[2];
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.drift), "Drift") != null);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "reject candidate") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "bad candidate") != null);
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "directory") == null);
     try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "filename") == null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "reject") == null);
 }
 
 test "frame review navigation boundaries are obvious" {
@@ -402,4 +424,9 @@ test "frame review navigation boundaries are obvious" {
     try std.testing.expect(canMoveNext(0));
     try std.testing.expect(canMovePrevious(review_frames.len - 1));
     try std.testing.expect(!canMoveNext(review_frames.len - 1));
+}
+
+test "follow latest mode follows selected frame intent" {
+    try std.testing.expect(!shouldFollowLatestForSelection(0));
+    try std.testing.expect(shouldFollowLatestForSelection(review_frames.len - 1));
 }

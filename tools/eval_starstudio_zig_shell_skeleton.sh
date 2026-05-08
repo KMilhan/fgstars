@@ -41,7 +41,17 @@ if [[ "${output}" != *"keyboard_navigation=left-right"* ]]; then
     exit 1
 fi
 
-if [[ "${output}" != *"visible_navigation_controls=previous,next,follow-latest"* ]]; then
+if [[ "${output}" != *"follow_latest_mode=on"* ]]; then
+    printf 'error=missing_follow_latest_mode\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"new_frame_feedback=badge-when-reviewing-previous"* ]]; then
+    printf 'error=missing_new_frame_feedback\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"visible_navigation_controls=previous,next,follow-latest-toggle"* ]]; then
     printf 'error=missing_visible_frame_navigation_controls\n' >&2
     exit 1
 fi
@@ -51,13 +61,23 @@ if [[ "${output}" != *"capture_wait_reason=dither_settling"* ]]; then
     exit 1
 fi
 
+if [[ "${output}" != *"status_feedback=persistent-session-row,transient-inline-badge,blocking-alert-only-for-failures"* ]]; then
+    printf 'error=missing_status_feedback_layers\n' >&2
+    exit 1
+fi
+
 if [[ "${output}" != *"drift_context=visible"* ]]; then
     printf 'error=missing_drift_context\n' >&2
     exit 1
 fi
 
-if [[ "${output}" != *"triage_actions=keep,reject"* ]]; then
+if [[ "${output}" != *"triage_actions=good,bad"* ]]; then
     printf 'error=missing_frame_triage_actions\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"triage_semantics=non-destructive-review-mark"* ]]; then
+    printf 'error=missing_non_destructive_triage_semantics\n' >&2
     exit 1
 fi
 

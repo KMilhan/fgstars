@@ -568,7 +568,7 @@ Validation plan:
    device delay in the capture context without covering or resetting the
    selected frame.
 8. Add a lightweight bad-frame triage path in the review surface. The first
-   pass should support a Lightroom-like rhythm for marking obvious reject/keep
+   pass should support a Lightroom-like rhythm for marking obvious Good/Bad
    candidates before a dedicated blink workflow is needed.
 9. Prioritize inclusive GNOME HIG look-and-feel: clear labels, visible focus,
    keyboard-readable actions, non-color-only state, and compact task language.
@@ -595,7 +595,7 @@ Non-goals:
   USB-07D.
 - Do not implement real plate-solve, guide, or star-detection drift
   computation.
-- Do not decide whether keep/reject status is stored in filenames,
+- Do not decide whether Good/Bad review marks are stored in filenames,
   directories, sidecars, a catalog, or another identity scheme.
 - Do not replace the C++ Star Studio product shell or its screenshot artifacts.
 - Do not expose INDI, Ekos, FITS, or KStars object ownership in Zig.
@@ -608,13 +608,19 @@ Implemented evidence:
   frame are represented separately.
 - Left/right arrow keys move through the recent-frame history while the review
   workspace has focus.
-- Previous/next symbolic buttons, Keep/Reject buttons, and Follow Latest make
-  the same actions discoverable without reading a keyboard-shortcut sentence.
-- Capture wait reason, drift context, and keep/reject triage actions are
+- Previous/next symbolic buttons, Good/Bad buttons, and a stateful
+  Follow Latest toggle make the same actions discoverable without reading a
+  keyboard-shortcut sentence.
+- Follow Latest is on by default, turns off when a previous frame is selected,
+  and turns on again when the latest frame or the Follow Latest toggle is
+  selected. While it is off, new-frame feedback is visible without stealing the
+  selected frame.
+- Capture wait reason, drift context, and Good/Bad triage actions are
   visible without covering the selected frame.
 - `--self-check` reports keyboard navigation, dither-settle wait state,
-  visible navigation controls, visible drift context, keep/reject triage
-  actions, action feedback labels, and deferred storage identity policy.
+  visible navigation controls, proportional status feedback layers, visible
+  drift context, non-destructive Good/Bad triage actions, action feedback
+  labels, and deferred storage identity policy.
 
 ## Remaining Plan Notes
 
