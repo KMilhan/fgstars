@@ -70,11 +70,11 @@ Preferred order:
 | USB-01 | Classify local divergence | none | Changed KStars, Ekos, test, Star Studio, build, and doc files are listed by ownership area | `git diff --name-only upstream/master...HEAD` plus working tree diff |
 | USB-02 | Revert legacy UI drift | USB-01 | Star Studio-specific product polish is removed from upstream-tracked KStars/Ekos UI files without touching owned Star Studio code | focused diff review |
 | USB-03 | Move legacy tests out of default gate | USB-01 | Legacy KStars tests remain in the tree but default Star Studio validation runs only product gates | `zig build test-ui` |
-| USB-04 | Add upstream-tracking test entry point | USB-03 | Developers can still run the skipped legacy tests intentionally | documented command or Zig step |
-| USB-05 | Define device service boundary | USB-02 | Star Studio has a narrow model for INDI device status and property groups without reusing legacy INDI GUI as the product UI | product/unit test |
-| USB-06 | Define capture service boundary | USB-02 | Star Studio can request preview capture and display last-frame metadata through a product-owned API | product/unit test |
-| USB-07 | Add opt-in Zig shell experiment | USB-05, USB-06 | `starstudio-zig` can render the capture-first shell against mock or process-boundary state without replacing `starstudio` | opt-in build and screenshot gate |
-| USB-08 | Compare product evidence | USB-07 | C++ and Zig shells can be compared with screenshots, HIG checks, and interaction tests | `zig build screenshots` plus opt-in Zig screenshots |
+| USB-04 | Validate upstream-tracking legacy test entry point | USB-03 | The existing opt-in legacy test command is run, any configure/build/test blockers are recorded, and the next legacy-test action is explicit | `zig build -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy` |
+| USB-05 | Define Star Studio device service boundary without legacy INDI GUI ownership | USB-02, USB-04 | Star Studio has a narrow model for INDI device status and property groups without reusing legacy INDI GUI as the product UI | product/unit test |
+| USB-06 | Define Star Studio capture service boundary without Ekos/FITS UI ownership | USB-02, USB-04 | Star Studio can request preview capture and display last-frame metadata through a product-owned API without depending on Ekos/FITS widgets | product/unit test |
+| USB-07 | Add opt-in Zig shell experiment against mock or process-boundary state | USB-05, USB-06 | `starstudio-zig` can render the capture-first shell without replacing `starstudio`, release gates, or C++ product evidence | opt-in build and screenshot gate |
+| USB-08 | Compare C++ and Zig product evidence with separate screenshot gates | USB-07 | C++ and Zig shells can be compared with screenshots, HIG checks, and interaction tests from separate artifact roots | `zig build screenshots` plus opt-in Zig screenshots |
 
 ## `libqt6zig` Policy
 
@@ -128,6 +128,26 @@ To intentionally run legacy tests while tracking upstream, configure with:
 ```bash
 zig build -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy
 ```
+
+## Remaining Plan Notes
+
+USB-04 is no longer about creating a new entry point. USB-03 already added
+`test-legacy` and documented the opt-in CMake flag. USB-04 should validate that
+entry point against the current upstream-tracked tree and record the first real
+blocker, if any.
+
+USB-05 and USB-06 are now the critical product boundary work. Star Studio should
+not regain velocity by editing Ekos or FITS widgets. Device and capture work
+must move through product-owned service APIs that can later be consumed by the
+C++ shell or an opt-in Zig shell.
+
+USB-07 remains experimental. It should start only after the service boundaries
+exist and should render against mock, JSON, local socket, or another process
+boundary before any C ABI is introduced.
+
+USB-08 compares product evidence, not implementation preference. The C++ shell
+and any Zig shell need separate screenshot artifact roots so regressions can be
+reviewed side by side.
 
 ## Next Action
 
