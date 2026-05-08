@@ -52,6 +52,11 @@ This plan does not cover:
 Legacy KStars tests should remain trackable. The default Star Studio gate should
 not depend on the whole legacy KStars test suite.
 
+Durable checks that survive individual USB tickets live in
+[`Star Studio Stable Verification Checklist`](star-studio-stable-verification-checklist.md).
+Update that checklist whenever a USB task creates a new invariant that future
+work must keep proving.
+
 Preferred order:
 
 1. Use CTest labels, wrapper scripts, or Zig build steps to keep legacy KStars

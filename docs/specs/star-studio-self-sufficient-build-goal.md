@@ -214,6 +214,11 @@ Pause and update the plan before continuing if:
 
 ## Completion Checklist
 
+Durable per-task verification items live in
+[`Star Studio Stable Verification Checklist`](star-studio-stable-verification-checklist.md).
+Keep that checklist current while completing this goal; this section remains
+the final whole-goal completion bar.
+
 The `/goal` is complete only when:
 
 - `zig build` succeeds from a clean checkout without system KDE Frameworks
