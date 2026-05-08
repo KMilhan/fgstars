@@ -167,19 +167,27 @@ Required evidence:
 
 1. Add focused model coverage for Star Studio-owned device state.
    The test should cover simulator-style camera, mount, and focuser inputs,
-   then assert stable product fields such as display name, connection state,
-   source or driver label, and grouped property summaries.
-2. Add or extend a boundary check that fails when `kstars/starstudio/**`
+   then assert stable product fields such as display name, activation state,
+   connection state, source or driver label, optional session/server identity,
+   and grouped property summaries.
+2. Model device activation per device instead of assuming a single all-or-none
+   INDI profile start. At minimum, the model must distinguish available,
+   starting, running, connected, failed, and stopped devices.
+3. Add a non-disruptive attach test. Starting or attaching a focuser after a
+   camera is already running must not force the camera device, its server
+   session, or its capture-ready state back through stopped/reconfigured.
+   Failures from the later device must stay scoped to that device.
+4. Add or extend a boundary check that fails when `kstars/starstudio/**`
    includes legacy INDI GUI widgets, Ekos module widgets, or other upstream UI
    classes directly. Backend adapter includes are allowed only when they expose
    a narrow value/service boundary.
-3. Run the default product gate:
+5. Run the default product gate:
 
    ```bash
    zig build test
    ```
 
-4. Capture visual evidence:
+6. Capture visual evidence:
 
    ```bash
    zig build screenshots
@@ -193,12 +201,15 @@ Non-goals:
 
 - Do not add `starstudio-zig` or any new default GUI program.
 - Do not reuse legacy INDI control widgets as the Star Studio product surface.
+- Do not require a full INDI profile restart when the user adds, removes,
+  starts, stops, or repairs one device after another device is already usable.
 - Do not repair unrelated legacy Ekos/KStars C++26 warnings in the USB-05
   change unless the repair is required by the new Star Studio-owned boundary.
 
 USB-05 is complete when the product can render useful device status from the
-new boundary, the boundary scan protects that ownership line, and the default
-Star Studio gate remains green.
+new boundary, later device attachment does not disturb already-running devices,
+the boundary scan protects that ownership line, and the default Star Studio
+gate remains green.
 
 ## USB-06 Capture Boundary Validation Plan
 
