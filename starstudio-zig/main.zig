@@ -3,6 +3,8 @@ const std = @import("std");
 const schema = "starstudio.process-boundary-state.v1";
 
 const GtkApplication = opaque {};
+const GtkEventController = opaque {};
+const GtkEventControllerKey = opaque {};
 const GtkWidget = opaque {};
 const GtkWindow = opaque {};
 const GApplication = opaque {};
@@ -11,15 +13,19 @@ const GCallback = ?*const anyopaque;
 
 const GTK_ORIENTATION_HORIZONTAL = 0;
 const GTK_ORIENTATION_VERTICAL = 1;
+const GDK_KEY_Left = 0xff51;
+const GDK_KEY_Right = 0xff53;
 
 extern fn gtk_application_new(application_id: [*:0]const u8, flags: c_int) ?*GtkApplication;
 extern fn gtk_application_window_new(application: ?*GtkApplication) ?*GtkWidget;
 extern fn gtk_box_new(orientation: c_int, spacing: c_int) ?*GtkWidget;
 extern fn gtk_box_append(box: ?*GtkWidget, child: ?*GtkWidget) void;
 extern fn gtk_button_new_with_label(label: [*:0]const u8) ?*GtkWidget;
+extern fn gtk_event_controller_key_new() ?*GtkEventController;
 extern fn gtk_frame_new(label: ?[*:0]const u8) ?*GtkWidget;
 extern fn gtk_frame_set_child(frame: ?*GtkWidget, child: ?*GtkWidget) void;
 extern fn gtk_label_new(str: [*:0]const u8) ?*GtkWidget;
+extern fn gtk_label_set_text(label: ?*GtkWidget, str: [*:0]const u8) void;
 extern fn gtk_label_set_wrap(label: ?*GtkWidget, wrap: c_int) void;
 extern fn gtk_label_set_xalign(label: ?*GtkWidget, xalign: f32) void;
 extern fn gtk_window_present(window: ?*GtkWindow) void;
@@ -27,7 +33,10 @@ extern fn gtk_window_set_child(window: ?*GtkWindow, child: ?*GtkWidget) void;
 extern fn gtk_window_set_default_size(window: ?*GtkWindow, width: c_int, height: c_int) void;
 extern fn gtk_window_set_title(window: ?*GtkWindow, title: [*:0]const u8) void;
 extern fn gtk_widget_add_css_class(widget: ?*GtkWidget, css_class: [*:0]const u8) void;
+extern fn gtk_widget_add_controller(widget: ?*GtkWidget, controller: ?*GtkEventController) void;
+extern fn gtk_widget_grab_focus(widget: ?*GtkWidget) c_int;
 extern fn gtk_widget_set_hexpand(widget: ?*GtkWidget, expand: c_int) void;
+extern fn gtk_widget_set_focusable(widget: ?*GtkWidget, focusable: c_int) void;
 extern fn gtk_widget_set_margin_bottom(widget: ?*GtkWidget, margin: c_int) void;
 extern fn gtk_widget_set_margin_end(widget: ?*GtkWidget, margin: c_int) void;
 extern fn gtk_widget_set_margin_start(widget: ?*GtkWidget, margin: c_int) void;
@@ -46,11 +55,55 @@ extern fn g_signal_connect_data(
 ) usize;
 
 const BoundaryState = struct {
-    camera: []const u8 = "Camera ready for preview",
-    preview: []const u8 = "Preview ready",
-    next_step: []const u8 = "Capture a preview frame",
-    last_frame: []const u8 = "Last frame preview-0001: Stars visible with rough focus",
+    camera: [*:0]const u8 = "Camera ready for preview",
+    preview: [*:0]const u8 = "Reviewing recent frames",
+    next_step: [*:0]const u8 = "Use Left and Right to compare recent frames",
+    last_frame: [*:0]const u8 = "Latest frame 4 of 4: Review while the next capture settles",
 };
+
+const ReviewFrame = struct {
+    title: [*:0]const u8,
+    detail: [*:0]const u8,
+    drift: [*:0]const u8,
+    triage: [*:0]const u8,
+};
+
+const review_frames = [_]ReviewFrame{
+    .{
+        .title = "Frame 1 of 4",
+        .detail = "Stars visible. Framing is usable.",
+        .drift = "Drift from latest: 2.4 px left",
+        .triage = "Triage: keep candidate",
+    },
+    .{
+        .title = "Frame 2 of 4",
+        .detail = "Thin cloud softened the background.",
+        .drift = "Drift from latest: 1.6 px left",
+        .triage = "Triage: review before keeping",
+    },
+    .{
+        .title = "Frame 3 of 4",
+        .detail = "Focus is slightly softer than the latest frame.",
+        .drift = "Drift from latest: 0.8 px left",
+        .triage = "Triage: reject candidate",
+    },
+    .{
+        .title = "Frame 4 of 4",
+        .detail = "Latest frame. Stars are round and framing is steady.",
+        .drift = "Drift from previous: 0.8 px right",
+        .triage = "Triage: keep candidate",
+    },
+};
+
+const ShellRuntime = struct {
+    selected_index: usize = review_frames.len - 1,
+    selected_label: ?*GtkWidget = null,
+    detail_label: ?*GtkWidget = null,
+    drift_label: ?*GtkWidget = null,
+    triage_label: ?*GtkWidget = null,
+};
+
+var shell_runtime: ShellRuntime = .{};
 
 fn addMargins(widget: ?*GtkWidget, margin: c_int) void {
     gtk_widget_set_margin_top(widget, margin);
@@ -77,8 +130,42 @@ fn appendStatusRow(parent: ?*GtkWidget, title: [*:0]const u8, value: [*:0]const 
     gtk_box_append(parent, row);
 }
 
+fn updateSelectedFrame() void {
+    const frame = review_frames[shell_runtime.selected_index];
+    gtk_label_set_text(shell_runtime.selected_label, frame.title);
+    gtk_label_set_text(shell_runtime.detail_label, frame.detail);
+    gtk_label_set_text(shell_runtime.drift_label, frame.drift);
+    gtk_label_set_text(shell_runtime.triage_label, frame.triage);
+}
+
+fn onKeyPressed(
+    controller: ?*GtkEventControllerKey,
+    keyval: c_uint,
+    keycode: c_uint,
+    modifier_state: c_uint,
+    user_data: gpointer,
+) callconv(.c) c_int {
+    _ = controller;
+    _ = keycode;
+    _ = modifier_state;
+    _ = user_data;
+
+    if (keyval == GDK_KEY_Left and shell_runtime.selected_index > 0) {
+        shell_runtime.selected_index -= 1;
+        updateSelectedFrame();
+        return 1;
+    }
+
+    if (keyval == GDK_KEY_Right and shell_runtime.selected_index + 1 < review_frames.len) {
+        shell_runtime.selected_index += 1;
+        updateSelectedFrame();
+        return 1;
+    }
+
+    return 0;
+}
+
 fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
-    _ = state;
     const window_widget = gtk_application_window_new(app);
     const window: ?*GtkWindow = @ptrCast(window_widget);
     gtk_window_set_title(window, "Star Studio Zig");
@@ -86,11 +173,16 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
 
     const root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     addMargins(root, 18);
+    gtk_widget_set_focusable(root, 1);
     gtk_window_set_child(window, root);
 
-    const heading = label("Image Workspace", "title-2");
+    const key_controller = gtk_event_controller_key_new();
+    _ = g_signal_connect_data(@ptrCast(key_controller), "key-pressed", @ptrCast(&onKeyPressed), null, null, 0);
+    gtk_widget_add_controller(root, key_controller);
+
+    const heading = label("Frame Review", "title-2");
     gtk_box_append(root, heading);
-    gtk_box_append(root, label("Capture preview is the primary workspace.", "dim-label"));
+    gtk_box_append(root, label("Use Left and Right to compare recent frames while capture continues.", "dim-label"));
 
     const content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
     gtk_widget_set_hexpand(content, 1);
@@ -107,24 +199,39 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     const preview_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     addMargins(preview_box, 18);
     gtk_frame_set_child(preview_frame, preview_box);
-    gtk_box_append(preview_box, label("Preview ready", "title-3"));
-    gtk_box_append(preview_box, label("No live image yet. The last preview remains available while devices are repaired.", "dim-label"));
-    gtk_box_append(preview_box, label("Last frame preview-0001: Stars visible with rough focus", null));
+    shell_runtime.selected_index = review_frames.len - 1;
+    shell_runtime.selected_label = label(review_frames[shell_runtime.selected_index].title, "title-3");
+    shell_runtime.detail_label = label(review_frames[shell_runtime.selected_index].detail, null);
+    shell_runtime.drift_label = label(review_frames[shell_runtime.selected_index].drift, "dim-label");
+    shell_runtime.triage_label = label(review_frames[shell_runtime.selected_index].triage, "caption-heading");
+    gtk_box_append(preview_box, shell_runtime.selected_label);
+    gtk_box_append(preview_box, label("Selected frame stays in view when a new capture finishes.", "dim-label"));
+    gtk_box_append(preview_box, shell_runtime.detail_label);
+    gtk_box_append(preview_box, shell_runtime.drift_label);
+    gtk_box_append(preview_box, shell_runtime.triage_label);
+
+    const triage_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(triage_actions, 12);
+    gtk_box_append(triage_actions, gtk_button_new_with_label("Keep"));
+    gtk_box_append(triage_actions, gtk_button_new_with_label("Reject"));
+    gtk_box_append(preview_box, triage_actions);
 
     const side = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     gtk_widget_set_size_request(side, 280, -1);
     gtk_box_append(content, side);
     gtk_box_append(side, label("Session", "heading"));
-    appendStatusRow(side, "Camera", "Ready for preview");
-    appendStatusRow(side, "Preview", "Ready");
-    appendStatusRow(side, "Next step", "Capture a preview frame");
+    appendStatusRow(side, "Camera", state.camera);
+    appendStatusRow(side, "Latest frame", state.last_frame);
+    appendStatusRow(side, "Capture wait", "Settling after dither. Next capture starts when guiding is steady.");
+    appendStatusRow(side, "Review", state.next_step);
 
-    const capture_button = gtk_button_new_with_label("Capture Preview");
+    const capture_button = gtk_button_new_with_label("Follow Latest");
     gtk_widget_add_css_class(capture_button, "suggested-action");
     gtk_widget_set_margin_top(capture_button, 12);
     gtk_box_append(side, capture_button);
 
     gtk_window_present(window);
+    _ = gtk_widget_grab_focus(root);
 }
 
 fn activate(app: ?*GtkApplication, user_data: gpointer) callconv(.c) void {
@@ -140,8 +247,14 @@ fn printSelfCheck() void {
         \\hig_alignment=capture-first,native-window-chrome,task-language,accessible-grouping
         \\preview_area=primary
         \\device_readiness=Camera ready for preview
-        \\preview_status=Preview ready
-        \\last_frame=preview-0001
+        \\preview_status=reviewing_recent_frames
+        \\selected_frame=4_of_4
+        \\latest_frame=4_of_4
+        \\keyboard_navigation=left-right
+        \\capture_wait_reason=dither_settling
+        \\drift_context=visible
+        \\triage_actions=keep,reject
+        \\storage_identity_policy=deferred
         \\
     , .{schema});
 }
@@ -168,6 +281,19 @@ test "shell self-check names the process boundary contract" {
 
 test "shell state uses task language" {
     const state: BoundaryState = .{};
-    try std.testing.expect(std.mem.indexOf(u8, state.camera, "ready for preview") != null);
-    try std.testing.expect(std.mem.indexOf(u8, state.next_step, "Capture a preview") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(state.camera), "ready for preview") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(state.next_step), "compare recent frames") != null);
+}
+
+test "frame review starts at latest while preserving history" {
+    try std.testing.expect(review_frames.len >= 2);
+    try std.testing.expectEqualStrings("Frame 4 of 4", std.mem.span(review_frames[review_frames.len - 1].title));
+}
+
+test "frame review exposes drift and triage without storage policy" {
+    const frame = review_frames[2];
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.drift), "Drift") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "reject candidate") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "directory") == null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(frame.triage), "filename") == null);
 }

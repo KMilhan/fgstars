@@ -164,7 +164,7 @@ pub fn build(b: *std.Build) void {
         "zig-out/bin/starstudio",
     });
     starstudio_zig_skeleton_cmd.step.dependOn(&install_starstudio_zig.step);
-    const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell skeleton");
+    const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell");
     starstudio_zig_step.dependOn(&starstudio_zig_skeleton_cmd.step);
     const starstudio_zig_launch_cmd = b.addSystemCommand(&.{
         "bash",

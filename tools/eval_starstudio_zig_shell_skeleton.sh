@@ -36,6 +36,31 @@ if [[ "${output}" != *"hig_alignment=capture-first,native-window-chrome,task-lan
     exit 1
 fi
 
+if [[ "${output}" != *"keyboard_navigation=left-right"* ]]; then
+    printf 'error=missing_frame_review_keyboard_navigation\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"capture_wait_reason=dither_settling"* ]]; then
+    printf 'error=missing_capture_wait_reason\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"drift_context=visible"* ]]; then
+    printf 'error=missing_drift_context\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"triage_actions=keep,reject"* ]]; then
+    printf 'error=missing_frame_triage_actions\n' >&2
+    exit 1
+fi
+
+if [[ "${output}" != *"storage_identity_policy=deferred"* ]]; then
+    printf 'error=storage_identity_policy_not_deferred\n' >&2
+    exit 1
+fi
+
 if [[ "${output}" == *"INDI"* || "${output}" == *"Ekos"* || "${output}" == *"FITS"* || "${output}" == *"KStars"* ]]; then
     printf 'error=zig_shell_exposes_legacy_subsystem_language\n' >&2
     exit 1
