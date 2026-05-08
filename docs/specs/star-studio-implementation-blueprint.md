@@ -9,6 +9,11 @@ This document translates
 workable engineering order. It intentionally describes the product as Star
 Studio, not as a transition milestone from another interface.
 
+Experimental shell work, including any `starstudio-zig` target, is tracked in
+[`Star Studio Upstream Boundary Plan`](star-studio-upstream-boundary-plan.md).
+It does not change this product implementation order until a separate
+replacement decision lands.
+
 ## Guiding Rule
 
 Keep user-facing improvements tied to simulator-backed, non-headless UI tests.
@@ -21,6 +26,9 @@ external experience and product state stay in Star Studio-owned boundaries.
 Star Studio smoke, journey, failure-state, simulator, screenshot, and GNOME HIG
 checks on a Qt `xcb` display. By default it uses an isolated Xvfb display so the
 tests do not take focus from the active GNOME session.
+
+This remains the C++ Star Studio product gate. Experimental shell gates must be
+opt-in and must not replace this command or its screenshot artifacts.
 
 The gate covers:
 
