@@ -101,6 +101,13 @@ const review_frames = [_]ReviewFrame{
     },
 };
 
+const ScreenshotScenario = enum {
+    latest_follow_on,
+    previous_hold_new,
+    marked_bad,
+    capture_wait,
+};
+
 const ShellRuntime = struct {
     selected_index: usize = review_frames.len - 1,
     selected_label: ?*GtkWidget = null,
@@ -116,6 +123,7 @@ const ShellRuntime = struct {
 };
 
 var shell_runtime: ShellRuntime = .{};
+var startup_scenario: ScreenshotScenario = .latest_follow_on;
 
 fn addMargins(widget: ?*GtkWidget, margin: c_int) void {
     gtk_widget_set_margin_top(widget, margin);
@@ -263,6 +271,14 @@ fn onFollowLatestStateSet(switch_widget: ?*GtkWidget, state: c_int, user_data: g
     return 0;
 }
 
+fn parseScreenshotScenario(name: []const u8) ?ScreenshotScenario {
+    if (std.mem.eql(u8, name, "latest-follow-on")) return .latest_follow_on;
+    if (std.mem.eql(u8, name, "previous-hold-new")) return .previous_hold_new;
+    if (std.mem.eql(u8, name, "marked-bad")) return .marked_bad;
+    if (std.mem.eql(u8, name, "capture-wait")) return .capture_wait;
+    return null;
+}
+
 fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     const window_widget = gtk_application_window_new(app);
     const window: ?*GtkWindow = @ptrCast(window_widget);
@@ -342,7 +358,11 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     gtk_box_append(side, label("Session", "heading"));
     appendStatusRow(side, "Camera", state.camera);
     appendStatusRow(side, "Latest frame", state.last_frame);
-    appendStatusRow(side, "Capture wait", "Settling after dither. Next capture starts when guiding is steady.");
+    const capture_wait_text: [*:0]const u8 = switch (startup_scenario) {
+        .capture_wait => "Waiting for guiding to settle after dither.",
+        else => "Settling after dither. Next capture starts when guiding is steady.",
+    };
+    appendStatusRow(side, "Capture wait", capture_wait_text);
     appendStatusRow(side, "Review", state.next_step);
 
     const follow_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -354,8 +374,17 @@ fn buildShell(app: ?*GtkApplication, state: BoundaryState) void {
     gtk_box_append(follow_row, shell_runtime.follow_latest_switch);
     gtk_box_append(side, follow_row);
 
+    switch (startup_scenario) {
+        .latest_follow_on => selectFrame(review_frames.len - 1, true),
+        .previous_hold_new => selectFrame(review_frames.len - 2, false),
+        .marked_bad => {
+            selectFrame(review_frames.len - 2, false);
+            gtk_label_set_text(shell_runtime.triage_label, "Triage: marked bad for review");
+        },
+        .capture_wait => selectFrame(review_frames.len - 1, true),
+    }
+
     gtk_window_present(window);
-    updateSelectedFrame();
     _ = gtk_widget_grab_focus(root);
 }
 
@@ -387,6 +416,7 @@ fn printSelfCheck() void {
         \\triage_semantics=non-destructive-review-mark
         \\action_feedback=selection-and-triage-labels
         \\storage_identity_policy=deferred
+        \\screenshot_scenarios=latest-follow-on,previous-hold-new,marked-bad,capture-wait
         \\
     , .{schema});
 }
@@ -394,10 +424,22 @@ fn printSelfCheck() void {
 pub fn main(init: std.process.Init) !u8 {
     var args = std.process.Args.Iterator.init(init.minimal.args);
     _ = args.next();
-    if (args.next()) |arg| {
+    while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--self-check")) {
             printSelfCheck();
             return 0;
+        }
+
+        if (std.mem.eql(u8, arg, "--scenario")) {
+            const value = args.next() orelse return 1;
+            startup_scenario = parseScreenshotScenario(value) orelse return 1;
+            continue;
+        }
+
+        if (std.mem.startsWith(u8, arg, "--scenario=")) {
+            const value = arg["--scenario=".len..];
+            startup_scenario = parseScreenshotScenario(value) orelse return 1;
+            continue;
         }
     }
 
@@ -441,4 +483,11 @@ test "frame review navigation boundaries are obvious" {
 test "follow latest mode follows selected frame intent" {
     try std.testing.expect(!isLatestFrame(0));
     try std.testing.expect(isLatestFrame(review_frames.len - 1));
+}
+
+test "screenshot scenario names stay stable" {
+    try std.testing.expect(parseScreenshotScenario("latest-follow-on") != null);
+    try std.testing.expect(parseScreenshotScenario("previous-hold-new") != null);
+    try std.testing.expect(parseScreenshotScenario("marked-bad") != null);
+    try std.testing.expect(parseScreenshotScenario("capture-wait") != null);
 }

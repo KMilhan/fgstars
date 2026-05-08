@@ -96,6 +96,11 @@ if [[ "${output}" != *"storage_identity_policy=deferred"* ]]; then
     exit 1
 fi
 
+if [[ "${output}" != *"screenshot_scenarios=latest-follow-on,previous-hold-new,marked-bad,capture-wait"* ]]; then
+    printf 'error=missing_screenshot_scenarios\n' >&2
+    exit 1
+fi
+
 if [[ "${output}" == *"INDI"* || "${output}" == *"Ekos"* || "${output}" == *"FITS"* || "${output}" == *"KStars"* ]]; then
     printf 'error=zig_shell_exposes_legacy_subsystem_language\n' >&2
     exit 1

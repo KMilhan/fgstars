@@ -174,6 +174,14 @@ pub fn build(b: *std.Build) void {
     starstudio_zig_launch_cmd.step.dependOn(&install_starstudio_zig.step);
     const starstudio_zig_launch_step = b.step("starstudio-zig-launch-smoke", "Launch the opt-in Star Studio Zig shell briefly");
     starstudio_zig_launch_step.dependOn(&starstudio_zig_launch_cmd.step);
+    const starstudio_zig_screenshots_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/capture_starstudio_zig_screenshots.sh",
+        "zig-out/bin/starstudio-zig",
+    });
+    starstudio_zig_screenshots_cmd.step.dependOn(&install_starstudio_zig.step);
+    const starstudio_zig_screenshots_step = b.step("starstudio-zig-screenshots", "Capture opt-in Zig shell screenshots under a Zig-owned artifact root");
+    starstudio_zig_screenshots_step.dependOn(&starstudio_zig_screenshots_cmd.step);
 
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
