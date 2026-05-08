@@ -563,14 +563,20 @@ Validation plan:
    later integration work.
 6. Keep capture progress and camera readiness visible outside the frame review
    surface so the user can inspect history without losing operational status.
-7. Prove the refined shell remains experimental and opt-in:
+7. Show wait reasons such as dither, guiding settle, recenter, cooldown, or
+   device delay in the capture context without covering or resetting the
+   selected frame.
+8. Add a lightweight bad-frame triage path in the review surface. The first
+   pass should support a Lightroom-like rhythm for marking obvious reject/keep
+   candidates before a dedicated blink workflow is needed.
+9. Prove the refined shell remains experimental and opt-in:
 
    ```bash
    zig build starstudio-zig
    zig build starstudio-zig-launch-smoke
    ```
 
-8. Re-run default product gates affected by the plan change or touched code:
+10. Re-run default product gates affected by the plan change or touched code:
 
    ```bash
    zig build

@@ -64,6 +64,8 @@ When a USB task lands:
 | SV-75 | The first visible Zig shell follows the Star Studio GNOME HIG philosophy instead of deferring design polish | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C HIG review against `docs/specs/star-studio-gnome-hig-philosophy.md` | USB-07C or later Zig UI changes |
 | SV-76 | The Zig shell keeps recent frames reviewable while capture is running | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame/capture UI changes |
 | SV-77 | The Zig shell keeps selected frame, latest frame, capture progress, and drift context visibly distinct | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame/capture UI changes |
+| SV-78 | Capture wait reasons stay visible without covering or resetting frame review | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig capture-state UI changes |
+| SV-79 | Bad-frame triage is reachable from frame review before a dedicated blink workflow is required | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and USB-07C.1 HIG review | USB-07C.1 or later Zig frame review changes |
 
 ## Ownership Boundaries
 

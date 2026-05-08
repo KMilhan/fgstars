@@ -49,6 +49,16 @@ but it should not steal the selected frame unless the user has chosen to follow
 latest. Capture progress, selected frame, latest frame, and drift context should
 remain visually distinct.
 
+Waiting between captures should be explained in the capture context. Dither,
+guiding settle, recenter, cooldown, and device delay states should show the
+reason for the wait and the next expected transition without covering or
+resetting the selected frame.
+
+Frame review should support fast triage before dedicated blink comparison is
+needed. Users should be able to mark obvious bad frames, compare neighboring
+frames, and keep or reject frames with a Lightroom-like review rhythm while the
+capture sequence continues.
+
 ### Inclusive By Default
 
 Star Studio should avoid making users prove expertise before they can proceed.

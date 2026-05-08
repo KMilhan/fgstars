@@ -97,6 +97,10 @@ Capture state must consume the device model instead of duplicating it:
   arrival does not erase what the user is inspecting
 - drift context is visible near the selected frame without requiring a
   diagnostic panel
+- dither, guiding settle, recenter, cooldown, and device delay states explain
+  why capture is waiting without covering frame review
+- obvious bad-frame triage is available from the frame review path so users can
+  mark, keep, or reject frames before opening a dedicated blink workflow
 - Ekos capture widgets and FITS viewer widgets stay outside the product shell
 
 Priority device facts:
