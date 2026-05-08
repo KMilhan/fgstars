@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: kstars\n"
 "Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-04-22 02:07+0000\n"
+"POT-Creation-Date: 2026-05-08 02:05+0000\n"
 "PO-Revision-Date: 2007-02-24 13:11+0800\n"
 "Last-Translator: Sharuzzaman Ahmat Raslan <sharuzzaman@myrealbox.com>\n"
 "Language-Team: Malay <translation-team-ms@lists.sourceforge.net>\n"
@@ -410,7 +410,7 @@ msgstr ""
 #. i18n: ectx: property (text), widget (QPushButton, SavePreset)
 #: auxiliary/imageviewer.cpp:135 ekos/align/mountmodel.cpp:386
 #: ekos/auxiliary/buildfilteroffsets.cpp:343 ekos/capture/camera_jobs.cpp:418
-#: ekos/scheduler/scheduler.cpp:2309
+#: ekos/scheduler/scheduler.cpp:2323
 #: ekos/scheduler/taskqueue/ui/propertytemplatebuilder.cpp:111
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:73
 #: kstarslite/qml/dialogs/helpers/DetailsAddLink.qml:88
@@ -465,14 +465,14 @@ msgctxt "@title:window"
 msgid "Save Image"
 msgstr "Path imej boot:        %s"
 
-#: auxiliary/imageviewer.cpp:321 ekos/align/align.cpp:4134
+#: auxiliary/imageviewer.cpp:321 ekos/align/align.cpp:4173
 #: ekos/guide/guidedriftgraph.cpp:492 kstarsactions.cpp:1391
 #: printing/pwizprint.cpp:77 tools/scriptbuilder.cpp:879
 #, fuzzy, kde-format
 msgid "A file named \"%1\" already exists. Overwrite it?"
 msgstr "Fail bernama \"%1\" telah wujud. Tulis gantikan ia?"
 
-#: auxiliary/imageviewer.cpp:324 ekos/align/align.cpp:4137
+#: auxiliary/imageviewer.cpp:324 ekos/align/align.cpp:4176
 #: ekos/guide/guidedriftgraph.cpp:495 kstarsactions.cpp:1392
 #: printing/pwizprint.cpp:78 tools/scriptbuilder.cpp:882
 #, fuzzy, kde-format
@@ -583,7 +583,7 @@ msgstr "Bandar nama"
 #: ekos/align/opsastrometryindexfiles.cpp:743
 #: ekos/align/opsastrometryindexfiles.cpp:753 ekos/capture/sequencejob.cpp:36
 #: ekos/manager.cpp:1540 ekos/manager.cpp:1555 ekos/manager.cpp:1571
-#: ekos/scheduler/scheduler.cpp:1832
+#: ekos/scheduler/scheduler.cpp:1846
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:409
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:419
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:783
@@ -2034,9 +2034,9 @@ msgstr "Status"
 #: ekos/ekos.h:20 ekos/ekos.h:71 ekos/ekos.h:118 ekos/ekos.h:138
 #: ekos/ekos.h:161 ekos/ekos.h:198 ekos/guide/guidestatewidget.ui:38
 #: ekos/manager.cpp:1065 ekos/manager/guidemanager.cpp:135
-#: ekos/manager/guidemanager.ui:117 ekos/scheduler/scheduler.cpp:1825
-#: ekos/scheduler/scheduler.cpp:2468 ekos/scheduler/scheduler.cpp:2639
-#: ekos/scheduler/scheduler.cpp:2647 ekos/scheduler/scheduler.cpp:2657
+#: ekos/manager/guidemanager.ui:117 ekos/scheduler/scheduler.cpp:1839
+#: ekos/scheduler/scheduler.cpp:2482 ekos/scheduler/scheduler.cpp:2653
+#: ekos/scheduler/scheduler.cpp:2661 ekos/scheduler/scheduler.cpp:2671
 #: ekos/scheduler/scheduler.ui:1362
 #: ekos/scheduler/taskqueue/ui/propertytemplatebuilder.cpp:1015
 #: indi/indidome.cpp:21 indi/indidustcap.cpp:17 indi/indimount.cpp:30
@@ -2380,8 +2380,8 @@ msgid "Check if magnitude is unknown"
 msgstr ""
 
 #. i18n: ectx: property (text), widget (QCheckBox, magUnknown)
-#: dialogs/addcatalogobject.ui:113 ekos/scheduler/scheduler.cpp:1833
-#: ekos/scheduler/scheduler.cpp:2483
+#: dialogs/addcatalogobject.ui:113 ekos/scheduler/scheduler.cpp:1847
+#: ekos/scheduler/scheduler.cpp:2497
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:272
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:655
 #: fitsviewer/fitshistogram.cpp:781 fitsviewer/fitshistogramcommand.cpp:267
@@ -2618,11 +2618,11 @@ msgid ""
 "to the Google search engine?"
 msgstr "URL ialah seperti hingga?"
 
-#: dialogs/addlinkdialog.cpp:60 ekos/align/align.cpp:4145
+#: dialogs/addlinkdialog.cpp:60 ekos/align/align.cpp:4184
 #: ekos/align/mountmodel.cpp:267 ekos/align/mountmodel.cpp:393
 #: ekos/capture/camera_jobs.cpp:341 ekos/capture/camera_jobs.cpp:427
-#: ekos/guide/guidedriftgraph.cpp:503 ekos/scheduler/scheduler.cpp:2209
-#: ekos/scheduler/scheduler.cpp:2319 fitsviewer/fitstab.cpp:1611
+#: ekos/guide/guidedriftgraph.cpp:503 ekos/scheduler/scheduler.cpp:2223
+#: ekos/scheduler/scheduler.cpp:2333 fitsviewer/fitstab.cpp:1611
 #: tools/scriptbuilder.cpp:832 tools/scriptbuilder.cpp:930
 #, kde-format
 msgid "Invalid URL"
@@ -2921,7 +2921,7 @@ msgstr ""
 #. i18n: ectx: property (text), widget (QPushButton, preview_button)
 #. i18n: ectx: property (text), widget (QLabel, previewLabel)
 #: dialogs/catalogcsvimport.ui:297 ekos/capture/camera.ui:2373
-#: ekos/capture/cameraprocess.cpp:2489 ekos/capture/capturecountswidget.cpp:321
+#: ekos/capture/cameraprocess.cpp:2494 ekos/capture/capturecountswidget.cpp:321
 #: ekos/scheduler/taskqueue/ui/templatelibrarywidget.cpp:61
 #: fitsviewer/fitsviewer.cpp:833 fitsviewer/fitsviewer.cpp:834
 #, fuzzy, kde-format
@@ -3839,7 +3839,7 @@ msgstr "keyboard|Perancis (pc)"
 #: ekos/capture/exposurecalculator/exposurecalculatordialog.ui:898
 #: ekos/capture/sequenceeditor.cpp:141 ekos/capture/sequenceeditor.cpp:144
 #: ekos/focus/focus.cpp:455 ekos/focus/focus.ui:1054 ekos/focus/focus.ui:1068
-#: ekos/focus/focus.ui:1082 ekos/guide/guide.cpp:701 ekos/guide/guide.ui:607
+#: ekos/focus/focus.ui:1082 ekos/guide/guide.cpp:702 ekos/guide/guide.ui:607
 #: ekos/guide/guide.ui:731 indi/streamform.ui:418 oal/equipmentwriter.ui:1157
 #, kde-format
 msgid "--"
@@ -6141,7 +6141,7 @@ msgid "Mount coordinates are invalid. Check mount connection and try again."
 msgstr "ialah luar talian dan."
 
 #: ekos/align/align.cpp:1487 ekos/align/align.cpp:1519
-#: ekos/align/align.cpp:2565
+#: ekos/align/align.cpp:2601
 #, kde-format
 msgid "Astrometry alignment failed"
 msgstr ""
@@ -6156,7 +6156,7 @@ msgstr "penapis."
 msgid "Error: No camera detected."
 msgstr ""
 
-#: ekos/align/align.cpp:1518 ekos/guide/guide.cpp:827
+#: ekos/align/align.cpp:1518 ekos/guide/guide.cpp:833
 #, fuzzy, kde-format
 msgid "Error: lost connection to camera."
 msgstr "Perhubungan"
@@ -6180,8 +6180,8 @@ msgstr "Maaf Gagal hingga dilampirkan dan."
 msgid "Error: lost connection to filter wheel."
 msgstr "Perhubungan"
 
-#: ekos/align/align.cpp:1569 ekos/capture/cameraprocess.cpp:235
-#: ekos/capture/cameraprocess.cpp:656 ekos/focus/focus.cpp:6076
+#: ekos/align/align.cpp:1569 ekos/capture/cameraprocess.cpp:236
+#: ekos/capture/cameraprocess.cpp:657 ekos/focus/focus.cpp:6076
 #, kde-format
 msgid ""
 "Image transfer is disabled for this camera. Would you like to enable it?"
@@ -6219,7 +6219,7 @@ msgstr "Padanan kurungan"
 msgid "Cannot capture while rotator is busy: Retrying in %1 seconds..."
 msgstr "Padanan kurungan"
 
-#: ekos/align/align.cpp:1685 ekos/align/align.cpp:3240
+#: ekos/align/align.cpp:1685 ekos/align/align.cpp:3279
 #, kde-format
 msgid "No remote astrometry driver detected, switching to StellarSolver."
 msgstr ""
@@ -6312,58 +6312,66 @@ msgstr ""
 msgid "Target is within %1 degrees of solution coordinates."
 msgstr "Paparan buka"
 
+#: ekos/align/align.cpp:2359
+#, kde-format
+msgid ""
+"Rotator is moving in the wrong direction. The position angle error increased "
+"from %1° to %2° after rotation. Please reverse the rotator direction and try "
+"again."
+msgstr ""
+
 #. i18n("Camera offset angle is %1 degrees.", OffsetAngle));
-#: ekos/align/align.cpp:2346
+#: ekos/align/align.cpp:2382
 #, fuzzy, kde-format
 msgid "Camera position angle is %1 degrees."
 msgstr "penapis."
 
-#: ekos/align/align.cpp:2382 ekos/align/align.cpp:2522
+#: ekos/align/align.cpp:2418 ekos/align/align.cpp:2558
 #, kde-format
 msgid "Dynamic threshold adjusted to %1 (stars found: %2)."
 msgstr ""
 
-#: ekos/align/align.cpp:2390 ekos/align/align.cpp:2871
+#: ekos/align/align.cpp:2426 ekos/align/align.cpp:2910
 #, fuzzy, kde-format
 msgid "Astrometry alignment completed successfully"
 msgstr "Kordinat Bulan"
 
-#: ekos/align/align.cpp:2412
+#: ekos/align/align.cpp:2448
 #, kde-format
 msgid "Maximum number of iterations reached. Solver failed."
 msgstr ""
 
-#: ekos/align/align.cpp:2441
+#: ekos/align/align.cpp:2477
 #, kde-format
 msgid "Target is within acceptable range."
 msgstr ""
 
-#: ekos/align/align.cpp:2504
+#: ekos/align/align.cpp:2540
 #, fuzzy, kde-format
 msgid "Saving failed solver image to %1"
 msgstr "Simpan hingga"
 
-#: ekos/align/align.cpp:2528
+#: ekos/align/align.cpp:2564
 #, kde-format
 msgid "Solver failed. Retrying with blind dynamic threshold."
 msgstr ""
 
-#: ekos/align/align.cpp:2542
+#: ekos/align/align.cpp:2578
 #, kde-format
 msgid "Solver failed. Retrying without scale constraint."
 msgstr ""
 
-#: ekos/align/align.cpp:2552
+#: ekos/align/align.cpp:2588
 #, kde-format
 msgid "Solver failed. Retrying without position constraint."
 msgstr ""
 
-#: ekos/align/align.cpp:2560
+#: ekos/align/align.cpp:2596
 #, fuzzy, kde-format
 msgid "Solver Failed."
 msgstr "Tiada katalaluan"
 
-#: ekos/align/align.cpp:2563
+#: ekos/align/align.cpp:2599
 #, kde-format
 msgid ""
 "Please check you have sufficient stars in the image, the indicated FOV is "
@@ -6371,261 +6379,261 @@ msgid ""
 "Logging in Setup Tab -> Logs to get detailed information on the failure."
 msgstr ""
 
-#: ekos/align/align.cpp:2622
+#: ekos/align/align.cpp:2658
 #, kde-format
 msgid "PA difference ~%1°, image is flipped. Preserving rotator angle."
 msgstr ""
 
-#: ekos/align/align.cpp:2636
+#: ekos/align/align.cpp:2675
 #, fuzzy, kde-format
 msgid "Setting camera position angle to %1 degrees ..."
 msgstr "penapis."
 
-#: ekos/align/align.cpp:2646
+#: ekos/align/align.cpp:2685
 #, kde-format
 msgid "Camera position angle is within acceptable range."
 msgstr ""
 
-#: ekos/align/align.cpp:2660
+#: ekos/align/align.cpp:2699
 #, kde-format
 msgid "Current PA is %1; Target PA is %2; diff: %3"
 msgstr ""
 
-#: ekos/align/align.cpp:2734
+#: ekos/align/align.cpp:2773
 #, fuzzy, kde-format
 msgid "Refresh is complete."
 msgstr "Mandriva Online"
 
-#: ekos/align/align.cpp:2741 ekos/auxiliary/darklibrary.cpp:1455
+#: ekos/align/align.cpp:2780 ekos/auxiliary/darklibrary.cpp:1455
 #: ekos/focus/focus.cpp:1711
 #, fuzzy, kde-format
 msgid "Capture aborted."
 msgstr "Imej NFS"
 
-#: ekos/align/align.cpp:2744
+#: ekos/align/align.cpp:2783
 #, fuzzy, kde-format
 msgid "Solver aborted."
 msgstr "Padanan kurungan"
 
-#: ekos/align/align.cpp:2786 ekos/analyze/analyze.cpp:4167
+#: ekos/align/align.cpp:2825 ekos/analyze/analyze.cpp:4167
 #: ekos/capture/capture.cpp:318 ekos/focus/focusmodule.cpp:458
-#: ekos/guide/guide.cpp:1343 ekos/manager.cpp:2394 ekos/mount/mount.cpp:780
+#: ekos/guide/guide.cpp:1371 ekos/manager.cpp:2394 ekos/mount/mount.cpp:780
 #: ekos/observatory/observatory.cpp:1048
-#: ekos/scheduler/schedulerprocess.cpp:3587
+#: ekos/scheduler/schedulerprocess.cpp:3608
 #, kde-format
 msgctxt "log entry; %1 is the date, %2 is the text"
 msgid "%1 %2"
 msgstr ""
 
-#: ekos/align/align.cpp:2842
+#: ekos/align/align.cpp:2881
 #, kde-format
 msgid "Mount completed slewing near celestial pole. Capture again to verify."
 msgstr ""
 
-#: ekos/align/align.cpp:2865
+#: ekos/align/align.cpp:2904
 #, fuzzy, kde-format
 msgid "Mount is synced to solution coordinates."
 msgstr "Paparan buka"
 
-#: ekos/align/align.cpp:2901 ekos/align/align.cpp:2919
-#: ekos/align/align.cpp:3548 ekos/align/align.cpp:4293
+#: ekos/align/align.cpp:2940 ekos/align/align.cpp:2958
+#: ekos/align/align.cpp:3587 ekos/align/align.cpp:4332
 #: ekos/align/polaralignmentassistant.cpp:665
 #, fuzzy, kde-format
 msgid "Settling..."
 msgstr "Bandar nama"
 
-#: ekos/align/align.cpp:2909
+#: ekos/align/align.cpp:2948
 #, kde-format
 msgid "Slew complete. Target accuracy is not met, running solver again..."
 msgstr ""
 
-#: ekos/align/align.cpp:2911
+#: ekos/align/align.cpp:2950
 #, kde-format
 msgid "Slew complete. Solving Alignment Point. . ."
 msgstr ""
 
-#: ekos/align/align.cpp:2954 ekos/align/align.cpp:3118
+#: ekos/align/align.cpp:2993 ekos/align/align.cpp:3157
 #, kde-format
 msgid "Syncing failed."
 msgstr ""
 
-#: ekos/align/align.cpp:2956
+#: ekos/align/align.cpp:2995
 #, fuzzy, kde-format
 msgid "Slewing failed."
 msgstr "Lanjutan URL uketerangan atau"
 
-#: ekos/align/align.cpp:2994
+#: ekos/align/align.cpp:3033
 #, kde-format
 msgid "Rotator error detected. Aborting alignment."
 msgstr ""
 
-#: ekos/align/align.cpp:3013
+#: ekos/align/align.cpp:3052
 #, fuzzy, kde-format
 msgid "Rotator reached camera position angle."
 msgstr "Papar posisi kursor"
 
-#: ekos/align/align.cpp:3026
+#: ekos/align/align.cpp:3065
 #, kde-format
 msgid ""
 "Rotator failed to arrive at the requested position angle (Deviation %1 "
 "arcmin)."
 msgstr ""
 
-#: ekos/align/align.cpp:3064
+#: ekos/align/align.cpp:3103
 #, fuzzy, kde-format
 msgid "Slew detected, suspend solving..."
 msgstr "Bandar nama"
 
-#: ekos/align/align.cpp:3112
+#: ekos/align/align.cpp:3151
 #, fuzzy, kde-format
 msgid "Syncing to RA (%1) DEC (%2)"
 msgstr "Kordinat Bulan"
 
-#: ekos/align/align.cpp:3136
+#: ekos/align/align.cpp:3175
 #, fuzzy, kde-format
 msgid "Slewing to target coordinates: RA (%1) DEC (%2)."
 msgstr "Kordinat Bulan"
 
-#: ekos/align/align.cpp:3141
+#: ekos/align/align.cpp:3180
 #, fuzzy, kde-format
 msgid ""
 "Slewing to target coordinates: RA (%1) DEC (%2) is rejected. (see "
 "notification)"
 msgstr "Kordinat Bulan"
 
-#: ekos/align/align.cpp:3160
+#: ekos/align/align.cpp:3199
 #, kde-format
 msgid "Ekos job (%1) - Telescope synced"
 msgstr ""
 
-#: ekos/align/align.cpp:3209
+#: ekos/align/align.cpp:3248
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Load Image"
 msgstr "Path imej boot:        %s"
 
-#: ekos/align/align.cpp:3444
+#: ekos/align/align.cpp:3483
 #, fuzzy, kde-format
 msgid "World Coordinate System (WCS) is enabled."
 msgstr "Pilih Medan inci Output Fail"
 
-#: ekos/align/align.cpp:3449
+#: ekos/align/align.cpp:3488
 #, fuzzy, kde-format
 msgid "%1: World Coordinate System (WCS) is disabled."
 msgstr "Pilih Medan inci Output Fail"
 
-#: ekos/align/align.cpp:3468
+#: ekos/align/align.cpp:3507
 #, fuzzy, kde-format
 msgid "Capture error. Aborting..."
 msgstr "Imej NFS"
 
-#: ekos/align/align.cpp:3473 ekos/capture/cameraprocess.cpp:1660
-#: ekos/capture/cameraprocess.cpp:2221
+#: ekos/align/align.cpp:3512 ekos/capture/cameraprocess.cpp:1661
+#: ekos/capture/cameraprocess.cpp:2226
 #, kde-format
 msgid "Restarting capture attempt #%1"
 msgstr ""
 
-#: ekos/align/align.cpp:3599
+#: ekos/align/align.cpp:3638
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Align Frame"
 msgstr "Pada Ahli:"
 
-#: ekos/align/align.cpp:3674
+#: ekos/align/align.cpp:3713
 #, fuzzy, kde-format
 msgid "StellarSolver Options"
 msgstr "Opsyen Saiz Tambahan"
 
-#: ekos/align/align.cpp:3679
+#: ekos/align/align.cpp:3718
 #, kde-format
 msgid "External & Online Programs"
 msgstr ""
 
-#: ekos/align/align.cpp:3683
+#: ekos/align/align.cpp:3722
 #, fuzzy, kde-format
 msgid "Scale & Position"
 msgstr "Kepastian Ulangtetap"
 
-#: ekos/align/align.cpp:3687
+#: ekos/align/align.cpp:3726
 #, fuzzy, kde-format
 msgid "Align Options Profiles Editor"
 msgstr "Editor formula"
 
 #. i18n: ectx: property (title), widget (QGroupBox, groupBox)
-#: ekos/align/align.cpp:3706 ekos/align/opsastrometryindexfiles.ui:329
+#: ekos/align/align.cpp:3745 ekos/align/opsastrometryindexfiles.ui:329
 #, fuzzy, kde-format
 msgid "Index Files"
 msgstr "%s: fail saiz tidak sah"
 
-#: ekos/align/align.cpp:3771 ekos/guide/guidetargetplot.cpp:55
+#: ekos/align/align.cpp:3810 ekos/guide/guidetargetplot.cpp:55
 #, fuzzy, kde-format
 msgid "dRA (arcsec)"
 msgstr "saiz inci"
 
-#: ekos/align/align.cpp:3772 ekos/guide/guidetargetplot.cpp:56
+#: ekos/align/align.cpp:3811 ekos/guide/guidetargetplot.cpp:56
 #, fuzzy, kde-format
 msgid "dDE (arcsec)"
 msgstr "Bandar nama"
 
-#: ekos/align/align.cpp:3820 ekos/capture/camera_config.cpp:717
+#: ekos/align/align.cpp:3859 ekos/capture/camera_config.cpp:717
 #: ekos/focus/focus.cpp:5957
 #, fuzzy, kde-format
 msgid "Filter operation failed."
 msgstr "Bandar nama"
 
-#: ekos/align/align.cpp:3832 ekos/capture/camera.cpp:577
+#: ekos/align/align.cpp:3871 ekos/capture/camera.cpp:577
 #, kde-format
 msgid "Changing focus offset by %1 steps..."
 msgstr ""
 
-#: ekos/align/align.cpp:3839 ekos/auxiliary/buildfilteroffsets.cpp:466
+#: ekos/align/align.cpp:3878 ekos/auxiliary/buildfilteroffsets.cpp:466
 #: ekos/capture/camera.cpp:582
 #, kde-format
 msgid "Changing filter to %1..."
 msgstr ""
 
-#: ekos/align/align.cpp:3844 ekos/capture/camera.cpp:587
+#: ekos/align/align.cpp:3883 ekos/capture/camera.cpp:587
 #, fuzzy, kde-format
 msgid "Auto focus on filter change..."
 msgstr "Selesai"
 
-#: ekos/align/align.cpp:3965
+#: ekos/align/align.cpp:4004
 #, fuzzy, kde-format
 #| msgid "Invalid URL"
 msgid "Invalid FOV."
 msgstr "URL tidak sah"
 
-#: ekos/align/align.cpp:4121
+#: ekos/align/align.cpp:4160
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Export Solution Points"
 msgstr "Kosongkan"
 
-#: ekos/align/align.cpp:4144 ekos/align/mountmodel.cpp:266
+#: ekos/align/align.cpp:4183 ekos/align/mountmodel.cpp:266
 #: ekos/align/mountmodel.cpp:392 ekos/capture/camera_jobs.cpp:340
 #: ekos/capture/camera_jobs.cpp:426 ekos/guide/guidedriftgraph.cpp:502
-#: ekos/scheduler/scheduler.cpp:2208 ekos/scheduler/scheduler.cpp:2318
+#: ekos/scheduler/scheduler.cpp:2222 ekos/scheduler/scheduler.cpp:2332
 #: fitsviewer/fitstab.cpp:1610 tools/scriptbuilder.cpp:832
 #: tools/scriptbuilder.cpp:929
 #, fuzzy, kde-format
 msgid "Invalid URL: %1"
 msgstr "URL tidak sah"
 
-#: ekos/align/align.cpp:4153 ekos/align/mountmodel.cpp:403
+#: ekos/align/align.cpp:4192 ekos/align/mountmodel.cpp:403
 #: ekos/capture/sequencequeue.cpp:259 ekos/guide/guidedriftgraph.cpp:511
-#: ekos/scheduler/schedulerprocess.cpp:2948
-#: ekos/scheduler/schedulerprocess.cpp:4546
+#: ekos/scheduler/schedulerprocess.cpp:2961
+#: ekos/scheduler/schedulerprocess.cpp:4567
 #, fuzzy, kde-format
 msgid "Unable to write to file %1"
 msgstr "gagal baca fail rpm [%s] dari media \"%s\""
 
-#: ekos/align/align.cpp:4154 ekos/align/mountmodel.cpp:286
+#: ekos/align/align.cpp:4193 ekos/align/mountmodel.cpp:286
 #: ekos/align/mountmodel.cpp:404 ekos/capture/camera_jobs.cpp:356
-#: ekos/capture/cameraprocess.cpp:2634 ekos/capture/sequencequeue.cpp:33
-#: ekos/guide/guidedriftgraph.cpp:512 ekos/scheduler/schedulerprocess.cpp:2949
-#: ekos/scheduler/schedulerprocess.cpp:3410
-#: ekos/scheduler/schedulerprocess.cpp:4547
-#: ekos/scheduler/schedulerprocess.cpp:4567 indi/drivermanager.cpp:1567
+#: ekos/capture/cameraprocess.cpp:2639 ekos/capture/sequencequeue.cpp:33
+#: ekos/guide/guidedriftgraph.cpp:512 ekos/scheduler/schedulerprocess.cpp:2962
+#: ekos/scheduler/schedulerprocess.cpp:3431
+#: ekos/scheduler/schedulerprocess.cpp:4568
+#: ekos/scheduler/schedulerprocess.cpp:4588 indi/drivermanager.cpp:1567
 #: indi/indidriver.cpp:921 kstarsactions.cpp:1440 oal/execute.cpp:321
 #: options/opscolors.cpp:267 tools/modcalcangdist.cpp:132
 #: tools/modcalcapcoord.cpp:142 tools/modcalcdaylength.cpp:259
@@ -6639,32 +6647,32 @@ msgstr "gagal baca fail rpm [%s] dari media \"%s\""
 msgid "Could Not Open File"
 msgstr "tidak dapat membuka fail tetapan `%s': %s"
 
-#: ekos/align/align.cpp:4175
+#: ekos/align/align.cpp:4214
 #, fuzzy, kde-format
 msgid "Error in table structure."
 msgstr "Ralat ditemui dalam fail .nanorc"
 
-#: ekos/align/align.cpp:4184
+#: ekos/align/align.cpp:4223
 #, fuzzy, kde-format
 msgid "Solution Points Saved as: %1"
 msgstr "Kordinat Bulan"
 
-#: ekos/align/align.cpp:4201
+#: ekos/align/align.cpp:4240
 #, fuzzy, kde-format
 msgid "Polar Alignment"
 msgstr "Pada Ahli:"
 
-#: ekos/align/align.cpp:4775
+#: ekos/align/align.cpp:4814
 #, fuzzy, kde-format
 msgid "Capture timed out."
 msgstr "Imej NFS"
 
-#: ekos/align/align.cpp:4784
+#: ekos/align/align.cpp:4823
 #, fuzzy, kde-format
 msgid "Capturing still running, Retrying in %1 seconds..."
 msgstr "Padanan kurungan"
 
-#: ekos/align/align.cpp:4830
+#: ekos/align/align.cpp:4869
 #, fuzzy, kde-format
 msgid "Rotator timeout after %1 seconds. Aborting alignment."
 msgstr "Tidak dapat memuatkan fail!"
@@ -7251,9 +7259,9 @@ msgid "Open Ekos Alignment List"
 msgstr "Senarai Dibenarkan"
 
 #: ekos/align/mountmodel.cpp:285 ekos/capture/camera_jobs.cpp:355
-#: ekos/capture/cameraprocess.cpp:2633 ekos/capture/sequencequeue.cpp:32
-#: ekos/scheduler/schedulerprocess.cpp:3409
-#: ekos/scheduler/schedulerprocess.cpp:4566
+#: ekos/capture/cameraprocess.cpp:2638 ekos/capture/sequencequeue.cpp:32
+#: ekos/scheduler/schedulerprocess.cpp:3430
+#: ekos/scheduler/schedulerprocess.cpp:4587
 #, fuzzy, kde-format
 msgid "Unable to open file %1"
 msgstr "tidak dapat membuka fail tetapan `%s': %s"
@@ -10512,7 +10520,7 @@ msgstr ""
 #: ekos/analyze/analyze.cpp:3514 ekos/auxiliary/ledstatuswidget.cpp:78
 #: ekos/capture/sequencejob.cpp:36 ekos/ekos.h:21 ekos/ekos.h:72
 #: ekos/ekos.h:119 ekos/ekos.h:139 ekos/ekos.h:199
-#: ekos/scheduler/scheduler.cpp:1831
+#: ekos/scheduler/scheduler.cpp:1845
 #, fuzzy, kde-format
 msgid "Aborted"
 msgstr "Bandar nama"
@@ -10531,7 +10539,7 @@ msgid "Disconnected"
 msgstr "Putus"
 
 #: ekos/analyze/analyze.cpp:3520 ekos/auxiliary/ledstatuswidget.cpp:68
-#: ekos/ekos.h:24 ekos/ekos.h:71 ekos/scheduler/scheduler.cpp:2482
+#: ekos/ekos.h:24 ekos/ekos.h:71 ekos/scheduler/scheduler.cpp:2496
 #, fuzzy, kde-format
 msgid "Capturing"
 msgstr "Imej NFS"
@@ -10574,7 +10582,7 @@ msgstr "Bandar nama"
 
 #. i18n("Calibrating");
 #: ekos/analyze/analyze.cpp:3536 ekos/ekos.h:32
-#: ekos/scheduler/scheduler.cpp:2480
+#: ekos/scheduler/scheduler.cpp:2494
 #, fuzzy, kde-format
 msgid "Guiding"
 msgstr "Bandar nama"
@@ -12660,29 +12668,29 @@ msgstr "Default Pilihan Direktori:"
 msgid "New Train"
 msgstr "Bandar nama"
 
-#: ekos/auxiliary/opticaltrainmanager.cpp:470
+#: ekos/auxiliary/opticaltrainmanager.cpp:503
 #, fuzzy, kde-format
 msgid "Primary"
 msgstr "Bandar nama"
 
-#: ekos/auxiliary/opticaltrainmanager.cpp:473
+#: ekos/auxiliary/opticaltrainmanager.cpp:506
 #, fuzzy, kde-format
 msgid "Secondary"
 msgstr "Saat Failover"
 
-#: ekos/auxiliary/opticaltrainmanager.cpp:476
+#: ekos/auxiliary/opticaltrainmanager.cpp:509
 #, fuzzy, kde-format
 msgid "Tertiary"
 msgstr "Lanjutan URL uketerangan atau"
 
-#: ekos/auxiliary/opticaltrainmanager.cpp:1268
+#: ekos/auxiliary/opticaltrainmanager.cpp:1301
 #, kde-format
 msgid ""
 "Missing device detected (%1). Please reconfigure the optical trains before "
 "proceeding any further."
 msgstr ""
 
-#: ekos/auxiliary/opticaltrainmanager.cpp:1275
+#: ekos/auxiliary/opticaltrainmanager.cpp:1308
 #, kde-format
 msgid ""
 "Missing devices detected (%1). Please reconfigure the optical trains before "
@@ -14353,7 +14361,7 @@ msgstr ""
 #. i18n: ectx: property (text), widget (QLabel, calibrationLabel)
 #. i18n: ectx: property (title), widget (QGroupBox, CalibrationGroupBox)
 #. i18n: ectx: property (text), widget (QLabel, CalibrationMinimized)
-#: ekos/capture/camera.ui:1176 ekos/capture/cameraprocess.cpp:2502
+#: ekos/capture/camera.ui:1176 ekos/capture/cameraprocess.cpp:2507
 #: ekos/guide/guide.cpp:70 fitsviewer/livestacking.ui:2260
 #: fitsviewer/livestacking.ui:2886
 #, fuzzy, kde-format
@@ -15117,7 +15125,7 @@ msgstr ""
 msgid "Are you sure you want to reset status of all jobs?"
 msgstr "Adakah anda pasti untuk memadam sumber \"%s\"?"
 
-#: ekos/capture/camera_jobs.cpp:192 ekos/capture/cameraprocess.cpp:2754
+#: ekos/capture/camera_jobs.cpp:192 ekos/capture/cameraprocess.cpp:2759
 #, fuzzy, kde-format
 msgid "Reset job status"
 msgstr "Kepastian Ulangtetap"
@@ -15127,7 +15135,7 @@ msgstr "Kepastian Ulangtetap"
 msgid "Editing job #%1..."
 msgstr "akan mempaut %s -> %s\n"
 
-#: ekos/capture/camera_jobs.cpp:248 ekos/scheduler/scheduler.cpp:1557
+#: ekos/capture/camera_jobs.cpp:248 ekos/scheduler/scheduler.cpp:1571
 #, kde-format
 msgid "Apply job changes."
 msgstr ""
@@ -15173,309 +15181,309 @@ msgid_plural "%1 dark flats jobs were created."
 msgstr[0] ""
 msgstr[1] ""
 
-#: ekos/capture/cameraprocess.cpp:236 ekos/capture/cameraprocess.cpp:657
+#: ekos/capture/cameraprocess.cpp:237 ekos/capture/cameraprocess.cpp:658
 #, fuzzy, kde-format
 msgid "Image Transfer"
 msgstr "Format imej natif GIMP"
 
-#: ekos/capture/cameraprocess.cpp:257
+#: ekos/capture/cameraprocess.cpp:258
 #, fuzzy, kde-format
 msgid "Sequence resumed."
 msgstr "Padanan kurungan"
 
-#: ekos/capture/cameraprocess.cpp:293
+#: ekos/capture/cameraprocess.cpp:294
 #, kde-format
 msgid "No pending jobs found. Please add a job to the sequence queue."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:307
+#: ekos/capture/cameraprocess.cpp:308
 #, fuzzy, kde-format
 msgid "No new job created."
 msgstr "Selesai"
 
-#: ekos/capture/cameraprocess.cpp:330 ekos/capture/cameraprocess.cpp:916
+#: ekos/capture/cameraprocess.cpp:331 ekos/capture/cameraprocess.cpp:917
 #, kde-format
 msgid "Cannot capture while focus module is busy."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:337
+#: ekos/capture/cameraprocess.cpp:338
 #, fuzzy, kde-format
 msgid "Starting framing..."
 msgstr "Bandar nama"
 
-#: ekos/capture/cameraprocess.cpp:371
+#: ekos/capture/cameraprocess.cpp:372
 #, fuzzy, kde-format
 msgid "Camera capture suspended"
 msgstr "Bandar nama"
 
-#: ekos/capture/cameraprocess.cpp:376
+#: ekos/capture/cameraprocess.cpp:377
 #, fuzzy, kde-format
 msgid "Camera capture complete"
 msgstr "Imej NFS"
 
-#: ekos/capture/cameraprocess.cpp:381
+#: ekos/capture/cameraprocess.cpp:382
 #, fuzzy, kde-format
 msgid "Framing stopped"
 msgstr "nama"
 
-#: ekos/capture/cameraprocess.cpp:381 ekos/capture/cameraprocess.cpp:387
+#: ekos/capture/cameraprocess.cpp:382 ekos/capture/cameraprocess.cpp:388
 #, fuzzy, kde-format
 msgid "Camera capture stopped"
 msgstr "Imej NFS"
 
-#: ekos/capture/cameraprocess.cpp:465
+#: ekos/capture/cameraprocess.cpp:466
 #, kde-format
 msgid "Pausing only possible while frame capture is running."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:472
+#: ekos/capture/cameraprocess.cpp:473
 #, kde-format
 msgid "Sequence shall be paused after current exposure is complete."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:485
+#: ekos/capture/cameraprocess.cpp:486
 #, kde-format
 msgid "No camera detected. Check train configuration and connection settings."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:510
+#: ekos/capture/cameraprocess.cpp:511
 #, kde-format
 msgid "No view available for previews. Enable FITS viewer?"
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:511
+#: ekos/capture/cameraprocess.cpp:512
 #, fuzzy, kde-format
 msgid "Display preview"
 msgstr "bagi"
 
-#: ekos/capture/cameraprocess.cpp:595
+#: ekos/capture/cameraprocess.cpp:596
 #, kde-format
 msgid ""
 "Job requires %1-second %2 images, has already %3/%4 captures and does not "
 "need to run."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:610
+#: ekos/capture/cameraprocess.cpp:611
 #, kde-format
 msgid ""
 "Job requires %1-second %2 images, has %3/%4 frames captured and will be "
 "processed."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:623
+#: ekos/capture/cameraprocess.cpp:624
 #, kde-format
 msgid "Job requires %1 x %2-second %3 video and will be processed."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:862
+#: ekos/capture/cameraprocess.cpp:863
 #, fuzzy, kde-format
 msgid "Autoguiding resumed."
 msgstr "Padanan kurungan"
 
-#: ekos/capture/cameraprocess.cpp:906
+#: ekos/capture/cameraprocess.cpp:907
 #, fuzzy, kde-format
 msgid "Failed to set sub frame."
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
 
-#: ekos/capture/cameraprocess.cpp:911
+#: ekos/capture/cameraprocess.cpp:912
 #, fuzzy, kde-format
 msgid "Failed to set binning."
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
 
-#: ekos/capture/cameraprocess.cpp:1071
+#: ekos/capture/cameraprocess.cpp:1072
 #, fuzzy, kde-format
 msgid "file saved to %1"
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/capture/cameraprocess.cpp:1081
+#: ekos/capture/cameraprocess.cpp:1082
 #, kde-format
 msgid ""
 "Failed writing image to %1\n"
 "Please check folder, filename & permissions."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1083
+#: ekos/capture/cameraprocess.cpp:1084
 #, fuzzy, kde-format
 msgid "Image Write Failed"
 msgstr "Memulakan proses perakaunan: "
 
-#: ekos/capture/cameraprocess.cpp:1311
+#: ekos/capture/cameraprocess.cpp:1312
 #, fuzzy, kde-format
 msgid "Remote image saved to %1"
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/capture/cameraprocess.cpp:1337
+#: ekos/capture/cameraprocess.cpp:1338
 #, fuzzy, kde-format
 msgid "Autoguiding suspended."
 msgstr "Padanan kurungan"
 
-#: ekos/capture/cameraprocess.cpp:1367
+#: ekos/capture/cameraprocess.cpp:1368
 #, kde-format
 msgid "Warning: Calibration process was prematurely terminated."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1432
+#: ekos/capture/cameraprocess.cpp:1433
 #, fuzzy, kde-format
 msgid "Camera capture sequence completed"
 msgstr "Bandar nama"
 
-#: ekos/capture/cameraprocess.cpp:1489
+#: ekos/capture/cameraprocess.cpp:1490
 #, fuzzy, kde-format
 msgid "Error: Lost connection to camera."
 msgstr "Perhubungan"
 
-#: ekos/capture/cameraprocess.cpp:1517
+#: ekos/capture/cameraprocess.cpp:1518
 #, kde-format
 msgid "Cannot calculate ADU levels in non-FITS images."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1652 ekos/capture/cameraprocess.cpp:2213
+#: ekos/capture/cameraprocess.cpp:1653 ekos/capture/cameraprocess.cpp:2218
 #, kde-format
 msgid "Capture failed. Check INDI Control Panel for details."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1752
+#: ekos/capture/cameraprocess.cpp:1753
 #, kde-format
 msgid "Download Time: %1 s, New Download Time Estimate: %2 s."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1818
+#: ekos/capture/cameraprocess.cpp:1819
 #, kde-format
 msgid "Received image %1 out of %2."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1855
+#: ekos/capture/cameraprocess.cpp:1856
 #, fuzzy, kde-format
 msgid "Captured %1"
 msgstr "Imej NFS"
 
-#: ekos/capture/cameraprocess.cpp:1861
+#: ekos/capture/cameraprocess.cpp:1862
 #, kde-format
 msgid "WARNING: remaining and potentially unknown placeholders %1 in %2"
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1904
+#: ekos/capture/cameraprocess.cpp:1909
 #, fuzzy, kde-format
 #| msgid "Sunset: %1"
 msgid "Executing capture script %1"
 msgstr "Terbenam matahari: %1"
 
-#: ekos/capture/cameraprocess.cpp:1919
+#: ekos/capture/cameraprocess.cpp:1924
 #, kde-format
 msgid "Pre capture script finished with code %1."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1930
+#: ekos/capture/cameraprocess.cpp:1935
 #, kde-format
 msgid "Post capture script finished with code %1."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1942
+#: ekos/capture/cameraprocess.cpp:1947
 #, fuzzy, kde-format
 msgid "Processing meridian flip..."
 msgstr "&Automatik bagi"
 
-#: ekos/capture/cameraprocess.cpp:1952
+#: ekos/capture/cameraprocess.cpp:1957
 #, kde-format
 msgid "Pre job script finished with code %1."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:1957
+#: ekos/capture/cameraprocess.cpp:1962
 #, kde-format
 msgid "Post job script finished with code %1."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2143 ekos/focus/focus.cpp:6128
+#: ekos/capture/cameraprocess.cpp:2148 ekos/focus/focus.cpp:6128
 #: ekos/focus/focus.cpp:6152
 #, fuzzy, kde-format
 msgid "Exposure timeout. Aborting..."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/capture/cameraprocess.cpp:2150
+#: ekos/capture/cameraprocess.cpp:2155
 #, kde-format
 msgid "Exposure timeout. More than 3 have been detected, will restart driver."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2168 ekos/focus/focus.cpp:6133
-#: ekos/guide/guide.cpp:1078
+#: ekos/capture/cameraprocess.cpp:2173 ekos/focus/focus.cpp:6133
+#: ekos/guide/guide.cpp:1106
 #, fuzzy, kde-format
 msgid "Exposure timeout. Restarting exposure..."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/capture/cameraprocess.cpp:2194
+#: ekos/capture/cameraprocess.cpp:2199
 #, fuzzy, kde-format
 msgid "Exposure timeout. Too many. Aborting..."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/capture/cameraprocess.cpp:2275
+#: ekos/capture/cameraprocess.cpp:2280
 #, kde-format
 msgid ""
 "Flat calibration failed. Captured image is only %1-bit while requested ADU "
 "is %2."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2286
+#: ekos/capture/cameraprocess.cpp:2291
 #, kde-format
 msgid "Current image is saturated (%1). Next exposure is %2 seconds."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2308
+#: ekos/capture/cameraprocess.cpp:2313
 #, kde-format
 msgid "Current ADU %1 within target ADU tolerance range."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2337
+#: ekos/capture/cameraprocess.cpp:2342
 #, kde-format
 msgid ""
 "Unable to calculate optimal exposure settings, please capture the flats "
 "manually."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2345
+#: ekos/capture/cameraprocess.cpp:2350
 #, kde-format
 msgid "Current ADU is %1 Next exposure is %2 seconds."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:2486
+#: ekos/capture/cameraprocess.cpp:2491
 #, fuzzy, kde-format
 msgid "%1 Preview"
 msgstr "Pilihan Pralihat"
 
-#: ekos/capture/cameraprocess.cpp:2497 ekos/capture/cameraprocess.cpp:2499
+#: ekos/capture/cameraprocess.cpp:2502 ekos/capture/cameraprocess.cpp:2504
 #, fuzzy, kde-format
 msgid "Flat Calibration"
 msgstr "Bandar nama"
 
-#: ekos/capture/cameraprocess.cpp:2703
+#: ekos/capture/cameraprocess.cpp:2708
 #, fuzzy, kde-format
 msgid "Sequence paused."
 msgstr "[C] Saluran frekuensi:"
 
-#: ekos/capture/cameraprocess.cpp:2753
+#: ekos/capture/cameraprocess.cpp:2758
 #, fuzzy, kde-format
 msgid ""
 "All jobs are complete. Do you want to reset the status of all jobs and "
 "restart capturing?"
 msgstr "Adakah anda pasti untuk memadam sumber \"%s\"?"
 
-#: ekos/capture/cameraprocess.cpp:2767
+#: ekos/capture/cameraprocess.cpp:2772
 #, kde-format
 msgid ""
 "Warning: option \"Always Reset Sequence When Starting\" is enabled and "
 "resets the sequence counts."
 msgstr ""
 
-#: ekos/capture/cameraprocess.cpp:3003
+#: ekos/capture/cameraprocess.cpp:3008
 #, fuzzy, kde-format
 msgid "Are you sure you want to restart %1 camera driver?"
 msgstr "Adakah anda pasti untuk memadam sumber \"%s\"?"
 
-#: ekos/capture/cameraprocess.cpp:3004
+#: ekos/capture/cameraprocess.cpp:3009
 #, fuzzy, kde-format
 msgid "Driver Restart"
 msgstr "Star Voyager"
 
-#: ekos/capture/cameraprocess.cpp:3151 ekos/capture/sequencejobstate.cpp:72
+#: ekos/capture/cameraprocess.cpp:3156 ekos/capture/sequencejobstate.cpp:72
 #, fuzzy, kde-format
 msgid "Capture operations timed out after %1 seconds."
 msgstr "Tidak dapat memuatkan fail!"
@@ -15828,7 +15836,7 @@ msgid "Does %1 have a shutter?"
 msgstr ""
 
 #: ekos/capture/capturedeviceadaptor.cpp:825
-#: ekos/capture/sequencejobstate.cpp:540
+#: ekos/capture/sequencejobstate.cpp:546
 #, fuzzy, kde-format
 msgid "Dark Exposure"
 msgstr "Pendedahan:"
@@ -17036,142 +17044,142 @@ msgid "In Progress"
 msgstr "Perkembangan"
 
 #: ekos/capture/sequencejob.cpp:37 ekos/ekos.h:75 ekos/ekos.h:118
-#: ekos/ekos.h:138 ekos/scheduler/scheduler.cpp:1830
+#: ekos/ekos.h:138 ekos/scheduler/scheduler.cpp:1844
 #, fuzzy, kde-format
 msgid "Complete"
 msgstr "Selesai"
 
-#: ekos/capture/sequencejobstate.cpp:527
+#: ekos/capture/sequencejobstate.cpp:533
 #, kde-format
 msgid "Cover the telescope with an evenly illuminated light source."
 msgstr ""
 
-#: ekos/capture/sequencejobstate.cpp:528
+#: ekos/capture/sequencejobstate.cpp:534
 #, fuzzy, kde-format
 msgid "Flat Frame"
 msgstr ""
 "%d bingkai\n"
 "Saizfail: %lu B"
 
-#: ekos/capture/sequencejobstate.cpp:539
+#: ekos/capture/sequencejobstate.cpp:545
 #, kde-format
 msgid "Cover the telescope in order to take a dark exposure."
 msgstr ""
 
-#: ekos/capture/sequencejobstate.cpp:577 ekos/capture/sequencejobstate.cpp:786
+#: ekos/capture/sequencejobstate.cpp:583 ekos/capture/sequencejobstate.cpp:792
 #, fuzzy, kde-format
 msgid "Unparking dust cap..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/capture/sequencejobstate.cpp:577
+#: ekos/capture/sequencejobstate.cpp:583
 #, fuzzy, kde-format
 msgid "Parking dust cap..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/capture/sequencejobstate.cpp:589 ekos/capture/sequencejobstate.cpp:668
+#: ekos/capture/sequencejobstate.cpp:595 ekos/capture/sequencejobstate.cpp:674
 #, kde-format
 msgid "Turn light box light on..."
 msgstr ""
 
-#: ekos/capture/sequencejobstate.cpp:589 ekos/capture/sequencejobstate.cpp:668
-#: ekos/capture/sequencejobstate.cpp:772
+#: ekos/capture/sequencejobstate.cpp:595 ekos/capture/sequencejobstate.cpp:674
+#: ekos/capture/sequencejobstate.cpp:778
 #, kde-format
 msgid "Turn light box light off..."
 msgstr ""
 
-#: ekos/capture/sequencejobstate.cpp:608 ekos/capture/sequencejobstate.cpp:686
+#: ekos/capture/sequencejobstate.cpp:614 ekos/capture/sequencejobstate.cpp:692
 #, fuzzy, kde-format
 msgid "Parking mount failed, aborting..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/capture/sequencejobstate.cpp:617
+#: ekos/capture/sequencejobstate.cpp:623
 #, fuzzy, kde-format
 msgid "Unparking mount..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/capture/sequencejobstate.cpp:626
+#: ekos/capture/sequencejobstate.cpp:632
 #, fuzzy, kde-format
 msgid "Mount unparked."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:639
+#: ekos/capture/sequencejobstate.cpp:645
 #, kde-format
 msgid "Mount slewing to wall position (az =%1 alt =%2)"
 msgstr ""
 
-#: ekos/capture/sequencejobstate.cpp:651
+#: ekos/capture/sequencejobstate.cpp:657
 #, fuzzy, kde-format
 msgid "Slew to wall position complete, stop tracking."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:655
+#: ekos/capture/sequencejobstate.cpp:661
 #, fuzzy, kde-format
 msgid "Slew to wall position complete, tracking stopped."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:695
+#: ekos/capture/sequencejobstate.cpp:701
 #, fuzzy, kde-format
 msgid "Parking mount prior to calibration frames capture..."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:714
+#: ekos/capture/sequencejobstate.cpp:720
 #, fuzzy, kde-format
 msgid "Parking dome failed, aborting..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/capture/sequencejobstate.cpp:724
+#: ekos/capture/sequencejobstate.cpp:730
 #, fuzzy, kde-format
 msgid "Parking dome prior to calibration frames capture..."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:1031
+#: ekos/capture/sequencejobstate.cpp:1040
 #, fuzzy, kde-format
 msgid "Light box light turned on."
 msgstr "Mandriva Online"
 
-#: ekos/capture/sequencejobstate.cpp:1034
+#: ekos/capture/sequencejobstate.cpp:1043
 #, fuzzy, kde-format
 msgid "Light box light turned off."
 msgstr "Mandriva Online"
 
-#: ekos/capture/sequencejobstate.cpp:1037
+#: ekos/capture/sequencejobstate.cpp:1046
 #, fuzzy, kde-format
 #| msgid "Height:"
 msgid "Light box busy."
 msgstr "Tinggi:"
 
-#: ekos/capture/sequencejobstate.cpp:1040
+#: ekos/capture/sequencejobstate.cpp:1049
 #, fuzzy, kde-format
 #| msgid "Height:"
 msgid "Light box error."
 msgstr "Tinggi:"
 
-#: ekos/capture/sequencejobstate.cpp:1064
+#: ekos/capture/sequencejobstate.cpp:1073
 #, fuzzy, kde-format
 msgid "Dust cap error occurred."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:1070
+#: ekos/capture/sequencejobstate.cpp:1079
 #, fuzzy, kde-format
 msgid "Dust cap is idle."
 msgstr "Mandriva Online"
 
-#: ekos/capture/sequencejobstate.cpp:1073
+#: ekos/capture/sequencejobstate.cpp:1082
 #, fuzzy, kde-format
 msgid "Dust cap is parked."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:1076
+#: ekos/capture/sequencejobstate.cpp:1085
 #, fuzzy, kde-format
 msgid "Dust cap is parking..."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:1079
+#: ekos/capture/sequencejobstate.cpp:1088
 #, fuzzy, kde-format
 msgid "Dust cap is unparking..."
 msgstr "Bandar nama"
 
-#: ekos/capture/sequencejobstate.cpp:1082
+#: ekos/capture/sequencejobstate.cpp:1091
 #, fuzzy, kde-format
 msgid "Dust cap status unknown."
 msgstr "Bandar nama"
@@ -17208,7 +17216,7 @@ msgstr "Lanjutan URL uketerangan atau"
 msgid "Image Received"
 msgstr "Memulakan proses perakaunan: "
 
-#: ekos/ekos.h:73 ekos/scheduler/scheduler.cpp:2472
+#: ekos/ekos.h:73 ekos/scheduler/scheduler.cpp:2486
 #, fuzzy, kde-format
 msgid "Focusing"
 msgstr "Pada Ahli:"
@@ -17238,7 +17246,7 @@ msgstr "penapis."
 msgid "Setting Rotator"
 msgstr "Kaedah Masukan"
 
-#: ekos/ekos.h:74 ekos/scheduler/scheduler.cpp:2475
+#: ekos/ekos.h:74 ekos/scheduler/scheduler.cpp:2489
 #, fuzzy, kde-format
 msgid "Aligning"
 msgstr "Pada Ahli:"
@@ -17275,7 +17283,7 @@ msgstr "Bandar nama"
 msgid "Syncing"
 msgstr ""
 
-#: ekos/ekos.h:140 ekos/scheduler/scheduler.cpp:2469 indi/indimount.cpp:30
+#: ekos/ekos.h:140 ekos/scheduler/scheduler.cpp:2483 indi/indimount.cpp:30
 #: indi/indimount.cpp:1587
 #, fuzzy, kde-format
 msgid "Slewing"
@@ -17296,7 +17304,7 @@ msgstr "Pada Ahli:"
 msgid "Startup"
 msgstr "Mula"
 
-#: ekos/ekos.h:198 ekos/scheduler/scheduler.cpp:1828
+#: ekos/ekos.h:198 ekos/scheduler/scheduler.cpp:1842
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:647
 #, fuzzy, kde-format
 msgid "Running"
@@ -17414,12 +17422,12 @@ msgstr "Bandar nama"
 msgid "Offline"
 msgstr "Bandar nama"
 
-#: ekos/ekoslive/message.cpp:788
+#: ekos/ekoslive/message.cpp:795
 #, fuzzy, kde-format
 msgid "target"
 msgstr "Bandar nama"
 
-#: ekos/ekoslive/message.cpp:1076
+#: ekos/ekoslive/message.cpp:1090
 #, fuzzy, kde-format
 msgid "Mosaic import failed."
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
@@ -20994,14 +21002,14 @@ msgstr "Lanjutan URL uketerangan atau"
 msgid "GPG RA Guider"
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:426
+#: ekos/guide/guide.cpp:427
 #, kde-format
 msgid ""
 "PHD2's current camera: %1, is not connected to Ekos.  The PHD2 Guide Star "
 "Image will be received, but the full external guide frames cannot."
 msgstr ""
 
-#: ekos/guide/guide.cpp:436
+#: ekos/guide/guide.cpp:437
 #, kde-format
 msgid ""
 "PHD2's current camera: %1, is connected to Ekos.  You can select whether to "
@@ -21009,213 +21017,213 @@ msgid ""
 "using the SubFrame checkbox."
 msgstr ""
 
-#: ekos/guide/guide.cpp:584
+#: ekos/guide/guide.cpp:585
 #, kde-format
 msgid "Connection to the guide camera is lost."
 msgstr ""
 
-#: ekos/guide/guide.cpp:904
+#: ekos/guide/guide.cpp:932
 #, fuzzy, kde-format
 msgid "Guide streaming started."
 msgstr "Padanan kurungan"
 
-#: ekos/guide/guide.cpp:924
+#: ekos/guide/guide.cpp:952
 #, fuzzy, kde-format
 msgid "Guide streaming stopped."
 msgstr "nama"
 
-#: ekos/guide/guide.cpp:1072
+#: ekos/guide/guide.cpp:1100
 #, fuzzy, kde-format
 msgid "Exposure timeout, but suspended. Ignoring..."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/guide/guide.cpp:1100
+#: ekos/guide/guide.cpp:1128
 #, fuzzy, kde-format
 msgid "Exposure timeout. Aborting Autoguide."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/guide/guide.cpp:1102
+#: ekos/guide/guide.cpp:1130
 #, fuzzy, kde-format
 msgid "Exposure timeout. Aborting Dithering."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/guide/guide.cpp:1104
+#: ekos/guide/guide.cpp:1132
 #, fuzzy, kde-format
 msgid "Exposure timeout. Aborting Calibration."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/guide/guide.cpp:1113
+#: ekos/guide/guide.cpp:1141
 #, fuzzy, kde-format
 msgid "Exposure timeout. Too many. Restarting driver."
 msgstr "Mula Kamera ialah inci saat."
 
-#: ekos/guide/guide.cpp:1438
+#: ekos/guide/guide.cpp:1466
 #, kde-format
 msgid "No camera detected. Check camera in optical trains."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1444
+#: ekos/guide/guide.cpp:1472
 #, kde-format
 msgid "No guider detected. Check guide-via in optical trains."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1525
+#: ekos/guide/guide.cpp:1553
 #, kde-format
 msgid "The mount is parked. Unpark to start guiding."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1634
+#: ekos/guide/guide.cpp:1662
 #, kde-format
 msgid "Pier side change detected. Clearing calibration."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1648
+#: ekos/guide/guide.cpp:1676
 #, fuzzy, kde-format
 msgid "Mount is moving. Resetting calibration..."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1665
+#: ekos/guide/guide.cpp:1693
 #, fuzzy, kde-format
 msgid "Mount is parking. Aborting guide..."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1667
+#: ekos/guide/guide.cpp:1695
 #, fuzzy, kde-format
 msgid "Mount is slewing. Aborting guide..."
 msgstr "Lokasi Baru"
 
-#: ekos/guide/guide.cpp:1730
+#: ekos/guide/guide.cpp:1781
 #, fuzzy, kde-format
 msgid "Calibration is cleared."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1758
+#: ekos/guide/guide.cpp:1809
 #, kde-format
 msgid "External guider connected."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1776
+#: ekos/guide/guide.cpp:1827
 #, kde-format
 msgid "External guider disconnected."
 msgstr ""
 
-#: ekos/guide/guide.cpp:1793
+#: ekos/guide/guide.cpp:1844
 #, fuzzy, kde-format
 msgid "Calibration completed."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1819
+#: ekos/guide/guide.cpp:1870
 #, fuzzy, kde-format
 msgid "Calibration started."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1835
+#: ekos/guide/guide.cpp:1886
 #, fuzzy, kde-format
 msgid "Guiding resumed."
 msgstr "Padanan kurungan"
 
-#: ekos/guide/guide.cpp:1839
+#: ekos/guide/guide.cpp:1890
 #, fuzzy, kde-format
 msgid "Autoguiding running."
 msgstr "Padanan kurungan"
 
-#: ekos/guide/guide.cpp:1861
+#: ekos/guide/guide.cpp:1912
 #, fuzzy, kde-format
 msgid "Autoguiding aborted."
 msgstr "Padanan kurungan"
 
-#: ekos/guide/guide.cpp:1869
+#: ekos/guide/guide.cpp:1920
 #, fuzzy, kde-format
 msgid "Guiding suspended."
 msgstr "Padanan kurungan"
 
-#: ekos/guide/guide.cpp:1878
+#: ekos/guide/guide.cpp:1929
 #, fuzzy, kde-format
 msgid "Manual dithering in progress."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1882
+#: ekos/guide/guide.cpp:1933
 #, fuzzy, kde-format
 msgid "Dithering in progress."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:1886
+#: ekos/guide/guide.cpp:1937
 #, kde-format
 msgid "Post-dither settling for %1 second..."
 msgid_plural "Post-dither settling for %1 seconds..."
 msgstr[0] ""
 msgstr[1] ""
 
-#: ekos/guide/guide.cpp:1891
+#: ekos/guide/guide.cpp:1942
 #, fuzzy, kde-format
 msgid "Dithering failed."
 msgstr "Lanjutan URL uketerangan atau"
 
-#: ekos/guide/guide.cpp:1902
+#: ekos/guide/guide.cpp:1953
 #, fuzzy, kde-format
 msgid "Dithering completed successfully."
 msgstr "Kordinat Bulan"
 
-#: ekos/guide/guide.cpp:1951
+#: ekos/guide/guide.cpp:2009
 #, fuzzy, kde-format
 msgid "%1x%1 guide binning is not supported."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/guide/guide.cpp:1973
+#: ekos/guide/guide.cpp:2031
 #, kde-format
 msgid "Exposure failed. Restarting exposure..."
 msgstr ""
 
-#: ekos/guide/guide.cpp:2099
+#: ekos/guide/guide.cpp:2166
 #, kde-format
 msgid "Cannot change guider type while active."
 msgstr ""
 
-#: ekos/guide/guide.cpp:2194
+#: ekos/guide/guide.cpp:2261
 #, kde-format
 msgid ""
 "Warning: Reset Guiding Calibration is enabled. It is recommended to turn "
 "this option off for PHD2."
 msgstr ""
 
-#: ekos/guide/guide.cpp:2603
+#: ekos/guide/guide.cpp:2670
 #, fuzzy, kde-format
 msgid "Calibration failed to start."
 msgstr "Bandar nama"
 
-#: ekos/guide/guide.cpp:2754
+#: ekos/guide/guide.cpp:2821
 #, fuzzy, kde-format
 msgid "Auto star selected."
 msgstr "Tiada Objek Dipilih"
 
-#: ekos/guide/guide.cpp:2758
+#: ekos/guide/guide.cpp:2825
 #, fuzzy, kde-format
 msgid "Failed to select an auto star."
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
 
-#: ekos/guide/guide.cpp:2767
+#: ekos/guide/guide.cpp:2834
 #, fuzzy, kde-format
 msgid "Select a guide star to calibrate."
 msgstr "Kaedah Masukan"
 
-#: ekos/guide/guide.cpp:3029
+#: ekos/guide/guide.cpp:3096
 #, kde-format
 msgid "dx (pixels)"
 msgstr ""
 
-#: ekos/guide/guide.cpp:3030
+#: ekos/guide/guide.cpp:3097
 #, kde-format
 msgid "dy (pixels)"
 msgstr ""
 
-#: ekos/guide/guide.cpp:3173 ekos/guide/guide.cpp:3307
+#: ekos/guide/guide.cpp:3240 ekos/guide/guide.cpp:3374
 #, kde-format
 msgid ""
 "The PHD2 camera is not available to Ekos, so you cannot see the captured "
 "images.  But you will still see the Guide Star Image when you guide."
 msgstr ""
 
-#: ekos/guide/guide.cpp:3177 ekos/guide/guide.cpp:3311
+#: ekos/guide/guide.cpp:3244 ekos/guide/guide.cpp:3378
 #, kde-format
 msgid ""
 "To receive PHD2 images other than the Guide Star Image, SubFrame must be "
@@ -21223,7 +21231,7 @@ msgid ""
 "enable it before Guiding"
 msgstr ""
 
-#: ekos/guide/guide.cpp:3490
+#: ekos/guide/guide.cpp:3557
 #, kde-format
 msgid "Cannot change active optical train while PHD2 is connected"
 msgstr ""
@@ -23834,32 +23842,32 @@ msgstr ""
 msgid "Warning! Parking time is more than 12 hours away."
 msgstr ""
 
-#: ekos/mount/mount.cpp:1331
+#: ekos/mount/mount.cpp:1332
 #, kde-format
 msgid "Caution: do not use Auto Park while scheduler is active."
 msgstr ""
 
-#: ekos/mount/mount.cpp:1351
+#: ekos/mount/mount.cpp:1352
 #, fuzzy, kde-format
 msgid "Parking timer is up."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/mount/mount.cpp:1361
+#: ekos/mount/mount.cpp:1362
 #, fuzzy, kde-format
 msgid "Starting auto park..."
 msgstr "Bandar nama"
 
-#: ekos/mount/mount.cpp:1854
+#: ekos/mount/mount.cpp:1858
 #, kde-format
 msgid "Updating master time source to %1."
 msgstr ""
 
-#: ekos/mount/mount.cpp:1875
+#: ekos/mount/mount.cpp:1879
 #, kde-format
 msgid "Updating master location source to %1. Updating GPS..."
 msgstr ""
 
-#: ekos/mount/mount.cpp:1883
+#: ekos/mount/mount.cpp:1887
 #, kde-format
 msgid "Updating master location source to %1."
 msgstr ""
@@ -24596,7 +24604,7 @@ msgstr ""
 #. i18n: ectx: property (text), widget (QCheckBox, weatherAlertSchedulerCB)
 #. i18n: ectx: property (text), widget (QCheckBox, weatherWarningSchedulerCB)
 #: ekos/observatory/observatory.ui:951 ekos/observatory/observatory.ui:1086
-#: ekos/scheduler/scheduler.cpp:2587
+#: ekos/scheduler/scheduler.cpp:2601
 #, fuzzy, kde-format
 msgid "Stop Scheduler"
 msgstr "Memulakan VNC"
@@ -25149,71 +25157,73 @@ msgstr ""
 msgid "driver@host:port,driver@host,@host:port,@host,driver"
 msgstr ""
 
-#: ekos/profilescript.cpp:38
-#, fuzzy, kde-format
-msgid "Delay this many seconds before executing pre driver script."
-msgstr "Senggang inci saat antara"
-
-#: ekos/profilescript.cpp:47
+#: ekos/profilescript.cpp:39
 #, kde-format
 msgid ""
-"Delay this many seconds after driver startup before executing post driver "
-"script."
+"Wait this many seconds before starting the driver. The delay applies whether "
+"or not a pre-startup script is set."
 msgstr ""
 
-#: ekos/profilescript.cpp:57
-#, fuzzy, kde-format
+#: ekos/profilescript.cpp:49
+#, kde-format
 msgid ""
-"Delay this many seconds after executing stopping driver script before "
-"stopping driver."
-msgstr "Senggang inci saat antara"
+"Wait this many seconds after the driver starts. The delay applies whether or "
+"not a post-startup script is set."
+msgstr ""
 
-#: ekos/profilescript.cpp:67
-#, fuzzy, kde-format
+#: ekos/profilescript.cpp:59
+#, kde-format
 msgid ""
-"Delay this many seconds after driver stopped before executing stopped driver "
-"script."
-msgstr "Senggang inci saat antara"
+"Wait this many seconds before stopping the driver. The delay applies whether "
+"or not a pre-shutdown script is set."
+msgstr ""
 
-#: ekos/profilescript.cpp:77
+#: ekos/profilescript.cpp:69
+#, kde-format
+msgid ""
+"Wait this many seconds after the driver stops. The delay applies whether or "
+"not a post-shutdown script is set."
+msgstr ""
+
+#: ekos/profilescript.cpp:79
 #, kde-format
 msgid "Select script to execute before starting the driver"
 msgstr ""
 
-#: ekos/profilescript.cpp:86
+#: ekos/profilescript.cpp:88
 #, kde-format
 msgid "Select script to execute after starting the driver"
 msgstr ""
 
-#: ekos/profilescript.cpp:95
+#: ekos/profilescript.cpp:97
 #, kde-format
 msgid "Select script to execute before stopping the driver"
 msgstr ""
 
-#: ekos/profilescript.cpp:104
+#: ekos/profilescript.cpp:106
 #, kde-format
 msgid "Select script to execute after stopping the driver"
 msgstr ""
 
-#: ekos/profilescript.cpp:171
+#: ekos/profilescript.cpp:173
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Select Pre Driver Startup Script"
 msgstr "Kaedah Masukan"
 
-#: ekos/profilescript.cpp:177
+#: ekos/profilescript.cpp:179
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Select Post Driver Startup Script"
 msgstr "Kaedah Masukan"
 
-#: ekos/profilescript.cpp:183
+#: ekos/profilescript.cpp:185
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Select Pre Driver Stop Script"
 msgstr "Kaedah Masukan"
 
-#: ekos/profilescript.cpp:189
+#: ekos/profilescript.cpp:191
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Select Post Driver Stop Script"
@@ -26725,7 +26735,7 @@ msgid ""
 "before completion.\n"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:184 ekos/scheduler/scheduler.cpp:1959
+#: ekos/scheduler/scheduler.cpp:184 ekos/scheduler/scheduler.cpp:1973
 #, kde-format
 msgid ""
 "Count of captures stored for the job, based on its sequence job.\n"
@@ -26766,8 +26776,8 @@ msgid ""
 "evaluates jobs."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:511 ekos/scheduler/scheduler.cpp:2429
-#: ekos/scheduler/schedulerprocess.cpp:3496
+#: ekos/scheduler/scheduler.cpp:511 ekos/scheduler/scheduler.cpp:2443
+#: ekos/scheduler/schedulerprocess.cpp:3517
 #, kde-format
 msgid ""
 "Warning: The Classic scheduler algorithm has been retired. Switching you to "
@@ -26840,24 +26850,29 @@ msgstr "[C] Saluran frekuensi:"
 msgid "Warning: Target name is required."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/scheduler.cpp:1098
+#: ekos/scheduler/scheduler.cpp:1104
+#, kde-format
+msgid "Warning: A job with name '%1' already exists. Please use a unique name."
+msgstr ""
+
+#: ekos/scheduler/scheduler.cpp:1112
 #, kde-format
 msgid "Warning: Sequence file is required."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1105
+#: ekos/scheduler/scheduler.cpp:1119
 #, fuzzy, kde-format
 msgid "Warning: Target coordinates are required."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/scheduler.cpp:1253
+#: ekos/scheduler/scheduler.cpp:1267
 #, kde-format
 msgid ""
 "Warning: job '%1' at row %2 has a duplicate target at row %3, the scheduler "
 "may consider the same storage for captures."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1261
+#: ekos/scheduler/scheduler.cpp:1275
 #, kde-format
 msgid ""
 "Warning: jobs '%1' at row %2 and %3 probably require a different repeat "
@@ -26865,155 +26880,155 @@ msgid ""
 "disable option 'Remember job progress')"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1269
+#: ekos/scheduler/scheduler.cpp:1283
 #, kde-format
 msgid "Skipped checking for duplicates."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1446
+#: ekos/scheduler/scheduler.cpp:1460
 #, fuzzy, kde-format
 msgid "%1 %2 %3"
 msgstr "saiz inci"
 
-#: ekos/scheduler/scheduler.cpp:1529
+#: ekos/scheduler/scheduler.cpp:1543
 #, kde-format
 msgid "Stop editing of job #%1, resetting to original value."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1551
+#: ekos/scheduler/scheduler.cpp:1565
 #, kde-format
 msgid "Use edition fields to create a new job in the observation list."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1826
+#: ekos/scheduler/scheduler.cpp:1840
 #, kde-format
 msgid "Evaluating"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:1827
+#: ekos/scheduler/scheduler.cpp:1841
 #: ekos/scheduler/taskqueue/ui/queueviewerwidget.cpp:645
 #, fuzzy, kde-format
 msgid "Scheduled"
 msgstr "Waktu Alaska"
 
-#: ekos/scheduler/scheduler.cpp:1829
+#: ekos/scheduler/scheduler.cpp:1843
 #, fuzzy, kde-format
 #| msgid "Invalid URL"
 msgid "Invalid"
 msgstr "URL tidak sah"
 
-#: ekos/scheduler/scheduler.cpp:2111
+#: ekos/scheduler/scheduler.cpp:2125
 #, fuzzy, kde-format
 msgid "Scheduler pause planned..."
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/scheduler/scheduler.cpp:2115
+#: ekos/scheduler/scheduler.cpp:2129
 #, fuzzy, kde-format
 msgid "Resume Scheduler"
 msgstr "Nama Volum _Logikal:"
 
-#: ekos/scheduler/scheduler.cpp:2130 ekos/scheduler/schedulerprocess.cpp:2074
+#: ekos/scheduler/scheduler.cpp:2144 ekos/scheduler/schedulerprocess.cpp:2074
 #, kde-format
 msgid "Observatory is in the shutdown process"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2160
+#: ekos/scheduler/scheduler.cpp:2174
 #, fuzzy, kde-format
 msgid "Scheduler aborted."
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/scheduler/scheduler.cpp:2166
+#: ekos/scheduler/scheduler.cpp:2180
 #, kde-format
 msgid "Scheduler is in shutdown until next job is ready"
 msgstr ""
 
 #. i18n: ectx: property (toolTip), widget (QPushButton, startB)
-#: ekos/scheduler/scheduler.cpp:2174 ekos/scheduler/scheduler.ui:1234
+#: ekos/scheduler/scheduler.cpp:2188 ekos/scheduler/scheduler.ui:1234
 #, fuzzy, kde-format
 msgid "Start Scheduler"
 msgstr "Memulakan VNC"
 
-#: ekos/scheduler/scheduler.cpp:2197
+#: ekos/scheduler/scheduler.cpp:2211
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Open Ekos Scheduler List"
 msgstr "Senarai Dibenarkan"
 
-#: ekos/scheduler/scheduler.cpp:2290
+#: ekos/scheduler/scheduler.cpp:2304
 #, fuzzy, kde-format
 msgctxt "@title:window"
 msgid "Save Ekos Scheduler List"
 msgstr "Senarai Dibenarkan"
 
-#: ekos/scheduler/scheduler.cpp:2309
+#: ekos/scheduler/scheduler.cpp:2323
 #, fuzzy, kde-format
 msgid "Failed to save scheduler list"
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
 
-#: ekos/scheduler/scheduler.cpp:2447
+#: ekos/scheduler/scheduler.cpp:2461
 #, kde-format
 msgid ""
 "Turning off astronomical twilight check may cause the observatory to run "
 "during daylight. This can cause irreversible damage to your equipment!"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2470
+#: ekos/scheduler/scheduler.cpp:2484
 #, fuzzy, kde-format
 msgid "Slew complete"
 msgstr "Selesai"
 
-#: ekos/scheduler/scheduler.cpp:2474
+#: ekos/scheduler/scheduler.cpp:2488
 #, fuzzy, kde-format
 msgid "Focus complete"
 msgstr "Selesai"
 
-#: ekos/scheduler/scheduler.cpp:2476
+#: ekos/scheduler/scheduler.cpp:2490
 #, fuzzy, kde-format
 msgid "Align complete"
 msgstr "Selesai"
 
-#: ekos/scheduler/scheduler.cpp:2477
+#: ekos/scheduler/scheduler.cpp:2491
 #, fuzzy, kde-format
 #| msgid "Position"
 msgid "Repositioning"
 msgstr "Kedudukan"
 
-#: ekos/scheduler/scheduler.cpp:2478
+#: ekos/scheduler/scheduler.cpp:2492
 #, fuzzy, kde-format
 msgid "Repositioning complete"
 msgstr "Bandar nama"
 
-#: ekos/scheduler/scheduler.cpp:2481
+#: ekos/scheduler/scheduler.cpp:2495
 #, fuzzy, kde-format
 msgid "Guiding complete"
 msgstr "Selesai"
 
-#: ekos/scheduler/scheduler.cpp:2518
+#: ekos/scheduler/scheduler.cpp:2532
 #, kde-format
 msgid "Safety conditions are OK."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2522
+#: ekos/scheduler/scheduler.cpp:2536
 #, kde-format
 msgid "Warning: safety conditions are in the WARNING zone."
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2526
+#: ekos/scheduler/scheduler.cpp:2540
 #, kde-format
 msgid "Caution: safety conditions are in the DANGER zone!"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2544
+#: ekos/scheduler/scheduler.cpp:2558
 #, kde-format
 msgid "Safety conditions in warning zone"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2553
+#: ekos/scheduler/scheduler.cpp:2567
 #, kde-format
 msgid "Safety conditions are critical. Observatory shutdown is imminent"
 msgstr ""
 
-#: ekos/scheduler/scheduler.cpp:2575
+#: ekos/scheduler/scheduler.cpp:2589
 #, fuzzy, kde-format
 msgid "Scheduler is in sleep mode"
 msgstr "Tidak dapat memuatkan fail!"
@@ -28045,400 +28060,405 @@ msgstr ""
 
 #: ekos/scheduler/schedulerprocess.cpp:2087
 #, fuzzy, kde-format
+msgid "Observatory was not started, skipping shutdown procedure."
+msgstr "Bandar nama"
+
+#: ekos/scheduler/schedulerprocess.cpp:2100
+#, fuzzy, kde-format
 #| msgid "Sunset: %1"
 msgid "Executing pre-shutdown tasks from %1..."
 msgstr "Terbenam matahari: %1"
 
-#: ekos/scheduler/schedulerprocess.cpp:2095
+#: ekos/scheduler/schedulerprocess.cpp:2108
 #, fuzzy, kde-format
 msgid "Failed to load pre-shutdown queue from %1"
 msgstr "Gagal memuatkan modul: isicom"
 
-#: ekos/scheduler/schedulerprocess.cpp:2115
+#: ekos/scheduler/schedulerprocess.cpp:2128
 #, fuzzy, kde-format
 msgid ""
 "No pre-shutdown tasks during weather grace period; soft shutdown complete."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:2126
+#: ekos/scheduler/schedulerprocess.cpp:2139
 #, kde-format
 msgid "No pre-shutdown tasks, proceeding to stop Ekos/INDI."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2169
+#: ekos/scheduler/schedulerprocess.cpp:2182
 #, fuzzy, kde-format
 msgid "Park/unpark procedure failed, aborting..."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/scheduler/schedulerprocess.cpp:2182
+#: ekos/scheduler/schedulerprocess.cpp:2195
 #, fuzzy, kde-format
 msgid "Scheduler paused."
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/scheduler/schedulerprocess.cpp:2225
+#: ekos/scheduler/schedulerprocess.cpp:2238
 #, kde-format
 msgid "No jobs left in the scheduler queue after evaluating."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2235
+#: ekos/scheduler/schedulerprocess.cpp:2248
 #, kde-format
 msgid ""
 "Only aborted jobs left in the scheduler queue after evaluating, rescheduling "
 "those."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2249
+#: ekos/scheduler/schedulerprocess.cpp:2262
 #, kde-format
 msgid "No jobs scheduled."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2418
+#: ekos/scheduler/schedulerprocess.cpp:2431
 #, kde-format
 msgid "Starting job sequence iteration #%1"
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2434
+#: ekos/scheduler/schedulerprocess.cpp:2447
 #, kde-format
 msgid "No executable jobs found. Stopping scheduler."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2502
+#: ekos/scheduler/schedulerprocess.cpp:2515
 #, kde-format
 msgid "Guiding already running, directly start capturing."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2514
+#: ekos/scheduler/schedulerprocess.cpp:2527
 #, kde-format
 msgid ""
 "Job '%1' is proceeding directly to capture stage because only calibration "
 "frames are pending."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:2730
-#: ekos/scheduler/schedulerprocess.cpp:3655
+#: ekos/scheduler/schedulerprocess.cpp:2743
+#: ekos/scheduler/schedulerprocess.cpp:3676
 #, fuzzy, kde-format
 msgid "Warning: job '%1' alignment procedure failed, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2756
+#: ekos/scheduler/schedulerprocess.cpp:2769
 #, fuzzy, kde-format
 msgid "Warning: job '%1' capture procedure failed, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2802
+#: ekos/scheduler/schedulerprocess.cpp:2815
 #, fuzzy, kde-format
 msgid "Warning: job '%1' focusing procedure failed, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2825
-#: ekos/scheduler/schedulerprocess.cpp:3726
+#: ekos/scheduler/schedulerprocess.cpp:2838
+#: ekos/scheduler/schedulerprocess.cpp:3747
 #, fuzzy, kde-format
 msgid "Warning: job '%1' guiding procedure failed, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2849
+#: ekos/scheduler/schedulerprocess.cpp:2862
 #, fuzzy, kde-format
 msgid ""
 "Warning: job '%1' lost connection to the mount, attempting to reconnect."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2866
+#: ekos/scheduler/schedulerprocess.cpp:2879
 #, fuzzy, kde-format
 msgid "Warning: job '%1' lost connection to the dome, attempting to reconnect."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:2934
+#: ekos/scheduler/schedulerprocess.cpp:2947
 #, fuzzy, kde-format
 msgid "Ekos job started (%1)"
 msgstr "Padanan kurungan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3127
+#: ekos/scheduler/schedulerprocess.cpp:3140
 #, fuzzy, kde-format
 msgid "Scheduler list saved to %1"
 msgstr "Tidak dapat memuatkan fail!"
 
-#: ekos/scheduler/schedulerprocess.cpp:3243
+#: ekos/scheduler/schedulerprocess.cpp:3256
 #, fuzzy, kde-format
 msgid "Solver timed out: %1s %2"
 msgstr "Padanan kurungan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3245
+#: ekos/scheduler/schedulerprocess.cpp:3258
 #, fuzzy, kde-format
 msgid "Solver failed: %1s %2"
 msgstr "Tiada katalaluan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3280
+#: ekos/scheduler/schedulerprocess.cpp:3293
 #, kde-format
 msgid "Captured frame is %1 arcminutes away from target, re-aligning..."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3292
+#: ekos/scheduler/schedulerprocess.cpp:3305
 #, fuzzy, kde-format
 msgid "Pre-startup queue completed successfully. Starting Ekos..."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3300
+#: ekos/scheduler/schedulerprocess.cpp:3313
 #, fuzzy, kde-format
 msgid "Post-startup queue completed successfully."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3307
+#: ekos/scheduler/schedulerprocess.cpp:3320
 #, kde-format
 msgid "Resuming scheduler after safety recovery startup tasks..."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3315
+#: ekos/scheduler/schedulerprocess.cpp:3336
 #, fuzzy, kde-format
 msgid "Pre-shutdown queue completed successfully."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3346
+#: ekos/scheduler/schedulerprocess.cpp:3367
 #, fuzzy, kde-format
 msgid "Post-shutdown queue completed successfully."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3367
+#: ekos/scheduler/schedulerprocess.cpp:3388
 #, fuzzy, kde-format
 msgid "Startup queue failed: %1"
 msgstr "Tiada katalaluan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3374
+#: ekos/scheduler/schedulerprocess.cpp:3395
 #, fuzzy, kde-format
 msgid "Pre-shutdown queue failed: %1"
 msgstr "Tiada katalaluan"
 
-#: ekos/scheduler/schedulerprocess.cpp:3381
+#: ekos/scheduler/schedulerprocess.cpp:3402
 #, kde-format
 msgid "Post-shutdown queue failed: %1"
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3393
+#: ekos/scheduler/schedulerprocess.cpp:3414
 #, kde-format
 msgid "Warning: task failed during job '%1': %2. Marking job aborted."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3459
+#: ekos/scheduler/schedulerprocess.cpp:3480
 #, kde-format
 msgid "Warning: train name is empty, selecting \"%1\"."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3460
+#: ekos/scheduler/schedulerprocess.cpp:3481
 #, kde-format
 msgid "Warning: train name %2 does not exist, selecting \"%1\"."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3462
-#: ekos/scheduler/schedulerprocess.cpp:3474
+#: ekos/scheduler/schedulerprocess.cpp:3483
+#: ekos/scheduler/schedulerprocess.cpp:3495
 #, fuzzy, kde-format
 msgid "Select optical train"
 msgstr "Lanjutan URL uketerangan atau"
 
-#: ekos/scheduler/schedulerprocess.cpp:3471
+#: ekos/scheduler/schedulerprocess.cpp:3492
 #, kde-format
 msgid ""
 "Warning: no available train name for scheduler job, select the optical train "
 "name manually."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3621
+#: ekos/scheduler/schedulerprocess.cpp:3642
 #, fuzzy, kde-format
 msgid "Job '%1' alignment is complete."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3640
+#: ekos/scheduler/schedulerprocess.cpp:3661
 #, fuzzy, kde-format
 msgid "Warning: job '%1' alignment failed."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3646
+#: ekos/scheduler/schedulerprocess.cpp:3667
 #, kde-format
 msgid ""
 "Warning: job '%1' forcing mount model reset after failing alignment #%2."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3650
-#: ekos/scheduler/schedulerprocess.cpp:3714
+#: ekos/scheduler/schedulerprocess.cpp:3671
+#: ekos/scheduler/schedulerprocess.cpp:3735
 #, fuzzy, kde-format
 msgid "Restarting %1 alignment procedure..."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3686
+#: ekos/scheduler/schedulerprocess.cpp:3707
 #, fuzzy, kde-format
 msgid "Job '%1' guiding is in progress."
 msgstr "Tetapan Rangkaian"
 
-#: ekos/scheduler/schedulerprocess.cpp:3698
+#: ekos/scheduler/schedulerprocess.cpp:3719
 #, fuzzy, kde-format
 msgid "Warning: job '%1' guiding failed."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3700
+#: ekos/scheduler/schedulerprocess.cpp:3721
 #, fuzzy, kde-format
 msgid "Warning: job '%1' calibration failed."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3719
+#: ekos/scheduler/schedulerprocess.cpp:3740
 #, fuzzy, kde-format
 msgid "Job '%1' is guiding, guiding procedure will be restarted in %2 seconds."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3772
+#: ekos/scheduler/schedulerprocess.cpp:3793
 #, fuzzy, kde-format
 msgid "[%2] Warning: job '%1' failed to capture target."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3790
+#: ekos/scheduler/schedulerprocess.cpp:3811
 #, fuzzy, kde-format
 msgid ""
 "[%2] Job '%1' is capturing, is restarting its guiding procedure (attempt #%3 "
 "of %4)."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3799
+#: ekos/scheduler/schedulerprocess.cpp:3820
 #, fuzzy, kde-format
 msgid "Warning: job '%1' failed its capture procedure, restarting capture."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3805
+#: ekos/scheduler/schedulerprocess.cpp:3826
 #, fuzzy, kde-format
 msgid "[%2] Warning: job '%1' failed its capture procedure, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3818
+#: ekos/scheduler/schedulerprocess.cpp:3839
 #, kde-format
 msgid "[%2] Follower job '%1' has been aborted, is restarting."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3824
+#: ekos/scheduler/schedulerprocess.cpp:3845
 #, kde-format
 msgid "[%2] Follower job '%1' has been aborted."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3832
+#: ekos/scheduler/schedulerprocess.cpp:3853
 #, kde-format
 msgid "[%2] Job (%1) - Capture finished"
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3906
+#: ekos/scheduler/schedulerprocess.cpp:3927
 #, fuzzy, kde-format
 msgid "Job '%1' focusing train '%2' is complete."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3918
+#: ekos/scheduler/schedulerprocess.cpp:3939
 #, fuzzy, kde-format
 msgid "Warning: job '%1' focusing failed."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3922
+#: ekos/scheduler/schedulerprocess.cpp:3943
 #, fuzzy, kde-format
 msgid "Job '%1' for train '%2' is restarting its focusing procedure."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3927
+#: ekos/scheduler/schedulerprocess.cpp:3948
 #, fuzzy, kde-format
 msgid ""
 "Warning: job '%1' on train '%2' focusing procedure failed, marking aborted."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:3960
+#: ekos/scheduler/schedulerprocess.cpp:3981
 #, fuzzy, kde-format
 msgid "Job '%1' slew is complete."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3966
+#: ekos/scheduler/schedulerprocess.cpp:3987
 #, kde-format
 msgid "Warning: job '%1' slew failed, marking terminated due to errors."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3972
+#: ekos/scheduler/schedulerprocess.cpp:3993
 #, fuzzy, kde-format
 msgid "Warning: job '%1' found not slewing, restarting."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3985
+#: ekos/scheduler/schedulerprocess.cpp:4006
 #, fuzzy, kde-format
 msgid "Job '%1' repositioning is complete."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:3991
+#: ekos/scheduler/schedulerprocess.cpp:4012
 #, kde-format
 msgid ""
 "Warning: job '%1' repositioning failed, marking terminated due to errors."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:3997
+#: ekos/scheduler/schedulerprocess.cpp:4018
 #, fuzzy, kde-format
 msgid "Warning: job '%1' found not repositioning, restarting."
 msgstr "Mandriva Online"
 
-#: ekos/scheduler/schedulerprocess.cpp:4011
-#: ekos/scheduler/schedulerprocess.cpp:4022
+#: ekos/scheduler/schedulerprocess.cpp:4032
+#: ekos/scheduler/schedulerprocess.cpp:4043
 #, kde-format
 msgid ""
 "Warning: Mount is parked while scheduler for job '%1' is active. Aborting."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4088
+#: ekos/scheduler/schedulerprocess.cpp:4109
 #, fuzzy, kde-format
 msgid "Safety has improved. Resuming operations."
 msgstr "tidak dapat membuka fail tetapan `%s': %s"
 
-#: ekos/scheduler/schedulerprocess.cpp:4111
+#: ekos/scheduler/schedulerprocess.cpp:4132
 #, kde-format
 msgid "Safety alert detected. Starting soft shutdown procedure in %1 seconds."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4139
+#: ekos/scheduler/schedulerprocess.cpp:4160
 #, kde-format
 msgid ""
 "Observatory scheduled for soft shutdown. Monitoring weather indefinitely "
 "until safety improves."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4141
+#: ekos/scheduler/schedulerprocess.cpp:4162
 #, kde-format
 msgid ""
 "Observatory scheduled for soft shutdown until safety improves or until %1."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4169
+#: ekos/scheduler/schedulerprocess.cpp:4190
 #, fuzzy, kde-format
 msgid "Manual shutdown procedure completed successfully."
 msgstr "Kordinat Bulan"
 
-#: ekos/scheduler/schedulerprocess.cpp:4175
+#: ekos/scheduler/schedulerprocess.cpp:4196
 #, kde-format
 msgid "Manual shutdown procedure terminated due to errors."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4336
+#: ekos/scheduler/schedulerprocess.cpp:4357
 #, fuzzy, kde-format
 msgid ""
 "Sleeping for %1 on simulation clock update until next observation job is "
 "ready..."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:4641
+#: ekos/scheduler/schedulerprocess.cpp:4662
 #, fuzzy, kde-format
 msgid "Warning: job '%1' has inaccessible sequence '%2', marking invalid."
 msgstr "Bandar nama"
 
-#: ekos/scheduler/schedulerprocess.cpp:4726
+#: ekos/scheduler/schedulerprocess.cpp:4747
 #, kde-format
 msgid "Safety monitor initialized with connection string: %1"
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4764
+#: ekos/scheduler/schedulerprocess.cpp:4785
 #, kde-format
 msgid "Unknown error occurred during startup queue execution."
 msgstr ""
 
-#: ekos/scheduler/schedulerprocess.cpp:4767
+#: ekos/scheduler/schedulerprocess.cpp:4788
 #, fuzzy, kde-format
 msgid "Startup Queue Failed"
 msgstr "Tiada katalaluan"
 
-#: ekos/scheduler/schedulerprocess.cpp:4768
+#: ekos/scheduler/schedulerprocess.cpp:4789
 #, kde-format
 msgid ""
 "The scheduler startup queue has failed:\n"
@@ -33949,7 +33969,7 @@ msgstr "Fail tidak dapat dibuka untuk dibaca."
 msgid "Not enough memory for file %1"
 msgstr "Tidak hingga 1"
 
-#: indi/indilistener.cpp:234
+#: indi/indilistener.cpp:235
 #, fuzzy, kde-format
 #| msgid "Server"
 msgid "INDI Server Message"
@@ -34557,12 +34577,12 @@ msgctxt "@title:window"
 msgid "%1 Live Video"
 msgstr "Port tempatan:"
 
-#: indi/streamwg.cpp:396 indi/streamwg.cpp:443
+#: indi/streamwg.cpp:410 indi/streamwg.cpp:457
 #, fuzzy, kde-format
 msgid "Stop recording"
 msgstr "Henti $arahan"
 
-#: indi/streamwg.cpp:401 indi/streamwg.cpp:411
+#: indi/streamwg.cpp:415 indi/streamwg.cpp:425
 #, fuzzy, kde-format
 msgid "Start recording"
 msgstr "Bandar nama"
@@ -85216,43 +85236,43 @@ msgstr "_Jangan Format"
 msgid "Please wait while adding objects..."
 msgstr "hingga hingga."
 
-#: tools/observinglist.cpp:1345 tools/observinglist.cpp:1347
-#: tools/observinglist.cpp:1357
+#: tools/observinglist.cpp:1356 tools/observinglist.cpp:1358
+#: tools/observinglist.cpp:1368
 #, kde-format
 msgid "Customized DSS Download"
 msgstr ""
 
-#: tools/observinglist.cpp:1345
+#: tools/observinglist.cpp:1356
 #, fuzzy, kde-format
 msgid "Specify image width (arcminutes): "
 msgstr "Nyatakan lokasi fail log baru."
 
-#: tools/observinglist.cpp:1348
+#: tools/observinglist.cpp:1359
 #, fuzzy, kde-format
 msgid "Specify image height (arcminutes): "
 msgstr "Nyatakan lokasi fail log baru."
 
-#: tools/observinglist.cpp:1357
+#: tools/observinglist.cpp:1368
 #, fuzzy, kde-format
 msgid "Specify version: "
 msgstr "Nyatakan lokasi fail log baru."
 
-#: tools/observinglist.cpp:1394
+#: tools/observinglist.cpp:1405
 #, fuzzy, kde-format
 msgid "Failed to download DSS/SDSS image."
 msgstr "Gagal untuk muatkan imej \"%1\"\n"
 
-#: tools/observinglist.cpp:1524
+#: tools/observinglist.cpp:1535
 #, kde-format
 msgid "This will delete all saved images. Are you sure you want to do this?"
 msgstr ""
 
-#: tools/observinglist.cpp:1525
+#: tools/observinglist.cpp:1536
 #, fuzzy, kde-format
 msgid "Delete All Images"
 msgstr "Pilih _semua dalam kumpulan"
 
-#: tools/observinglist.cpp:1622
+#: tools/observinglist.cpp:1633
 #, fuzzy, kde-format
 msgid "Image Chooser"
 msgstr "Format imej natif GIMP"
@@ -88262,6 +88282,22 @@ msgstr "Pudar hingga latar belakang"
 #, fuzzy, kde-format
 msgid "Set the color for the background."
 msgstr "Pudar latar belakang?"
+
+#, fuzzy
+#~ msgid "Delay this many seconds before executing pre driver script."
+#~ msgstr "Senggang inci saat antara"
+
+#, fuzzy
+#~ msgid ""
+#~ "Delay this many seconds after executing stopping driver script before "
+#~ "stopping driver."
+#~ msgstr "Senggang inci saat antara"
+
+#, fuzzy
+#~ msgid ""
+#~ "Delay this many seconds after driver stopped before executing stopped "
+#~ "driver script."
+#~ msgstr "Senggang inci saat antara"
 
 #, fuzzy
 #~ msgid ""
