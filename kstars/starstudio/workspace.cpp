@@ -33,6 +33,7 @@
 #include <QWidget>
 
 #include <cmath>
+#include <memory>
 
 namespace
 {
@@ -147,6 +148,25 @@ QString deviceDetailText(const StarStudio::DeviceStatus &device)
     }
 
     return details.join(StarStudio::userText(" - "));
+}
+
+StarStudio::DeviceStatus connectedSimulatorCamera()
+{
+    return
+    {
+        .role = StarStudio::DeviceRole::Camera,
+        .activationState = StarStudio::DeviceActivationState::Connected,
+        .connectionState = StarStudio::DeviceConnectionState::Connected,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = StarStudio::deviceRoleText(StarStudio::DeviceRole::Camera),
+        .stateText = StarStudio::deviceConnectionStateText(StarStudio::DeviceConnectionState::Connected),
+        .driverLabel = StarStudio::userText("Camera simulator"),
+        .sessionId = QStringLiteral("simulator-camera-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = true,
+        .groups = {},
+    };
 }
 
 QFrame *summaryRow(QWidget *parent, const QString &objectName, QStyle::StandardPixmap icon, const QString &title,
@@ -271,6 +291,15 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     preview->setMinimumHeight(captureState.previewMinimumHeight);
     preview->setFrameShape(QFrame::StyledPanel);
 
+    const auto initialPreviewStatus = capturePreviewStatusForDevices(defaultDeviceStatuses());
+    auto *previewStatusLabel = new QLabel(initialPreviewStatus.statusText);
+    previewStatusLabel->setObjectName(QStringLiteral("starStudioCaptureStatusL"));
+    previewStatusLabel->setWordWrap(true);
+
+    auto *lastFrameLabel = new QLabel(userText("No preview frame captured"));
+    lastFrameLabel->setObjectName(QStringLiteral("starStudioLastFrameSummaryL"));
+    lastFrameLabel->setWordWrap(true);
+
     auto *centerStatus = new QLabel(userText("Find target"));
     centerStatus->setObjectName(QStringLiteral("starStudioCenterStatusL"));
 
@@ -285,6 +314,8 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     workspaceLayout->addWidget(workspaceTitle);
     workspaceLayout->addLayout(toolbarLayout);
     workspaceLayout->addWidget(preview, 1);
+    workspaceLayout->addWidget(previewStatusLabel);
+    workspaceLayout->addWidget(lastFrameLabel);
     workspaceLayout->addWidget(captureStatusWidget);
 
     auto *rightPanelScroll = new QScrollArea(root);
@@ -320,6 +351,8 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
 
     const auto devices = defaultDeviceStatuses();
+    auto captureDevices = std::make_shared<QList<DeviceStatus>>(devices);
+    auto lastPreviewFrame = std::make_shared<CaptureFrameSummary>();
     qsizetype connectedDeviceCount = 0;
     qsizetype needsAttentionDeviceCount = 0;
     for (const auto &device : devices)
@@ -691,9 +724,12 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
 
     QObject::connect(connectButton, &QPushButton::clicked, root, [ = ]()
     {
+        *captureDevices = attachOrReplaceDevice(*captureDevices, connectedSimulatorCamera());
+        const auto previewStatus = capturePreviewStatusForDevices(*captureDevices, defaultPreviewRequest(), *lastPreviewFrame);
         connectionState->setText(userText("Simulator equipment connected"));
         summaryLabel->setText(userText("5 connected - ready for target selection"));
         feedbackLabel->setText(userText("Camera, Mount, Imaging Optics, Site, and Guiding simulators are ready."));
+        previewStatusLabel->setText(previewStatus.statusText);
         workflow->setText(userText("Next: find a target, then capture a preview."));
         connectButton->setText(userText("Devices Connected"));
         connectButton->setEnabled(false);
@@ -735,10 +771,33 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
 
     QObject::connect(capturePreview, &QPushButton::clicked, root, [ = ]()
     {
-        preview->setText(
-            userText("Preview frame captured\nStars are visible - focus blur and guiding RMS are shown in Session Setup."));
-        centerStatus->setText(userText("Preview captured"));
-        workflow->setText(userText("Next: adjust focus or start the planned sequence."));
+        const auto readyStatus = capturePreviewStatusForDevices(*captureDevices, defaultPreviewRequest(), *lastPreviewFrame);
+        if (!readyStatus.previewAllowed)
+        {
+            preview->setText(capturePreviewText(readyStatus));
+            previewStatusLabel->setText(readyStatus.statusText);
+            workflow->setText(readyStatus.nextStepText);
+            return;
+        }
+
+        const auto runningStatus = beginPreviewCapture(queuePreviewCapture(readyStatus));
+        const CaptureFrameSummary frame =
+        {
+            .imageId = QStringLiteral("sim-preview-0001"),
+            .targetName = runningStatus.request.targetName,
+            .exposureSeconds = runningStatus.request.exposureSeconds,
+            .summaryText = userText("Stars are visible - focus blur and guiding RMS are shown in Session Setup."),
+        };
+        const auto completedStatus = completePreviewCapture(runningStatus, frame);
+        *lastPreviewFrame = completedStatus.lastFrame;
+        preview->setText(capturePreviewText(completedStatus));
+        previewStatusLabel->setText(completedStatus.statusText);
+        lastFrameLabel->setText(userText("Last frame %1 - %2 s - %3")
+                                .arg(completedStatus.lastFrame.imageId,
+                                     QString::number(completedStatus.lastFrame.exposureSeconds, 'f', 1),
+                                     completedStatus.lastFrame.summaryText));
+        centerStatus->setText(capturePreviewStateText(completedStatus.state));
+        workflow->setText(completedStatus.nextStepText);
     });
 
     QObject::connect(startSequence, &QPushButton::clicked, root, [ = ]()

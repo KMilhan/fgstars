@@ -75,10 +75,10 @@ When a USB task lands:
 
 | ID | Stable Check | Evidence | Update Trigger |
 | --- | --- | --- | --- |
-| SV-40 | Preview capture eligibility depends on a capture-ready camera from the device model | USB-06 capture model test, once added | Capture request changes |
-| SV-41 | Session uncertainty blocks or defers capture without erasing last known camera state | USB-06 capture model test, once added | Capture/session changes |
-| SV-42 | Dependency failure names the blocking device and preserves last-frame metadata when possible | USB-06 capture model test, once added | Capture dependency changes |
-| SV-43 | Capture UI avoids Ekos capture widgets and FITS viewer widgets as product surfaces | Capture boundary scan, once added | Capture UI or adapter changes |
+| SV-40 | Preview capture eligibility depends on a capture-ready camera from the device model | `StarStudioCaptureBoundary` | Capture request changes |
+| SV-41 | Session uncertainty blocks or defers capture without erasing last known camera state | `StarStudioCaptureBoundary` | Capture/session changes |
+| SV-42 | Dependency failure names the blocking device and preserves last-frame metadata when possible | `StarStudioCaptureBoundary` | Capture dependency changes |
+| SV-43 | Capture UI avoids Ekos capture widgets and FITS viewer widgets as product surfaces | `StarStudioCaptureBoundaryIncludes` | Capture UI or adapter changes |
 | SV-44 | Screenshot evidence shows preview, last-frame, and blocked/degraded capture state without reopening legacy UI ownership | `zig build screenshots` plus visual inspection | Capture UI changes |
 
 ## Plan Hygiene

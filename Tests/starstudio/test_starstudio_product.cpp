@@ -46,6 +46,7 @@ class TestStarStudioProduct : public QObject
         void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
         void coreModelsStayStarStudioOwned();
         void deviceModelKeepsPerDeviceActivation();
+        void captureModelUsesDeviceBoundary();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void primaryActionsUpdateShellState();
@@ -257,6 +258,109 @@ void TestStarStudioProduct::deviceModelKeepsPerDeviceActivation()
     QCOMPARE(uncertainSession.last().sessionState, StarStudio::DeviceSessionState::Normal);
 }
 
+void TestStarStudioProduct::captureModelUsesDeviceBoundary()
+{
+    const StarStudio::DeviceStatus camera =
+    {
+        .role = StarStudio::DeviceRole::Camera,
+        .activationState = StarStudio::DeviceActivationState::Connected,
+        .connectionState = StarStudio::DeviceConnectionState::Connected,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = QStringLiteral("Camera"),
+        .stateText = QStringLiteral("Connected"),
+        .driverLabel = QStringLiteral("CCD Simulator"),
+        .sessionId = QStringLiteral("capture-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = true,
+        .groups = {},
+    };
+    const StarStudio::CapturePreviewRequest request =
+    {
+        .targetName = QStringLiteral("M42 Orion Nebula"),
+        .exposureSeconds = 5.0,
+        .gain = 7,
+        .cameraSessionId = {},
+    };
+
+    const auto ready = StarStudio::capturePreviewStatusForDevices({camera}, request);
+    QCOMPARE(ready.state, StarStudio::CapturePreviewState::Ready);
+    QVERIFY(ready.previewAllowed);
+    QCOMPARE(ready.request.cameraSessionId, QStringLiteral("capture-session"));
+
+    const auto queued = StarStudio::queuePreviewCapture(ready);
+    QCOMPARE(queued.state, StarStudio::CapturePreviewState::Pending);
+    QCOMPARE(queued.request.exposureSeconds, 5.0);
+
+    const auto running = StarStudio::beginPreviewCapture(queued);
+    QCOMPARE(running.state, StarStudio::CapturePreviewState::Running);
+    QCOMPARE(running.request.targetName, QStringLiteral("M42 Orion Nebula"));
+
+    const StarStudio::CaptureFrameSummary frame =
+    {
+        .imageId = QStringLiteral("preview-0001"),
+        .targetName = QStringLiteral("M42 Orion Nebula"),
+        .exposureSeconds = 5.0,
+        .summaryText = QStringLiteral("Stars visible with rough focus"),
+    };
+    const auto completed = StarStudio::completePreviewCapture(running, frame);
+    QCOMPARE(completed.state, StarStudio::CapturePreviewState::Completed);
+    QCOMPARE(completed.lastFrame.imageId, QStringLiteral("preview-0001"));
+    QCOMPARE(completed.lastFrame.summaryText, QStringLiteral("Stars visible with rough focus"));
+
+    const auto uncertainCamera = StarStudio::markSessionProblem({camera},
+                                 QStringLiteral("capture-session"),
+                                 QStringLiteral("Server process stopped"));
+    QVERIFY(uncertainCamera.first().captureReady);
+    QCOMPARE(uncertainCamera.first().lastKnownStateText, QStringLiteral("Connected"));
+    const auto blockedBySession = StarStudio::capturePreviewStatusForDevices(uncertainCamera, request, completed.lastFrame);
+    QCOMPARE(blockedBySession.state, StarStudio::CapturePreviewState::Blocked);
+    QVERIFY(!blockedBySession.previewAllowed);
+    QCOMPARE(blockedBySession.lastFrame.imageId, QStringLiteral("preview-0001"));
+
+    const StarStudio::DeviceStatus focuser =
+    {
+        .role = StarStudio::DeviceRole::Focuser,
+        .activationState = StarStudio::DeviceActivationState::Connected,
+        .connectionState = StarStudio::DeviceConnectionState::Connected,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = QStringLiteral("Focuser"),
+        .stateText = QStringLiteral("Connected"),
+        .driverLabel = QStringLiteral("Focus Simulator"),
+        .sessionId = QStringLiteral("focus-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = false,
+        .groups = {},
+    };
+    auto devices = StarStudio::attachOrReplaceDevice({camera}, focuser);
+    devices = StarStudio::failDevice(devices, StarStudio::DeviceRole::Focuser, QStringLiteral("Focus motor stalled"));
+    QCOMPARE(devices.first().activationState, StarStudio::DeviceActivationState::Connected);
+    QVERIFY(devices.first().captureReady);
+
+    const StarStudio::CaptureDependencyProblem focusProblem =
+    {
+        .role = StarStudio::DeviceRole::Focuser,
+        .deviceName = QStringLiteral("Focuser"),
+        .reason = QStringLiteral("Focus motor stalled"),
+    };
+    const auto blockedByFocuser = StarStudio::blockPreviewCaptureForDependency(completed, focusProblem);
+    QCOMPARE(blockedByFocuser.state, StarStudio::CapturePreviewState::Blocked);
+    QCOMPARE(blockedByFocuser.lastFrame.imageId, QStringLiteral("preview-0001"));
+    QVERIFY(blockedByFocuser.statusText.contains(QStringLiteral("Focuser")));
+
+    const StarStudio::CaptureDependencyProblem mountProblem =
+    {
+        .role = StarStudio::DeviceRole::Mount,
+        .deviceName = QStringLiteral("Mount"),
+        .reason = QStringLiteral("Mount stopped tracking"),
+    };
+    const auto failedCapture = StarStudio::failPreviewCapture(completed, mountProblem);
+    QCOMPARE(failedCapture.state, StarStudio::CapturePreviewState::Failed);
+    QCOMPARE(failedCapture.lastFrame.exposureSeconds, 5.0);
+    QCOMPARE(failedCapture.lastFrame.imageId, QStringLiteral("preview-0001"));
+}
+
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
 {
     QTemporaryDir bundleRoot;
@@ -465,6 +569,17 @@ void TestStarStudioProduct::capturesProductShell()
     };
 
     saveShell(QStringLiteral("starstudio-product-shell.png"));
+
+    auto *findTarget = window.findChild<QPushButton *>(QStringLiteral("globalSearchB"));
+    auto *connectDevices = window.findChild<QPushButton *>(QStringLiteral("starStudioConnectDevicesB"));
+    auto *capturePreview = window.findChild<QPushButton *>(QStringLiteral("starStudioCapturePreviewB"));
+    QVERIFY(findTarget != nullptr);
+    QVERIFY(connectDevices != nullptr);
+    QVERIFY(capturePreview != nullptr);
+    findTarget->click();
+    connectDevices->click();
+    capturePreview->click();
+    QTest::qWait(50);
     saveShell(QStringLiteral("starstudio-main-shell.png"));
 
     auto *deviceDetails = window.findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));

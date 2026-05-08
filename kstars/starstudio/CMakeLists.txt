@@ -24,7 +24,7 @@ add_library(starstudio_capture STATIC
     capture.h
 )
 target_include_directories(starstudio_capture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(starstudio_capture PUBLIC Qt::Core starstudio_translation)
+target_link_libraries(starstudio_capture PUBLIC Qt::Core starstudio_devices starstudio_translation)
 
 add_library(starstudio_devices STATIC
     devices.cpp

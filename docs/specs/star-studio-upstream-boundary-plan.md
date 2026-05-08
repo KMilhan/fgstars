@@ -107,6 +107,7 @@ complexity with real screenshots and tests.
 | USB-03 | this commit | Keep legacy KStars/Ekos tests as a skipped default CTest placeholder and make `zig build test` run the Star Studio product gate |
 | USB-04 | this commit | Make `test-legacy` build the opt-in legacy suite before CTest, require the repository-owned Qt prefix needed by the vendored INDI runtime, add the OpenCV video module required by FITS stack headers, and record the remaining upstream/C++26 legacy build blockers |
 | USB-05 | this commit | Add the Star Studio-owned per-device activation/session model, keep later device attach/failure isolated from already usable devices, scan the product source for legacy INDI/Ekos UI ownership leaks, and render the device rows from the boundary model |
+| USB-06 | this commit | Add the Star Studio-owned preview capture request/result model on top of the device boundary, preserve last-frame state across session and dependency failures, scan capture UI ownership, and render preview status from the capture model |
 
 ## USB-01 Classification
 
@@ -309,6 +310,27 @@ through owned state, capture readiness follows the USB-05 device boundary,
 the boundary scan protects the capture ownership line, and the screenshot
 evidence shows a capture-first product path.
 
+## USB-06 Capture Boundary Result
+
+USB-06 adds the first Star Studio-owned preview capture boundary on top of the
+USB-05 device model.
+
+Implemented evidence:
+
+- `CapturePreviewStatus` now represents waiting, ready, pending, running,
+  completed, blocked, and failed preview states.
+- Preview eligibility is derived from a capture-ready camera device with a
+  stable session, not from Ekos capture widgets.
+- Session uncertainty blocks preview requests while preserving the camera's
+  last known state and last-frame metadata.
+- Dependency failures name the blocking device and preserve the last usable
+  frame instead of downgrading the camera.
+- `StarStudioCaptureBoundary` covers preview request, queued/running/completed
+  state, blocked session state, dependency-blocked state, and failed capture
+  state.
+- `StarStudioCaptureBoundaryIncludes` scans the Star Studio capture and
+  workspace sources for direct legacy Ekos/FITS UI ownership leaks.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -316,10 +338,10 @@ USB-04 is no longer about creating a new entry point. USB-03 already added
 entry point against the current upstream-tracked tree and record the first real
 blocker, if any.
 
-USB-05 is complete and USB-06 is the next critical product boundary. Star Studio
-should not regain velocity by editing Ekos or FITS widgets. Capture work must
-move through product-owned service APIs that consume the USB-05 device model
-and can later be used by the C++ shell or an opt-in Zig shell.
+USB-05 and USB-06 are complete. Star Studio should not regain velocity by
+editing Ekos or FITS widgets. Device and capture work must keep moving through
+product-owned service APIs that can later be used by the C++ shell or an
+opt-in Zig shell.
 
 USB-07 remains experimental. It should start only after the service boundaries
 exist and should render against mock, JSON, local socket, or another process
@@ -331,7 +353,6 @@ reviewed side by side.
 
 ## Next Action
 
-Continue with USB-06 by adding the capture request/result model first, then
-wire preview readiness to the USB-05 device state and add the capture boundary
-scan. Keep legacy-source warning fixes separate from Star Studio capture-service
-work so upstream-tracked repairs stay reviewable.
+Continue with USB-07 by adding the opt-in Zig shell experiment against mock or
+process-boundary state. Keep release gates and the C++ Star Studio product
+evidence unchanged while the experiment proves its own screenshots and tests.
