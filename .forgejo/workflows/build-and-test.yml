@@ -13,7 +13,7 @@ defaults:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-26.04
+    runs-on: self-hosted
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
