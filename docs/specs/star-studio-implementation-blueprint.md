@@ -90,6 +90,13 @@ Capture state must consume the device model instead of duplicating it:
 - preview capture can run only from a capture-ready camera
 - capture blocking reasons name the specific missing or failed dependency
 - last-frame metadata remains visible when a later dependency fails
+- recent frames remain reviewable while a new capture is running
+- left/right arrow keys navigate recent frames when the image workspace has
+  focus
+- selected frame and latest frame remain distinct so capture progress or frame
+  arrival does not erase what the user is inspecting
+- drift context is visible near the selected frame without requiring a
+  diagnostic panel
 - Ekos capture widgets and FITS viewer widgets stay outside the product shell
 
 Priority device facts:

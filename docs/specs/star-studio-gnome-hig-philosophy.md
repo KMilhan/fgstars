@@ -37,6 +37,18 @@ The captured image or next preview is the primary object on screen. It receives
 the largest stable area, owns overlays, and stays visible while the user moves
 through target selection, focusing, guiding, and capture.
 
+### Frame Review During Capture
+
+During an exposure, the user cannot inspect the new image yet. The workspace
+should keep previous and recent frames available so the user can compare drift,
+focus, clouds, and framing while the current capture continues.
+
+Left/right arrow keys should move through recent frames when the image
+workspace has focus. A newly arrived frame should update the latest-frame state,
+but it should not steal the selected frame unless the user has chosen to follow
+latest. Capture progress, selected frame, latest frame, and drift context should
+remain visually distinct.
+
 ### Inclusive By Default
 
 Star Studio should avoid making users prove expertise before they can proceed.
