@@ -100,6 +100,7 @@ complexity with real screenshots and tests.
 | USB-01 | this commit | Classify divergence into upstream-tracked KStars/Ekos, legacy tests, Star Studio-owned product code, build-boundary work, and docs/other |
 | USB-02 | this commit | Restore `kstars/ekos/` from `upstream/master` so legacy Ekos UI code remains upstream-trackable |
 | USB-03 | this commit | Keep legacy KStars/Ekos tests as a skipped default CTest placeholder and make `zig build test` run the Star Studio product gate |
+| USB-04 | this commit | Make `test-legacy` build the opt-in legacy suite before CTest, require the repository-owned Qt prefix needed by the vendored INDI runtime, add the OpenCV video module required by FITS stack headers, and record the remaining upstream/C++26 legacy build blockers |
 
 ## USB-01 Classification
 
@@ -129,6 +130,34 @@ To intentionally run legacy tests while tracking upstream, configure with:
 zig build -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy
 ```
 
+## USB-04 Legacy Test Validation
+
+USB-04 validated the opt-in legacy test path with:
+
+```bash
+zig build -Dbuild-dir=.zig-cache/usb04-legacy-tests -Dcmake-args="-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON" test-legacy
+```
+
+Findings:
+
+- `test-legacy` must build the configured legacy tree before invoking CTest;
+  otherwise CTest registers legacy tests but reports them as `Not Run` because
+  the executables do not exist.
+- The legacy all-build path also needs the repository-owned Qt prefix before
+  building the vendored INDI simulator runtime. Without that dependency, INDI
+  links against missing Qt bundled image libraries.
+- The vendored OpenCV surface needs the `video` module because
+  `kstars/fitsviewer/fitsstack.h` includes `opencv2/video/tracking.hpp`.
+- After those entry-point and dependency fixes, the next blocker is upstream
+  legacy C++26 warning-as-error fallout in Ekos/KStars code: duplicate
+  `CAPTURE_TIMEOUT_THRESHOLD` macro definitions between guide and capture
+  headers, and a non-const `SSolver::Parameters::operator==` that becomes
+  ambiguous under C++20-and-newer comparison rewriting.
+
+USB-04 stops at recording those upstream-tracked source blockers. Do not patch
+legacy Ekos/KStars UI or test sources here unless a later task explicitly scopes
+that upstream-tracking repair.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -151,6 +180,5 @@ reviewed side by side.
 
 ## Next Action
 
-Continue with USB-04 only after USB-03 validation stays green. The next change
-should document any legacy-test opt-in gaps found while running
-`FGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON`.
+Continue with USB-05. Keep legacy-source warning fixes separate from Star Studio
+device-service work so upstream-tracked repairs stay reviewable.

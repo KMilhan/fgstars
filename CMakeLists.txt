@@ -1196,7 +1196,7 @@ if(KSTARS_USE_VENDORED_OPENCV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/opencv
     set(OPENGL_LIBRARIES "")
     set(GLX_LIBRARIES "")
     set(LAPACK_LIBRARIES "")
-    set(BUILD_LIST "core,imgproc,imgcodecs,calib3d,photo" CACHE STRING "Build only the OpenCV modules Star Studio needs" FORCE)
+    set(BUILD_LIST "core,imgproc,imgcodecs,calib3d,photo,video" CACHE STRING "Build only the OpenCV modules Star Studio needs" FORCE)
     set(OPENCV_ENABLE_NONFREE OFF CACHE BOOL "Disable non-free OpenCV algorithms" FORCE)
     set(OPENCV_WARNINGS_ARE_ERRORS ON CACHE BOOL "Treat vendored OpenCV warnings as errors" FORCE)
     set(OPENCV_LAPACK_DISABLE_MKL ON CACHE BOOL "Disable vendored OpenCV MKL detection" FORCE)
@@ -1239,6 +1239,7 @@ if(KSTARS_USE_VENDORED_OPENCV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/opencv
         "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/imgcodecs/include"
         "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/calib3d/include"
         "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/photo/include"
+        "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/video/include"
         "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/flann/include"
         "${CMAKE_SOURCE_DIR}/third_party/opencv/modules/features2d/include")
     set(OpenCV_LIBS
@@ -1248,7 +1249,8 @@ if(KSTARS_USE_VENDORED_OPENCV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/opencv
         opencv_flann
         opencv_features2d
         opencv_calib3d
-        opencv_photo)
+        opencv_photo
+        opencv_video)
     set(OpenCV_LIBRARIES ${OpenCV_LIBS})
     foreach(KSTARS_OPENCV_TARGET ${OpenCV_LIBS})
         if(TARGET ${KSTARS_OPENCV_TARGET})

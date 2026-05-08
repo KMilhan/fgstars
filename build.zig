@@ -62,14 +62,6 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run Star Studio from the Zig install prefix");
     run_step.dependOn(&run_cmd.step);
 
-    const legacy_test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "ctest --test-dir \"{s}\" --output-on-failure {s}",
-        .{ build_dir, ctest_args },
-    ) });
-    legacy_test_cmd.step.dependOn(&cmake_build_cmd.step);
-    const legacy_test_step = b.step("test-legacy", "Run the opt-in upstream-tracked KStars CTest suite");
-    legacy_test_step.dependOn(&legacy_test_cmd.step);
-
     const ui_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "BUILD_DIR=\"{s}\" scripts/eval_starstudio_acceptance.sh",
         .{build_dir},
@@ -121,6 +113,21 @@ pub fn build(b: *std.Build) void {
     const qt_prefix_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_qt_prefix.sh", ".zig-cache/qt-build", ".zig-cache/qt-prefix", ".zig-cache/qt-src" });
     qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
     indi_runtime_cmd.step.dependOn(&qt_prefix_cmd.step);
+
+    const legacy_test_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --build \"{s}\" -- -j\"$(nproc)\"",
+        .{build_dir},
+    ) });
+    legacy_test_build_cmd.step.dependOn(&configure_cmd.step);
+    legacy_test_build_cmd.step.dependOn(&qt_prefix_cmd.step);
+    const legacy_test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "ctest --test-dir \"{s}\" --output-on-failure {s}",
+        .{ build_dir, ctest_args },
+    ) });
+    legacy_test_cmd.step.dependOn(&legacy_test_build_cmd.step);
+    const legacy_test_step = b.step("test-legacy", "Run the opt-in upstream-tracked KStars CTest suite");
+    legacy_test_step.dependOn(&legacy_test_cmd.step);
+
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });
