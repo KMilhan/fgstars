@@ -101,6 +101,7 @@ complexity with real screenshots and tests.
 | USB-02 | this commit | Restore `kstars/ekos/` from `upstream/master` so legacy Ekos UI code remains upstream-trackable |
 | USB-03 | this commit | Keep legacy KStars/Ekos tests as a skipped default CTest placeholder and make `zig build test` run the Star Studio product gate |
 | USB-04 | this commit | Make `test-legacy` build the opt-in legacy suite before CTest, require the repository-owned Qt prefix needed by the vendored INDI runtime, add the OpenCV video module required by FITS stack headers, and record the remaining upstream/C++26 legacy build blockers |
+| USB-05 | this commit | Add the Star Studio-owned per-device activation/session model, keep later device attach/failure isolated from already usable devices, scan the product source for legacy INDI/Ekos UI ownership leaks, and render the device rows from the boundary model |
 
 ## USB-01 Classification
 
@@ -216,6 +217,34 @@ USB-05 is complete when the product can render useful device status from the
 new boundary, later device attachment does not disturb already-running devices,
 the boundary scan protects that ownership line, and the default Star Studio
 gate remains green.
+
+## USB-05 Device Boundary Result
+
+USB-05 adds the first Star Studio-owned device boundary without changing the
+legacy INDI GUI into the product surface.
+
+Implemented evidence:
+
+- `DeviceStatus` now carries per-device activation state, connection state,
+  session uncertainty, driver/session labels, capture readiness, and grouped
+  property summaries.
+- `attachOrReplaceDevice()` adds or replaces one device role at a time, so
+  adding a focuser after a camera is usable does not restart or reset the
+  camera entry.
+- `failDevice()` marks only the failed device as failed/problem and clears only
+  that device's capture readiness.
+- `markSessionProblem()` represents shared process loss as session uncertainty,
+  preserving each matching device's activation, connection, capture-ready, and
+  last-known state fields.
+- `StarStudioDevices` covers a connected camera plus later focuser attach and
+  focuser failure isolation.
+- `StarStudioDeviceBoundaryIncludes` scans `kstars/starstudio/**` for direct
+  legacy INDI GUI, Ekos widget, KStars UI, and FITS UI ownership leaks.
+- The workspace device list now renders from `defaultDeviceStatuses()` instead
+  of hardcoded UI rows.
+- `zig build screenshots` now captures product-owned shell, main-shell,
+  device-detail, and simulator PNGs from `Tests/starstudio` instead of
+  depending on disabled legacy KStars UI binaries.
 
 ## USB-06 Capture Boundary Validation Plan
 

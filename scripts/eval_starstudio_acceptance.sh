@@ -7,7 +7,7 @@ REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BUILD_DIR=${BUILD_DIR:-"${REPO_ROOT}/build-tests"}
 ACCEPTANCE_BUILD_DIR=${STARSTUDIO_ACCEPTANCE_BUILD_DIR:-"${REPO_ROOT}/.zig-cache/starstudio-acceptance-makefiles"}
 
-STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|StarStudioSettings|StarStudioFeedback|StarStudioAssets|StarStudioCoreSplit)$'
+STARSTUDIO_REGEX='^(TestStarStudioProductBoundary|StarStudioSettings|StarStudioFeedback|StarStudioAssets|StarStudioCoreSplit|StarStudioDevices|StarStudioDeviceBoundaryIncludes)$'
 STARSTUDIO_UI_FOREGROUND=${STARSTUDIO_UI_FOREGROUND:-0}
 STARSTUDIO_UI_PRIVATE_DBUS=${STARSTUDIO_UI_PRIVATE_DBUS:-0}
 STARSTUDIO_UI_SCREEN=${STARSTUDIO_UI_SCREEN:-1920x1200x24}

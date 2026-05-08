@@ -7,7 +7,7 @@ REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BUILD_DIR=${STARSTUDIO_SCREENSHOT_BUILD_DIR:-"${REPO_ROOT}/.zig-cache/starstudio-screenshots-makefiles"}
 OUTPUT_DIR=${STARSTUDIO_SCREENSHOT_OUTPUT_DIR:-"${REPO_ROOT}/.artifacts/starstudio-screenshots/$(date +%Y%m%d-%H%M%S)"}
 STARSTUDIO_SCREENSHOT_SCREEN=${STARSTUDIO_SCREENSHOT_SCREEN:-1920x1200x24}
-SCREENSHOT_TEST_REGEX='^(TestStarStudioProductBoundary|TestStarStudioDevelopmentScreenshots)$'
+SCREENSHOT_TEST_REGEX='^TestStarStudioProductBoundary$'
 
 if [[ -z "${STARSTUDIO_SCREENSHOT_FOREGROUND+x}" ]]; then
     if [[ -n "${DISPLAY:-}" ]]; then
@@ -37,7 +37,6 @@ cmake -S "${REPO_ROOT}" -B "${BUILD_DIR}" -G "Unix Makefiles" \
 
 cmake --build "${BUILD_DIR}" --target \
     test_starstudio_product \
-    test_starstudio_targetfinder \
     starstudio \
     -- -j"$(nproc)"
 

@@ -6,6 +6,10 @@ add_test(NAME StarStudioSettings COMMAND test_starstudio_product settingsPersist
 add_test(NAME StarStudioFeedback COMMAND test_starstudio_product feedbackUsesStarStudioLanguage)
 add_test(NAME StarStudioAssets COMMAND test_starstudio_product catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch)
 add_test(NAME StarStudioCoreSplit COMMAND test_starstudio_product coreModelsStayStarStudioOwned)
+add_test(NAME StarStudioDevices COMMAND test_starstudio_product deviceModelKeepsPerDeviceActivation)
+add_test(NAME StarStudioDeviceBoundaryIncludes
+    COMMAND bash "${CMAKE_SOURCE_DIR}/tools/eval_starstudio_device_boundary.sh" "${CMAKE_SOURCE_DIR}"
+)
 set_tests_properties(TestStarStudioProductBoundary PROPERTIES
     LABELS "star-studio;product;ui;ux"
     TIMEOUT 120
@@ -28,5 +32,13 @@ set_tests_properties(StarStudioAssets PROPERTIES
 )
 set_tests_properties(StarStudioCoreSplit PROPERTIES
     LABELS "star-studio;core"
+    TIMEOUT 120
+)
+set_tests_properties(StarStudioDevices PROPERTIES
+    LABELS "star-studio;devices"
+    TIMEOUT 120
+)
+set_tests_properties(StarStudioDeviceBoundaryIncludes PROPERTIES
+    LABELS "star-studio;devices;boundary"
     TIMEOUT 120
 )

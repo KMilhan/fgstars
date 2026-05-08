@@ -45,6 +45,7 @@ class TestStarStudioProduct : public QObject
         void usesNativeGnomeIntegration();
         void catalogRuntimeManagerKeepsDownloadsOutOfFirstLaunch();
         void coreModelsStayStarStudioOwned();
+        void deviceModelKeepsPerDeviceActivation();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void primaryActionsUpdateShellState();
@@ -168,11 +169,92 @@ void TestStarStudioProduct::coreModelsStayStarStudioOwned()
     const auto devices = StarStudio::defaultDeviceStatuses();
     QCOMPARE(devices.size(), 3);
     QCOMPARE(devices.first().displayName, QStringLiteral("Camera"));
+    QCOMPARE(devices.first().activationState, StarStudio::DeviceActivationState::Available);
     QVERIFY(devices.last().stateText.contains(QStringLiteral("User setting")));
 
     const auto site = StarStudio::defaultSiteStatus();
     QCOMPARE(site.source, StarStudio::SiteSource::UserSetting);
     QVERIFY(StarStudio::siteStatusText(site).contains(QStringLiteral("Site:")));
+}
+
+void TestStarStudioProduct::deviceModelKeepsPerDeviceActivation()
+{
+    const StarStudio::DeviceStatus camera =
+    {
+        .role = StarStudio::DeviceRole::Camera,
+        .activationState = StarStudio::DeviceActivationState::Connected,
+        .connectionState = StarStudio::DeviceConnectionState::Connected,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = QStringLiteral("Camera"),
+        .stateText = QStringLiteral("Connected"),
+        .driverLabel = QStringLiteral("CCD Simulator"),
+        .sessionId = QStringLiteral("capture-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = true,
+        .groups =
+        {
+            {
+                .label = QStringLiteral("Capture"),
+                .properties =
+                {
+                    {
+                        .label = QStringLiteral("Preview"),
+                        .value = QStringLiteral("Ready"),
+                        .state = StarStudio::DeviceConnectionState::Connected,
+                    },
+                },
+            },
+        },
+    };
+
+    const StarStudio::DeviceStatus focuser =
+    {
+        .role = StarStudio::DeviceRole::Focuser,
+        .activationState = StarStudio::DeviceActivationState::Starting,
+        .connectionState = StarStudio::DeviceConnectionState::Desired,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = QStringLiteral("Focuser"),
+        .stateText = QStringLiteral("Starting"),
+        .driverLabel = QStringLiteral("Focus Simulator"),
+        .sessionId = QStringLiteral("focus-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = false,
+        .groups = {},
+    };
+
+    auto devices = StarStudio::attachOrReplaceDevice({}, camera);
+    devices = StarStudio::attachOrReplaceDevice(devices, focuser);
+    QCOMPARE(devices.size(), 2);
+    QCOMPARE(devices.first().role, StarStudio::DeviceRole::Camera);
+    QCOMPARE(devices.first().activationState, StarStudio::DeviceActivationState::Connected);
+    QCOMPARE(devices.first().connectionState, StarStudio::DeviceConnectionState::Connected);
+    QCOMPARE(devices.first().sessionId, QStringLiteral("capture-session"));
+    QVERIFY(devices.first().captureReady);
+    QCOMPARE(devices.last().activationState, StarStudio::DeviceActivationState::Starting);
+
+    const auto failedFocuser = StarStudio::failDevice(devices, StarStudio::DeviceRole::Focuser,
+                               QStringLiteral("Focus motor did not answer"));
+    QCOMPARE(failedFocuser.first().role, StarStudio::DeviceRole::Camera);
+    QCOMPARE(failedFocuser.first().activationState, StarStudio::DeviceActivationState::Connected);
+    QCOMPARE(failedFocuser.first().connectionState, StarStudio::DeviceConnectionState::Connected);
+    QCOMPARE(failedFocuser.first().sessionId, QStringLiteral("capture-session"));
+    QVERIFY(failedFocuser.first().captureReady);
+    QCOMPARE(failedFocuser.last().activationState, StarStudio::DeviceActivationState::Failed);
+    QCOMPARE(failedFocuser.last().connectionState, StarStudio::DeviceConnectionState::Problem);
+    QVERIFY(failedFocuser.last().stateText.contains(QStringLiteral("Focus motor")));
+
+    const auto uncertainSession = StarStudio::markSessionProblem(
+                                      failedFocuser,
+                                      QStringLiteral("capture-session"),
+                                      QStringLiteral("Server process stopped"));
+    QCOMPARE(uncertainSession.first().sessionState, StarStudio::DeviceSessionState::Uncertain);
+    QCOMPARE(uncertainSession.first().activationState, StarStudio::DeviceActivationState::Connected);
+    QCOMPARE(uncertainSession.first().connectionState, StarStudio::DeviceConnectionState::Connected);
+    QCOMPARE(uncertainSession.first().lastKnownStateText, QStringLiteral("Connected"));
+    QVERIFY(uncertainSession.first().captureReady);
+    QCOMPARE(uncertainSession.last().sessionState, StarStudio::DeviceSessionState::Normal);
 }
 
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
@@ -368,16 +450,34 @@ void TestStarStudioProduct::exposesDeviceConnectionSurface()
 void TestStarStudioProduct::capturesProductShell()
 {
     StarStudio::ShellWindow window;
+    window.resize(1280, 860);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     const auto artifactDir = QStringLiteral("Tests/starstudio/.artifacts/starstudio-product");
     QVERIFY(QDir().mkpath(artifactDir));
 
-    const auto screenshotPath = artifactDir + QStringLiteral("/starstudio-product-shell.png");
-    const auto pixmap = window.grab();
-    QVERIFY(!pixmap.isNull());
-    QVERIFY(pixmap.save(screenshotPath));
+    const auto saveShell = [&window, &artifactDir](const QString & fileName)
+    {
+        const auto pixmap = window.grab();
+        QVERIFY(!pixmap.isNull());
+        QVERIFY(pixmap.save(artifactDir + QLatin1Char('/') + fileName));
+    };
+
+    saveShell(QStringLiteral("starstudio-product-shell.png"));
+    saveShell(QStringLiteral("starstudio-main-shell.png"));
+
+    auto *deviceDetails = window.findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
+    QVERIFY(deviceDetails != nullptr);
+    deviceDetails->click();
+    QTest::qWait(50);
+    saveShell(QStringLiteral("starstudio-device-detail.png"));
+
+    auto *advanced = window.findChild<QPushButton *>(QStringLiteral("advancedEkosB"));
+    QVERIFY(advanced != nullptr);
+    advanced->click();
+    QTest::qWait(50);
+    saveShell(QStringLiteral("starstudio-simulator.png"));
 }
 
 int main(int argc, char *argv[])

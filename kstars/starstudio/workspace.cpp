@@ -28,6 +28,7 @@
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QStyle>
+#include <QStringList>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -105,6 +106,47 @@ QFrame *deviceRow(QWidget *parent, QStyle::StandardPixmap icon, const QString &n
     layout->addLayout(textLayout, 1);
     layout->addWidget(stateLabel);
     return row;
+}
+
+QStyle::StandardPixmap deviceIcon(StarStudio::DeviceRole role)
+{
+    switch (role)
+    {
+        case StarStudio::DeviceRole::Camera:
+            return QStyle::SP_ComputerIcon;
+        case StarStudio::DeviceRole::Mount:
+            return QStyle::SP_DriveNetIcon;
+        case StarStudio::DeviceRole::Focuser:
+        case StarStudio::DeviceRole::FilterWheel:
+            return QStyle::SP_FileDialogDetailedView;
+        case StarStudio::DeviceRole::Auxiliary:
+            return QStyle::SP_DialogApplyButton;
+        case StarStudio::DeviceRole::Site:
+            return QStyle::SP_DirHomeIcon;
+    }
+
+    return QStyle::SP_ComputerIcon;
+}
+
+QString deviceDetailText(const StarStudio::DeviceStatus &device)
+{
+    QStringList details;
+    if (!device.driverLabel.isEmpty())
+    {
+        details << device.driverLabel;
+    }
+
+    details << StarStudio::deviceActivationStateText(device.activationState);
+    if (!device.sessionId.isEmpty())
+    {
+        details << StarStudio::userText("session %1").arg(device.sessionId);
+    }
+    if (device.sessionState == StarStudio::DeviceSessionState::Uncertain)
+    {
+        details << StarStudio::deviceSessionStateText(device.sessionState);
+    }
+
+    return details.join(StarStudio::userText(" - "));
 }
 
 QFrame *summaryRow(QWidget *parent, const QString &objectName, QStyle::StandardPixmap icon, const QString &title,
@@ -277,7 +319,25 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     auto *profileLabel = panelLabel(devicePreference.name);
     profileLabel->setObjectName(QStringLiteral("starStudioDeviceProfileLabelL"));
 
-    auto *summaryLabel = panelLabel(StarStudio::userText("0 connected - 3 need attention - 3 saved"));
+    const auto devices = defaultDeviceStatuses();
+    qsizetype connectedDeviceCount = 0;
+    qsizetype needsAttentionDeviceCount = 0;
+    for (const auto &device : devices)
+    {
+        if (device.connectionState == DeviceConnectionState::Connected)
+        {
+            ++connectedDeviceCount;
+        }
+        if (device.connectionState != DeviceConnectionState::Connected)
+        {
+            ++needsAttentionDeviceCount;
+        }
+    }
+
+    auto *summaryLabel = panelLabel(StarStudio::userText("%1 connected - %2 need attention - %3 saved")
+                                    .arg(connectedDeviceCount)
+                                    .arg(needsAttentionDeviceCount)
+                                    .arg(devices.size()));
     summaryLabel->setObjectName(QStringLiteral("starStudioDeviceSummaryL"));
 
     auto *connectButton = new QPushButton(StarStudio::userText("Connect Devices"));
@@ -312,13 +372,14 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     auto *deviceLayout = new QVBoxLayout(deviceListWidget);
     deviceLayout->setContentsMargins(0, 0, 0, 0);
     deviceLayout->setSpacing(6);
-    deviceLayout->addWidget(deviceRow(deviceListWidget, QStyle::SP_ComputerIcon, userText("Camera"),
-                                      userText("Needs attention"), userText("Ready to choose a saved camera.")));
-    deviceLayout->addWidget(deviceRow(deviceListWidget, QStyle::SP_DriveNetIcon, userText("Mount"),
-                                      userText("Needs attention"), userText("Tracking unavailable until devices connect.")));
-    deviceLayout->addWidget(deviceRow(deviceListWidget, QStyle::SP_DirHomeIcon, userText("Site"),
-                                      siteSourceText(defaultSiteStatus().source),
-                                      userText("User setting will be used for local time and visibility.")));
+    for (const auto &device : devices)
+    {
+        deviceLayout->addWidget(deviceRow(deviceListWidget,
+                                          deviceIcon(device.role),
+                                          device.displayName,
+                                          device.stateText,
+                                          deviceDetailText(device)));
+    }
     deviceLayout->addStretch(1);
     deviceListScroll->setWidget(deviceListWidget);
 
@@ -513,7 +574,8 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     controlsLayout->addWidget(tracking, 5, 0, 1, 2);
     controlsLayout->addWidget(mountMode, 5, 2, 1, 2);
     controlsLayout->addWidget(mountStatus, 6, 0, 1, 4);
-    controlsLayout->addWidget(sectionLabel(userText("Imaging Optics"), QStringLiteral("essentialSimulatorTrainControlsSectionL")),
+    controlsLayout->addWidget(sectionLabel(userText("Imaging Optics"),
+                                           QStringLiteral("essentialSimulatorTrainControlsSectionL")),
                               7, 0, 1, 4);
     controlsLayout->addWidget(train, 8, 0, 1, 4);
     controlsLayout->addWidget(trainStatus, 9, 0, 1, 4);
@@ -521,7 +583,8 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     controlsLayout->addWidget(siteState, 10, 2, 1, 2);
     controlsLayout->addWidget(siteFix, 11, 0, 1, 4);
     controlsLayout->addWidget(siteStatus, 12, 0, 1, 4);
-    controlsLayout->addWidget(sectionLabel(userText("Guiding"), QStringLiteral("essentialSimulatorGuideSectionL")), 13, 0, 1, 2);
+    controlsLayout->addWidget(sectionLabel(userText("Guiding"), QStringLiteral("essentialSimulatorGuideSectionL")), 13, 0, 1,
+                              2);
     controlsLayout->addWidget(guideState, 13, 2, 1, 2);
     controlsLayout->addWidget(guide, 14, 0, 1, 2);
     controlsLayout->addWidget(guideMode, 14, 2, 1, 2);
@@ -530,7 +593,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
 
     QObject::connect(simulatorControlsButton, &QPushButton::toggled, simulatorControls, &QWidget::setVisible);
 
-    const auto refreshSimulator = [=]()
+    const auto refreshSimulator = [ = ]()
     {
         const double targetTemperature = targetTemp->value();
         const bool coolerEnabled = cooler->isChecked();
@@ -626,7 +689,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
     rightLayout->addStretch(1);
     rightPanelScroll->setWidget(rightLayoutWidget);
 
-    QObject::connect(connectButton, &QPushButton::clicked, root, [=]()
+    QObject::connect(connectButton, &QPushButton::clicked, root, [ = ]()
     {
         connectionState->setText(userText("Simulator equipment connected"));
         summaryLabel->setText(userText("5 connected - ready for target selection"));
@@ -636,7 +699,7 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
         connectButton->setEnabled(false);
     });
 
-    QObject::connect(findTarget, &QPushButton::clicked, root, [=]()
+    QObject::connect(findTarget, &QPushButton::clicked, root, [ = ]()
     {
         targetStatus->setText(userText("Target selected: M42 Orion Nebula"));
         centerStatus->setText(userText("Ready to center target"));
@@ -650,60 +713,61 @@ QWidget *createWorkspaceWidget(const DeviceListPreference &devicePreference)
         startSequence->setEnabled(true);
     });
 
-    QObject::connect(goToTarget, &QPushButton::clicked, root, [=]()
+    QObject::connect(goToTarget, &QPushButton::clicked, root, [ = ]()
     {
         centerStatus->setText(userText("Mount going to M42 Orion Nebula"));
         mountMode->setCurrentText(userText("Go To"));
         workflow->setText(userText("Next: center the target with a solve frame."));
     });
 
-    QObject::connect(centerTarget, &QPushButton::clicked, root, [=]()
+    QObject::connect(centerTarget, &QPushButton::clicked, root, [ = ]()
     {
         centerStatus->setText(userText("Target centered"));
         preview->setText(userText("Solved preview frame\nM42 Orion Nebula centered in the image workspace."));
         workflow->setText(userText("Next: capture a preview or add the target to the plan."));
     });
 
-    QObject::connect(planTarget, &QPushButton::clicked, root, [=]()
+    QObject::connect(planTarget, &QPushButton::clicked, root, [ = ]()
     {
         workflow->setText(userText("Plan ready: M42 Orion Nebula preview sequence queued."));
         feedbackLabel->setText(userText("The simulator target was added to the current imaging plan."));
     });
 
-    QObject::connect(capturePreview, &QPushButton::clicked, root, [=]()
+    QObject::connect(capturePreview, &QPushButton::clicked, root, [ = ]()
     {
-        preview->setText(userText("Preview frame captured\nStars are visible - focus blur and guiding RMS are shown in Session Setup."));
+        preview->setText(
+            userText("Preview frame captured\nStars are visible - focus blur and guiding RMS are shown in Session Setup."));
         centerStatus->setText(userText("Preview captured"));
         workflow->setText(userText("Next: adjust focus or start the planned sequence."));
     });
 
-    QObject::connect(startSequence, &QPushButton::clicked, root, [=]()
+    QObject::connect(startSequence, &QPushButton::clicked, root, [ = ]()
     {
         preview->setText(userText("Sequence running\nCapturing simulator light frames for M42 Orion Nebula."));
         centerStatus->setText(userText("Sequence running"));
         workflow->setText(userText("Next: monitor guiding and review captured frames."));
     });
 
-    QObject::connect(openSkyMap, &QPushButton::clicked, root, [=]()
+    QObject::connect(openSkyMap, &QPushButton::clicked, root, [ = ]()
     {
         centerStatus->setText(userText("Star Map opened as a secondary target view"));
         feedbackLabel->setText(userText("The image workspace stays primary while the Star Map supports target selection."));
     });
 
-    QObject::connect(addButton, &QPushButton::clicked, root, [=]()
+    QObject::connect(addButton, &QPushButton::clicked, root, [ = ]()
     {
         openDeviceDetails->setChecked(true);
         feedbackLabel->setText(userText("Device list draft created from the simulator defaults."));
         workflow->setText(userText("Next: review device details or connect devices."));
     });
 
-    QObject::connect(editButton, &QPushButton::clicked, root, [=]()
+    QObject::connect(editButton, &QPushButton::clicked, root, [ = ]()
     {
         openDeviceDetails->setChecked(true);
         feedbackLabel->setText(userText("Saved device list details are ready to edit in Star Studio."));
     });
 
-    QObject::connect(advanced, &QPushButton::toggled, root, [=](bool checked)
+    QObject::connect(advanced, &QPushButton::toggled, root, [ = ](bool checked)
     {
         openDeviceDetails->setChecked(checked);
         simulatorControlsButton->setChecked(checked);
