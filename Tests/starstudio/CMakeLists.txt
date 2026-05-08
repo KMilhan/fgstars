@@ -1,5 +1,5 @@
 add_executable(test_starstudio_product test_starstudio_product.cpp)
-target_link_libraries(test_starstudio_product Qt6::Test starstudio_assets starstudio_astro starstudio_capture starstudio_devices starstudio_feedback starstudio_runtime starstudio_settings starstudio_shell starstudio_style)
+target_link_libraries(test_starstudio_product Qt6::Test starstudio_assets starstudio_astro starstudio_boundary_state starstudio_capture starstudio_devices starstudio_feedback starstudio_runtime starstudio_settings starstudio_shell starstudio_style)
 
 add_test(NAME TestStarStudioProductBoundary COMMAND test_starstudio_product)
 add_test(NAME StarStudioSettings COMMAND test_starstudio_product settingsPersistAcrossTwoLaunches)
@@ -8,11 +8,15 @@ add_test(NAME StarStudioAssets COMMAND test_starstudio_product catalogRuntimeMan
 add_test(NAME StarStudioCoreSplit COMMAND test_starstudio_product coreModelsStayStarStudioOwned)
 add_test(NAME StarStudioDevices COMMAND test_starstudio_product deviceModelKeepsPerDeviceActivation)
 add_test(NAME StarStudioCaptureBoundary COMMAND test_starstudio_product captureModelUsesDeviceBoundary)
+add_test(NAME StarStudioProcessBoundaryContract COMMAND test_starstudio_product serializesDeviceAndCaptureStateAcrossProcessBoundary)
 add_test(NAME StarStudioDeviceBoundaryIncludes
     COMMAND bash "${CMAKE_SOURCE_DIR}/tools/eval_starstudio_device_boundary.sh" "${CMAKE_SOURCE_DIR}"
 )
 add_test(NAME StarStudioCaptureBoundaryIncludes
     COMMAND bash "${CMAKE_SOURCE_DIR}/tools/eval_starstudio_capture_boundary.sh" "${CMAKE_SOURCE_DIR}"
+)
+add_test(NAME StarStudioProcessBoundaryContractIncludes
+    COMMAND bash "${CMAKE_SOURCE_DIR}/tools/eval_starstudio_process_boundary_contract.sh" "${CMAKE_SOURCE_DIR}"
 )
 set_tests_properties(TestStarStudioProductBoundary PROPERTIES
     LABELS "star-studio;product;ui;ux"
@@ -46,11 +50,19 @@ set_tests_properties(StarStudioCaptureBoundary PROPERTIES
     LABELS "star-studio;capture"
     TIMEOUT 120
 )
+set_tests_properties(StarStudioProcessBoundaryContract PROPERTIES
+    LABELS "star-studio;process;boundary"
+    TIMEOUT 120
+)
 set_tests_properties(StarStudioDeviceBoundaryIncludes PROPERTIES
     LABELS "star-studio;devices;boundary"
     TIMEOUT 120
 )
 set_tests_properties(StarStudioCaptureBoundaryIncludes PROPERTIES
     LABELS "star-studio;capture;boundary"
+    TIMEOUT 120
+)
+set_tests_properties(StarStudioProcessBoundaryContractIncludes PROPERTIES
+    LABELS "star-studio;process;boundary"
     TIMEOUT 120
 )

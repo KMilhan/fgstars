@@ -128,6 +128,19 @@ pub fn build(b: *std.Build) void {
     const legacy_test_step = b.step("test-legacy", "Run the opt-in upstream-tracked KStars CTest suite");
     legacy_test_step.dependOn(&legacy_test_cmd.step);
 
+    const process_boundary_contract_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "cmake --build \"{s}\" --target test_starstudio_product -- -j\"$(nproc)\"",
+        .{build_dir},
+    ) });
+    process_boundary_contract_build_cmd.step.dependOn(&configure_cmd.step);
+    const process_boundary_contract_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
+        "ctest --test-dir \"{s}\" --output-on-failure -R 'StarStudioProcessBoundaryContract'",
+        .{build_dir},
+    ) });
+    process_boundary_contract_cmd.step.dependOn(&process_boundary_contract_build_cmd.step);
+    const process_boundary_contract_step = b.step("process-boundary-contract", "Verify the Star Studio process-boundary state contract");
+    process_boundary_contract_step.dependOn(&process_boundary_contract_cmd.step);
+
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
     const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });

@@ -151,6 +151,7 @@ whether the Zig shell is a replacement candidate.
 | USB-05 | this commit | Add the Star Studio-owned per-device activation/session model, keep later device attach/failure isolated from already usable devices, scan the product source for legacy INDI/Ekos UI ownership leaks, and render the device rows from the boundary model |
 | USB-06 | this commit | Add the Star Studio-owned preview capture request/result model on top of the device boundary, preserve last-frame state across session and dependency failures, scan capture UI ownership, and render preview status from the capture model |
 | USB-07-GROOM | this commit | Split the remaining Zig experiment work into process-boundary state, opt-in build, renderer, screenshot, boundary-scan, evidence-comparison, and replacement-candidate tickets |
+| USB-07A | this commit | Add the Star Studio process-boundary state snapshot and compact JSON payload for device and capture preview state, plus a focused CTest, boundary scan, and `zig build process-boundary-contract` gate |
 
 ## USB-01 Classification
 
@@ -374,6 +375,59 @@ Implemented evidence:
 - `StarStudioCaptureBoundaryIncludes` scans the Star Studio capture and
   workspace sources for direct legacy Ekos/FITS UI ownership leaks.
 
+## USB-07A Process Boundary State Contract
+
+Validation plan:
+
+1. Keep the contract on Star Studio-owned value state:
+
+   - `DeviceStatus`
+   - `CapturePreviewStatus`
+
+2. Convert those models into process-boundary snapshots instead of exposing
+   widgets, KStars objects, Ekos objects, FITS objects, legacy INDI GUI objects,
+   or owning pointers.
+3. Serialize the snapshot as a compact JSON payload with an explicit schema:
+
+   ```text
+   starstudio.process-boundary-state.v1
+   ```
+
+4. Prove that session uncertainty, camera readiness, blocking dependency text,
+   and last-frame metadata survive the process-boundary conversion.
+5. Run the focused contract gate:
+
+   ```bash
+   zig build process-boundary-contract
+   ```
+
+6. Run the boundary scan directly when the contract or future Zig experiment
+   sources change:
+
+   ```bash
+   bash tools/eval_starstudio_process_boundary_contract.sh .
+   ```
+
+Non-goals:
+
+- Do not add `starstudio-zig` or a new GUI binary.
+- Do not expose `DeviceStatus::groups` as the process-boundary contract.
+- Do not introduce a C ABI, Qt object ownership, or direct KStars/Ekos/FITS/INDI
+  GUI ownership.
+- Do not replace the C++ Star Studio product gate or screenshot artifacts.
+
+Implemented evidence:
+
+- `ProcessBoundaryState` flattens USB-05 device state and USB-06 capture preview
+  state into a process-boundary snapshot.
+- `processBoundaryStateJson()` emits the `starstudio.process-boundary-state.v1`
+  JSON payload for a later mock, local socket, or Zig renderer.
+- `StarStudioProcessBoundaryContract` verifies uncertain camera sessions,
+  preserved last-frame metadata, blocking dependency reasons, and omission of
+  UI property groups from the payload.
+- `StarStudioProcessBoundaryContractIncludes` scans the process-boundary source
+  and future `starstudio-zig/` sources for ownership leaks.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -386,10 +440,12 @@ editing Ekos or FITS widgets. Device and capture work must keep moving through
 product-owned service APIs that can later be used by the C++ shell or an
 opt-in Zig shell.
 
-USB-07A through USB-07E remain experimental. They should move from state
-contract to build skeleton, renderer, screenshot evidence, and ownership scan in
-that order. The experiment should render against mock, JSON, local socket, or
-another process boundary before any C ABI is introduced.
+USB-07A is complete. USB-07B should add only the opt-in `starstudio-zig` build
+skeleton and keep the C++ product binary, release gates, and screenshot
+artifacts unchanged. USB-07C through USB-07E should then move from renderer to
+screenshot evidence and ownership scan. The experiment should render against
+mock, JSON, local socket, or another process boundary before any C ABI is
+introduced.
 
 USB-08A through USB-08C compare product evidence, not implementation
 preference. The C++ shell and any Zig shell need separate screenshot artifact
@@ -398,7 +454,6 @@ decision is made.
 
 ## Next Action
 
-Continue with USB-07A by defining the process-boundary state contract that can
-carry USB-05 device state and USB-06 capture preview state into a mock, JSON,
-local socket, or equivalent opt-in Zig experiment. Keep release gates and the
-C++ Star Studio product evidence unchanged.
+Continue with USB-07B by adding only the opt-in `starstudio-zig` build skeleton
+around the USB-07A process-boundary contract. Keep `zig-out/bin/starstudio`,
+release gates, default tests, and C++ screenshot artifacts unchanged.

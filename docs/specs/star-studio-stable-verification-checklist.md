@@ -57,7 +57,7 @@ When a USB task lands:
 | ID | Stable Check | Evidence | Update Trigger |
 | --- | --- | --- | --- |
 | SV-70 | The Zig shell stays opt-in and never replaces `zig-out/bin/starstudio` until an explicit replacement decision lands | `zig build` plus opt-in Zig build output review | USB-07B or later Zig build changes |
-| SV-71 | The Zig experiment consumes process-boundary state before any C ABI or direct Qt/KStars object ownership | USB-07A contract review and Zig boundary scan | USB-07A, USB-07C, or USB-07E changes |
+| SV-71 | The Zig experiment consumes process-boundary state before any C ABI or direct Qt/KStars object ownership | `zig build process-boundary-contract` and `bash tools/eval_starstudio_process_boundary_contract.sh .` | USB-07A, USB-07C, or USB-07E changes |
 | SV-72 | Default C++ product gates remain unchanged when the Zig experiment changes | `zig build test`, `zig build screenshots`, and release gate review | USB-07B or later Zig experiment changes |
 | SV-73 | Zig screenshots use a separate artifact root from `.artifacts/starstudio-screenshots/latest` | opt-in Zig screenshot gate plus artifact path review | USB-07D or USB-08B screenshot changes |
 | SV-74 | Zig evidence comparison starts from an explicit rubric rather than language preference | USB-08A rubric review | USB-08 comparison or replacement-candidate work |

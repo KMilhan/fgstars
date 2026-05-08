@@ -26,6 +26,13 @@ add_library(starstudio_capture STATIC
 target_include_directories(starstudio_capture PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(starstudio_capture PUBLIC Qt::Core starstudio_devices starstudio_translation)
 
+add_library(starstudio_boundary_state STATIC
+    boundary_state.cpp
+    boundary_state.h
+)
+target_include_directories(starstudio_boundary_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(starstudio_boundary_state PUBLIC Qt::Core starstudio_capture starstudio_devices)
+
 add_library(starstudio_devices STATIC
     devices.cpp
     devices.h

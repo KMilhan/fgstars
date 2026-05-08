@@ -7,6 +7,7 @@
 #include "starstudio/feedback.h"
 #include "starstudio/assets.h"
 #include "starstudio/astro.h"
+#include "starstudio/boundary_state.h"
 #include "starstudio/capture.h"
 #include "starstudio/devices.h"
 #include "starstudio/runtime.h"
@@ -20,6 +21,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFrame>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -47,6 +49,7 @@ class TestStarStudioProduct : public QObject
         void coreModelsStayStarStudioOwned();
         void deviceModelKeepsPerDeviceActivation();
         void captureModelUsesDeviceBoundary();
+        void serializesDeviceAndCaptureStateAcrossProcessBoundary();
         void resolvesRuntimeDataInsideProductBoundary();
         void exposesImageWorkspaceFirst();
         void primaryActionsUpdateShellState();
@@ -359,6 +362,89 @@ void TestStarStudioProduct::captureModelUsesDeviceBoundary()
     QCOMPARE(failedCapture.state, StarStudio::CapturePreviewState::Failed);
     QCOMPARE(failedCapture.lastFrame.exposureSeconds, 5.0);
     QCOMPARE(failedCapture.lastFrame.imageId, QStringLiteral("preview-0001"));
+}
+
+void TestStarStudioProduct::serializesDeviceAndCaptureStateAcrossProcessBoundary()
+{
+    const StarStudio::DeviceStatus camera =
+    {
+        .role = StarStudio::DeviceRole::Camera,
+        .activationState = StarStudio::DeviceActivationState::Connected,
+        .connectionState = StarStudio::DeviceConnectionState::Connected,
+        .sessionState = StarStudio::DeviceSessionState::Normal,
+        .displayName = QStringLiteral("Camera"),
+        .stateText = QStringLiteral("Connected"),
+        .driverLabel = QStringLiteral("CCD Simulator"),
+        .sessionId = QStringLiteral("capture-session"),
+        .sessionProblemText = {},
+        .lastKnownStateText = {},
+        .captureReady = true,
+        .groups =
+        {
+            {
+                .label = QStringLiteral("UI detail"),
+                .properties =
+                {
+                    {
+                        .label = QStringLiteral("Preview"),
+                        .value = QStringLiteral("Ready"),
+                        .state = StarStudio::DeviceConnectionState::Connected,
+                    },
+                },
+            },
+        },
+    };
+    const auto uncertainCamera = StarStudio::markSessionProblem(
+    {camera},
+    QStringLiteral("capture-session"),
+    QStringLiteral("Server process stopped"));
+    const StarStudio::CaptureFrameSummary frame =
+    {
+        .imageId = QStringLiteral("preview-0001"),
+        .targetName = QStringLiteral("M42 Orion Nebula"),
+        .exposureSeconds = 5.0,
+        .summaryText = QStringLiteral("Stars visible with rough focus"),
+    };
+    const auto completed = StarStudio::completePreviewCapture(
+                               StarStudio::beginPreviewCapture(
+                                   StarStudio::capturePreviewStatusForDevices({camera})),
+                               frame);
+    const auto blocked = StarStudio::capturePreviewStatusForDevices(uncertainCamera, completed.request, completed.lastFrame);
+
+    const auto boundary = StarStudio::processBoundaryStateFromModels(uncertainCamera, blocked);
+    QCOMPARE(boundary.devices.size(), 1);
+    QCOMPARE(boundary.devices.first().role, StarStudio::DeviceRole::Camera);
+    QCOMPARE(boundary.devices.first().activationState, StarStudio::DeviceActivationState::Connected);
+    QCOMPARE(boundary.devices.first().connectionState, StarStudio::DeviceConnectionState::Connected);
+    QCOMPARE(boundary.devices.first().sessionState, StarStudio::DeviceSessionState::Uncertain);
+    QCOMPARE(boundary.devices.first().sessionId, QStringLiteral("capture-session"));
+    QCOMPARE(boundary.devices.first().lastKnownStateText, QStringLiteral("Connected"));
+    QVERIFY(boundary.devices.first().captureReady);
+    QCOMPARE(boundary.capturePreview.state, StarStudio::CapturePreviewState::Blocked);
+    QVERIFY(!boundary.capturePreview.previewAllowed);
+    QCOMPARE(boundary.capturePreview.cameraSessionId, QStringLiteral("capture-session"));
+    QCOMPARE(boundary.capturePreview.lastFrameImageId, QStringLiteral("preview-0001"));
+    QCOMPARE(boundary.capturePreview.lastFrameSummaryText, QStringLiteral("Stars visible with rough focus"));
+    QCOMPARE(boundary.capturePreview.blockingRole, StarStudio::DeviceRole::Camera);
+    QCOMPARE(boundary.capturePreview.blockingReason, QStringLiteral("Server process stopped"));
+
+    const auto document = QJsonDocument::fromJson(StarStudio::processBoundaryStateJson(boundary));
+    QVERIFY(document.isObject());
+    const auto root = document.object();
+    QCOMPARE(root.value(QStringLiteral("schema")).toString(), QStringLiteral("starstudio.process-boundary-state.v1"));
+    const auto devices = root.value(QStringLiteral("devices")).toArray();
+    QCOMPARE(devices.size(), 1);
+    const auto device = devices.first().toObject();
+    QCOMPARE(device.value(QStringLiteral("role")).toString(), QStringLiteral("camera"));
+    QCOMPARE(device.value(QStringLiteral("sessionState")).toString(), QStringLiteral("uncertain"));
+    QVERIFY(!device.contains(QStringLiteral("groups")));
+    const auto capturePreview = root.value(QStringLiteral("capturePreview")).toObject();
+    QCOMPARE(capturePreview.value(QStringLiteral("state")).toString(), QStringLiteral("blocked"));
+    QCOMPARE(capturePreview.value(QStringLiteral("previewAllowed")).toBool(), false);
+    QCOMPARE(capturePreview.value(QStringLiteral("lastFrame")).toObject().value(QStringLiteral("imageId")).toString(),
+             QStringLiteral("preview-0001"));
+    QCOMPARE(capturePreview.value(QStringLiteral("blockingDependency")).toObject().value(QStringLiteral("reason")).toString(),
+             QStringLiteral("Server process stopped"));
 }
 
 void TestStarStudioProduct::resolvesRuntimeDataInsideProductBoundary()
