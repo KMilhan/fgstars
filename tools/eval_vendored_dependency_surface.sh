@@ -7,6 +7,12 @@ cd "$repo_root"
 build_dir=${BUILD_DIR:-.zig-cache/cmake-debug}
 cache="${build_dir}/CMakeCache.txt"
 manifest="third_party/starstudio-dependencies.json"
+build_graph=
+if [[ -f "${build_dir}/build.ninja" ]]; then
+    build_graph="${build_dir}/build.ninja"
+elif [[ -f "${build_dir}/Makefile" ]]; then
+    build_graph="${build_dir}/Makefile"
+fi
 fail=0
 
 check_file() {
@@ -24,6 +30,10 @@ check_file() {
 
 printf 'vendored_dependency_surface=starstudio\n'
 check_file "$manifest" "manifest"
+check_file "third_party/eigen/COPYING.README" "eigen_license_summary"
+check_file "third_party/eigen/COPYING.MPL2" "eigen_mpl2_license"
+check_file "third_party/eigen/Eigen/Core" "eigen_core_header"
+check_file "third_party/patches/eigen/README.md" "eigen_local_patches"
 check_file "third_party/erfa/LICENSE" "erfa_license"
 check_file "third_party/erfa/src/erfa.h" "erfa_header"
 check_file "third_party/erfa/src/erfaversion.c" "erfa_version_source"
@@ -61,6 +71,20 @@ check_file "third_party/adwaita-fonts/mono/AdwaitaMono-Regular.ttf" "adwaita_mon
 
 if [[ -f "$cache" ]]; then
     printf 'cmake_cache=%s\n' "$cache"
+    if [[ -n "$build_graph" ]]; then
+        printf 'build_graph=%s\n' "$build_graph"
+    else
+        printf 'build_graph=missing\n' >&2
+        fail=1
+    fi
+
+    if rg -q '^KSTARS_USE_VENDORED_EIGEN:BOOL=ON$' "$cache"; then
+        printf 'vendored_eigen_config=on\n'
+    else
+        printf 'vendored_eigen_config=missing_or_off\n' >&2
+        fail=1
+    fi
+
     if rg -q '^KSTARS_USE_VENDORED_ERFA:BOOL=ON$' "$cache"; then
         printf 'vendored_erfa_config=on\n'
     else
@@ -152,6 +176,15 @@ if [[ -f "$cache" ]]; then
         fail=1
     else
         printf 'system_erfa_cache_refs=0\n'
+    fi
+
+    if rg -q '^(Eigen3($|_)|EIGEN3($|_)|FIND_PACKAGE_MESSAGE_DETAILS_Eigen3).*[/\[]/usr/(include|lib|lib64|share)' "$cache"; then
+        printf 'system_eigen_cache_refs_begin\n' >&2
+        rg -n '^(Eigen3($|_)|EIGEN3($|_)|FIND_PACKAGE_MESSAGE_DETAILS_Eigen3).*[/\[]/usr/(include|lib|lib64|share)' "$cache" >&2 || true
+        printf 'system_eigen_cache_refs_end\n' >&2
+        fail=1
+    else
+        printf 'system_eigen_cache_refs=0\n'
     fi
 
     if rg -q '^(NOVA($|_)|Nova($|_)|PC_NOVA|PC_Nova|pkgcfg_lib_PC_NOVA|FIND_PACKAGE_MESSAGE_DETAILS_Nova).*[/\[]/usr/(include|lib|lib64)' "$cache"; then
@@ -256,190 +289,206 @@ else
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_erfa\.a|kstars_vendored_erfa' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'kstars_vendored_eigen|third_party/eigen/Eigen/Core' "$build_graph"; then
+    printf 'vendored_eigen_build_target=present\n'
+else
+    printf 'vendored_eigen_build_target=missing\n' >&2
+    fail=1
+fi
+
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libkstars_vendored_erfa\.a|kstars_vendored_erfa' "$build_graph"; then
     printf 'vendored_erfa_build_target=present\n'
 else
     printf 'vendored_erfa_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_nova\.a|kstars_vendored_nova' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libkstars_vendored_nova\.a|kstars_vendored_nova' "$build_graph"; then
     printf 'vendored_nova_build_target=present\n'
 else
     printf 'vendored_nova_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libcfitsio\.a|kstars_vendored_cfitsio|third_party/cfitsio' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libcfitsio\.a|kstars_vendored_cfitsio|third_party/cfitsio' "$build_graph"; then
     printf 'vendored_cfitsio_build_target=present\n'
 else
     printf 'vendored_cfitsio_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'CFITSIO_HAVE_CURL' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'CFITSIO_HAVE_CURL' "$build_graph"; then
     printf 'vendored_cfitsio_curl_support=on\n' >&2
     fail=1
 else
     printf 'vendored_cfitsio_curl_support=off\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libwcs\.a|kstars_vendored_wcslib|third_party/wcslib' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libwcs\.a|kstars_vendored_wcslib|third_party/wcslib' "$build_graph"; then
     printf 'vendored_wcslib_build_target=present\n'
 else
     printf 'vendored_wcslib_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libXISF\.a|kstars_vendored_libxisf|third_party/libxisf' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libXISF\.a|kstars_vendored_libxisf|third_party/libxisf' "$build_graph"; then
     printf 'vendored_libxisf_build_target=present\n'
 else
     printf 'vendored_libxisf_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_libraw\.a|kstars_vendored_libraw|third_party/libraw' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libkstars_vendored_libraw\.a|kstars_vendored_libraw|third_party/libraw' "$build_graph"; then
     printf 'vendored_libraw_build_target=present\n'
 else
     printf 'vendored_libraw_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libstellarsolver6\.a|kstars_vendored_stellarsolver|third_party/stellarsolver' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libstellarsolver6\.a|kstars_vendored_stellarsolver|third_party/stellarsolver' "$build_graph"; then
     printf 'vendored_stellarsolver_build_target=present\n'
 else
     printf 'vendored_stellarsolver_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libgsl(cblas)?\.a|kstars_vendored_gsl|third_party/gsl' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libgsl(cblas)?\.a|kstars_vendored_gsl|third_party/gsl' "$build_graph"; then
     printf 'vendored_gsl_build_target=present\n'
 else
     printf 'vendored_gsl_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libopencv_(core|imgproc|imgcodecs|calib3d|photo)\.a|kstars_vendored_opencv|third_party/opencv' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libopencv_(core|imgproc|imgcodecs|calib3d|photo)\.a|kstars_vendored_opencv|third_party/opencv' "$build_graph"; then
     printf 'vendored_opencv_build_target=present\n'
 else
     printf 'vendored_opencv_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libev\.a|kstars_vendored_libev|third_party/libev' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libev\.a|kstars_vendored_libev|third_party/libev' "$build_graph"; then
     printf 'vendored_libev_build_target=present\n'
 else
     printf 'vendored_libev_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libfftw3\.a|kstars_vendored_fftw3|third_party/fftw' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libfftw3\.a|kstars_vendored_fftw3|third_party/fftw' "$build_graph"; then
     printf 'vendored_fftw3_build_target=present\n'
 else
     printf 'vendored_fftw3_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q 'libkstars_vendored_zlib\.a|kstars_vendored_zlib|third_party/libxisf/zlib' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q 'libkstars_vendored_zlib\.a|kstars_vendored_zlib|third_party/libxisf/zlib' "$build_graph"; then
     printf 'vendored_zlib_build_target=present\n'
 else
     printf 'vendored_zlib_build_target=missing\n' >&2
     fail=1
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "$build_graph"; then
     printf 'system_erfa_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/liberfa\.so|/usr/include([^[:alnum:]_./-]|$)' "$build_graph" >&2 || true
     printf 'system_erfa_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_erfa_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/include/eigen3|/usr/share/eigen3|/usr/(lib|lib64)/cmake/eigen3' "$build_graph"; then
+    printf 'system_eigen_ninja_refs_begin\n' >&2
+    rg -n '/usr/include/eigen3|/usr/share/eigen3|/usr/(lib|lib64)/cmake/eigen3' "$build_graph" >&2 || true
+    printf 'system_eigen_ninja_refs_end\n' >&2
+    fail=1
+else
+    printf 'system_eigen_ninja_refs=0\n'
+fi
+
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "$build_graph"; then
     printf 'system_nova_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libnova\.so|/usr/include/libnova' "$build_graph" >&2 || true
     printf 'system_nova_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_nova_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "$build_graph"; then
     printf 'system_cfitsio_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libcfitsio\.so|/usr/include/fitsio\.h|/usr/include/cfitsio' "$build_graph" >&2 || true
     printf 'system_cfitsio_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_cfitsio_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "$build_graph"; then
     printf 'system_wcslib_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libwcs\.so|/usr/include/wcslib' "$build_graph" >&2 || true
     printf 'system_wcslib_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_wcslib_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "$build_graph"; then
     printf 'system_libxisf_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libXISF\.so|/usr/include/libxisf\.h' "$build_graph" >&2 || true
     printf 'system_libxisf_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_libxisf_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "$build_graph"; then
     printf 'system_libraw_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libraw(_r)?\.so|/usr/include/libraw' "$build_graph" >&2 || true
     printf 'system_libraw_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_libraw_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "$build_graph"; then
     printf 'system_stellarsolver_ninja_refs_begin\n' >&2
-    rg -n '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/(lib|lib64)/libstellarsolver[^/[:space:]]*\.so|/usr/include/libstellarsolver' "$build_graph" >&2 || true
     printf 'system_stellarsolver_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_stellarsolver_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "$build_graph"; then
     printf 'system_gsl_ninja_refs_begin\n' >&2
-    rg -n '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/include/gsl|/usr/(lib|lib64)/libgsl(cblas)?\.so' "$build_graph" >&2 || true
     printf 'system_gsl_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_gsl_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/opencv4|/usr/(lib|lib64)/libopencv_[^/[:space:]]*\.so|-lopencv_' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/include/opencv4|/usr/(lib|lib64)/libopencv_[^/[:space:]]*\.so|-lopencv_' "$build_graph"; then
     printf 'system_opencv_ninja_refs_begin\n' >&2
-    rg -n '/usr/include/opencv4|/usr/(lib|lib64)/libopencv_[^/[:space:]]*\.so|-lopencv_' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/include/opencv4|/usr/(lib|lib64)/libopencv_[^/[:space:]]*\.so|-lopencv_' "$build_graph" >&2 || true
     printf 'system_opencv_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_opencv_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "$build_graph"; then
     printf 'system_libev_ninja_refs_begin\n' >&2
-    rg -n '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/include/ev\.h|/usr/(lib|lib64)/libev\.so|-lev([^[:alnum:]_]|$)' "$build_graph" >&2 || true
     printf 'system_libev_ninja_refs_end\n' >&2
     fail=1
 else
     printf 'system_libev_ninja_refs=0\n'
 fi
 
-if [[ -f "${build_dir}/build.ninja" ]] && rg -q '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "${build_dir}/build.ninja"; then
+if [[ -n "$build_graph" && -f "$build_graph" ]] && rg -q '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "$build_graph"; then
     printf 'system_fftw3_ninja_refs_begin\n' >&2
-    rg -n '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "${build_dir}/build.ninja" >&2 || true
+    rg -n '/usr/include/fftw3\.h|/usr/(lib|lib64)/libfftw3\.so|-lfftw3([^[:alnum:]_]|$)' "$build_graph" >&2 || true
     printf 'system_fftw3_ninja_refs_end\n' >&2
     fail=1
 else

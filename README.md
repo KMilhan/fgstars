@@ -52,6 +52,34 @@ current build reference for supported Linux targets:
 See [`scripts/ci_prepare_build_deps.sh`](scripts/ci_prepare_build_deps.sh) for
 distribution package names.
 
+Local development can use the full build package set from
+`scripts/ci_prepare_build_deps.sh`. For USB-08 evidence work specifically,
+`zig build test`, `zig build screenshots`, and the legacy C++ evidence gates
+still require host CMake, ECM, and Qt/KDE development packages such as Qt
+WebSockets. The repository carries Eigen plus many third-party astronomy and
+image sources, but these legacy gates still use host CMake package discovery
+for Qt/KDE generated-code paths, and the repository-owned Qt prefix is
+currently a smaller product-runtime subset rather than every Qt module required
+by the legacy root CMake project. UI and screenshot gates also need an X11 test
+runtime. Install the runtime packages from
+[`scripts/ci_prepare_runtime.sh`](scripts/ci_prepare_runtime.sh), which provide
+`dbus-run-session`, `xvfb-run`, and related X11 helpers.
+
+The opt-in Zig screenshot gate and USB-08 side-by-side evidence workflow also
+need window capture tools. If the full build package set is already installed,
+these are the extra runtime and capture packages to check:
+
+```bash
+# Ubuntu/Debian
+sudo apt-get install cmake extra-cmake-modules qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-websockets-dev dbus dbus-x11 xvfb xauth x11-utils openbox xdotool imagemagick gnome-screenshot
+
+# Fedora
+sudo dnf install cmake extra-cmake-modules qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtwebsockets-devel dbus-x11 xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo openbox xdotool ImageMagick gnome-screenshot
+
+# Arch Linux
+sudo pacman -S --needed cmake extra-cmake-modules qt6-base qt6-declarative qt6-tools qt6-websockets dbus xorg-server-xvfb xorg-xauth xorg-xdpyinfo openbox xdotool imagemagick gnome-screenshot
+```
+
 Zig is the primary local build driver. CMake remains as the legacy backend for
 Qt/KDE generated code while Star Studio moves native build ownership one
 boundary at a time. The executable is copied to `zig-out/bin/starstudio`, and

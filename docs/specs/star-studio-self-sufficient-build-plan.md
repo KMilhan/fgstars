@@ -483,8 +483,8 @@ processing libraries.
 
 **Primary changes:**
 
-- Add repository-owned sources or archives for CFITSIO, WCSLIB, libnova, ERFA,
-  StellarSolver, LibRaw, LibXISF, and the OpenCV components actually used.
+- Add repository-owned sources or archives for Eigen, CFITSIO, WCSLIB, libnova,
+  ERFA, StellarSolver, LibRaw, LibXISF, and the OpenCV components actually used.
 - Build only required OpenCV modules.
 - Track licenses and source origins in a vendored dependency manifest.
 
@@ -852,12 +852,43 @@ zig build check
 ldd zig-out/bin/starstudio
 ```
 
+#### SSB-09J: Vendor Eigen Header Contract
+
+**Purpose:** Remove the host Eigen CMake package requirement from the legacy
+root CMake configure path while keeping the existing `Eigen3::Eigen` consumer
+contract.
+
+**Depends on:** SSB-09I.
+
+**Primary changes:**
+
+- Add Eigen source under `third_party/eigen` using `git subtree`.
+- Add Eigen to `third_party/starstudio-dependencies.json`.
+- Expose a repository-owned header-only `Eigen3::Eigen` interface target before
+  falling back to `find_package(Eigen3 REQUIRED CONFIG)`.
+- Extend the dependency-surface evaluator to fail on host Eigen include or
+  CMake package resolution.
+
+**Acceptance:**
+
+- `zig build astro-deps` verifies the vendored Eigen target.
+- KStarsLib and tests keep linking through `Eigen3::Eigen`.
+- `tools/eval_vendored_dependency_surface.sh` reports no system Eigen cache or
+  Ninja references.
+
+**Gate:**
+
+```bash
+zig build astro-deps
+zig build check
+```
+
 ### SSB-10: Vendor Minimal Qt Source Inputs
 
 **Purpose:** Make Qt source inputs repository-owned without pulling unnecessary
 Qt modules.
 
-**Depends on:** SSB-09I.
+**Depends on:** SSB-09J.
 
 **Primary changes:**
 
@@ -1252,6 +1283,7 @@ third_party/
   indi/
   indi-3rdparty/
   qt/
+  eigen/
   cfitsio/
     patches recorded in third_party/patches/cfitsio/
   wcslib/
@@ -1330,6 +1362,7 @@ Append completed commits here as tickets land.
 | SSB-09G | this commit | Vendored StellarSolver behind the existing StellarSolver::stellarsolver target contract |
 | SSB-09H | this commit | Vendored OpenCV behind the existing OpenCV CMake variable contract |
 | SSB-09I | 139e71d4a8 | Vendored GSL and CBLAS behind the existing GSL::gsl target contract |
+| SSB-09J | this commit | Vendored Eigen behind the existing Eigen3::Eigen header-only target contract |
 | SSB-10A | 3562117bae | Added a Qt runtime and plugin surface gate for the Star Studio product boundary |
 | SSB-10B | c567ecceb0 | Added pinned Qt source archive records and patch-note gates |
 | SSB-10C | 026f057ff1 | Bundled transitional Qt runtime plugins under `zig-out/plugins` and added a strict plugin gate |

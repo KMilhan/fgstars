@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "dependencies": [
     {
+      "name": "eigen",
+      "status": "vendored",
+      "upstreamUrl": "https://gitlab.com/libeigen/eigen.git",
+      "sourceRevision": "3.4.1 / d71c30c47858effcbd39967097a2d99ee48db464",
+      "archiveChecksum": null,
+      "licenseSummary": "MPL-2.0 primary with selected third-party BSD/LGPL/GPL/Apache notices; see third_party/eigen/COPYING.README",
+      "localPatchesDir": null,
+      "zigBuildEntryPoint": "zig build astro-deps",
+      "updateCommand": "git subtree pull --prefix=third_party/eigen https://gitlab.com/libeigen/eigen.git <tag> --squash",
+      "verificationCommand": "zig build astro-deps"
+    },
+    {
       "name": "erfa",
       "status": "vendored",
       "upstreamUrl": "https://github.com/liberfa/erfa.git",

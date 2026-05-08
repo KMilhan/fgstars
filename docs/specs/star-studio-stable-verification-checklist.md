@@ -51,6 +51,7 @@ When a USB task lands:
 | SV-17 | The native/product boundary remains measurable | `zig build native-scout` | Source ownership or generated-code boundary changes |
 | SV-18 | The KDE-free target surface remains measurable | `zig build check-kde-free` | KDE/KF include or link boundary changes |
 | SV-19 | Release/runtime surface checks stay available when release packaging changes | `zig build release`, `zig build release-runtime-surface`, `ldd zig-out/bin/starstudio` | Release layout or runtime dependency changes |
+| SV-20 | Vendored dependency checks reject host Eigen resolution for the legacy CMake path | `zig build astro-deps` and `tools/eval_vendored_dependency_surface.sh` | Eigen, dependency-surface, or legacy CMake dependency changes |
 
 ## Experimental Zig Shell
 

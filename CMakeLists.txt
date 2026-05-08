@@ -181,7 +181,20 @@ endif()
 set(KFX_VERSION ${KF6_VERSION})
 
 ## Eigen3 Library
-find_package(Eigen3 REQUIRED CONFIG)
+option(KSTARS_USE_VENDORED_EIGEN
+       "Use Eigen headers from third_party/eigen instead of resolving a system package" ON)
+if(KSTARS_USE_VENDORED_EIGEN AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/eigen/Eigen/Core")
+    add_custom_target(kstars_vendored_eigen
+        DEPENDS "${CMAKE_SOURCE_DIR}/third_party/eigen/Eigen/Core")
+    add_library(kstars_vendored_eigen_interface INTERFACE)
+    add_dependencies(kstars_vendored_eigen_interface kstars_vendored_eigen)
+    target_include_directories(kstars_vendored_eigen_interface SYSTEM INTERFACE
+        "${CMAKE_SOURCE_DIR}/third_party/eigen")
+    add_library(Eigen3::Eigen ALIAS kstars_vendored_eigen_interface)
+    set(Eigen3_FOUND TRUE)
+else()
+    find_package(Eigen3 REQUIRED CONFIG)
+endif()
 
 ## CFITSIO Library
 if(ANDROID)
