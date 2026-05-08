@@ -175,6 +175,7 @@ whether the Zig shell is a replacement candidate.
 | USB-07D | this commit | Add Zig-owned screenshot evidence under `.artifacts/starstudio-zig-screenshots/latest`, lock the four review states, and keep C++ screenshots under `.artifacts/starstudio-screenshots/latest` |
 | USB-07E | this commit | Add `zig build starstudio-zig-boundary` and require the Zig shell to stay behind the process-boundary state contract without Qt/KStars/Ekos/FITS/legacy-INDI ownership |
 | USB-08A | this commit | Define the evidence comparison rubric for C++ and Zig shells before automating side-by-side capture or making a replacement-candidate decision |
+| USB-08B | this commit | Add one opt-in side-by-side evidence workflow that captures C++ and Zig screenshots into separate roots and writes a single USB-08A rubric review pointer |
 
 ## USB-01 Classification
 
@@ -798,6 +799,38 @@ Implemented evidence:
 - USB-08A does not change binaries, screenshot scripts, release gates, or C++
   product behavior.
 
+## USB-08B Side-by-Side Evidence Collection
+
+Validation plan:
+
+1. Keep the existing C++ screenshot root:
+   `.artifacts/starstudio-screenshots/latest`.
+2. Keep the existing Zig screenshot root:
+   `.artifacts/starstudio-zig-screenshots/latest`.
+3. Add one opt-in workflow that runs both screenshot capture paths and creates
+   a review pointer under a third root:
+   `.artifacts/starstudio-side-by-side/latest`.
+4. The review pointer must name both latest directories and the concrete files
+   that cover the USB-08A rubric.
+5. The workflow must not replace `zig-out/bin/starstudio`, default release
+   gates, default tests, or either shell's existing screenshot artifact root.
+
+Implemented evidence:
+
+- `tools/capture_starstudio_side_by_side_evidence.sh` runs the existing C++
+  screenshot capture and Zig screenshot capture scripts.
+- `zig build starstudio-side-by-side-evidence` builds the opt-in Zig shell,
+  captures both evidence sets, and writes
+  `.artifacts/starstudio-side-by-side/latest/review.md`.
+- The generated review pointer records:
+  - C++ latest screenshot directory
+  - Zig latest screenshot directory
+  - required C++ evidence files
+  - required Zig evidence files
+  - USB-08A rubric rows covered by the bundle
+- C++ product screenshots and Zig experiment screenshots remain in separate
+  artifact roots.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -816,15 +849,14 @@ screenshot evidence, and ownership scan coverage. The experiment should still
 render against mock, JSON, local socket, or another process boundary before any
 C ABI is introduced.
 
-USB-08A is complete. USB-08B should now automate collection of the C++ and Zig
-evidence sets named by the rubric without merging their artifact roots. USB-08C
-should decide replacement candidacy only after reviewing that repeated
-side-by-side evidence.
+USB-08A and USB-08B are complete. USB-08C should decide replacement candidacy
+only after reviewing repeated side-by-side evidence, default product gates,
+ownership scans, and complexity signals.
 
 ## Next Action
 
-Continue with USB-08B by automating side-by-side product evidence collection
-from `zig build screenshots` and `zig build starstudio-zig-screenshots` while
-keeping their artifact roots separate. The workflow should produce a single
-review pointer that names both latest directories and the USB-08A rubric rows
-that are covered.
+Continue with USB-08C by recording whether the Zig shell is a replacement
+candidate. Base the decision on the USB-08A rubric, the side-by-side review
+pointer from USB-08B, default gate stability, ownership scan results, and
+whether Zig reduces product complexity without hiding required operational
+state.

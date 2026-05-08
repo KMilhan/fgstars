@@ -190,6 +190,14 @@ pub fn build(b: *std.Build) void {
     starstudio_zig_screenshots_cmd.step.dependOn(&install_starstudio_zig.step);
     const starstudio_zig_screenshots_step = b.step("starstudio-zig-screenshots", "Capture opt-in Zig shell screenshots under a Zig-owned artifact root");
     starstudio_zig_screenshots_step.dependOn(&starstudio_zig_screenshots_cmd.step);
+    const side_by_side_evidence_cmd = b.addSystemCommand(&.{
+        "bash",
+        "tools/capture_starstudio_side_by_side_evidence.sh",
+        "zig-out/bin/starstudio-zig",
+    });
+    side_by_side_evidence_cmd.step.dependOn(&install_starstudio_zig.step);
+    const side_by_side_evidence_step = b.step("starstudio-side-by-side-evidence", "Capture C++ and Zig Star Studio evidence with one review pointer");
+    side_by_side_evidence_step.dependOn(&side_by_side_evidence_cmd.step);
 
     const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
     qt_prefix_step.dependOn(&qt_prefix_cmd.step);
