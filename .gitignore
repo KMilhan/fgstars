@@ -102,6 +102,7 @@ unitybuild_*.cpp
 
 # Local eval/test artifacts
 /.artifacts/headless-ui/
+/.artifacts/starstudio-screenshots/
 /.artifacts/vendor/
 /.artifacts/eval-tests/build-*.log
 /.artifacts/eval-tests/build-full-*.log

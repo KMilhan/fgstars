@@ -144,6 +144,11 @@ ADD_TEST(
             testShellKeepsImageWorkspacePrimary
 )
 ADD_TEST(
+    NAME TestStarStudioDevelopmentScreenshots
+    COMMAND test_starstudio_targetfinder
+            testCaptureDevelopmentScreenshots
+)
+ADD_TEST(
     NAME TestStarStudioEssentialSimulator
     COMMAND test_starstudio_targetfinder
             testEssentialSimulatorControlsRespond
@@ -166,6 +171,7 @@ ADD_TEST(
 SET_TESTS_PROPERTIES(TestStarStudioTargetFinderJourney PROPERTIES LABELS "star-studio;e2e;ui" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
 SET_TESTS_PROPERTIES(TestStarStudioCenterTargetJourney PROPERTIES LABELS "star-studio;e2e;ui" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
 SET_TESTS_PROPERTIES(TestStarStudioShellJourney PROPERTIES LABELS "star-studio;smoke;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
+SET_TESTS_PROPERTIES(TestStarStudioDevelopmentScreenshots PROPERTIES LABELS "star-studio;screenshot;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
 SET_TESTS_PROPERTIES(TestStarStudioEssentialSimulator PROPERTIES LABELS "star-studio;smoke;ui;simulator" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
 SET_TESTS_PROPERTIES(TestStarStudioEssentialSimulatorCombinations PROPERTIES LABELS "star-studio;e2e;ui;simulator" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
 SET_TESTS_PROPERTIES(TestStarStudioFailureStates PROPERTIES LABELS "star-studio;failure;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
@@ -173,6 +179,7 @@ SET_TESTS_PROPERTIES(TestStarStudioTargetVisibilityFailure PROPERTIES LABELS "st
 set_tests_properties(TestStarStudioTargetFinderJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 set_tests_properties(TestStarStudioCenterTargetJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 set_tests_properties(TestStarStudioShellJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+set_tests_properties(TestStarStudioDevelopmentScreenshots PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 set_tests_properties(TestStarStudioEssentialSimulator PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 set_tests_properties(TestStarStudioEssentialSimulatorCombinations PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 set_tests_properties(TestStarStudioFailureStates PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")

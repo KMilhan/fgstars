@@ -15,6 +15,31 @@ display, avoiding foreground windows in the active GNOME desktop. Use
 required, or `STARSTUDIO_UI_PRIVATE_DBUS=1` when a fully private D-Bus session
 is needed.
 
+## Development Screenshots
+
+Use the screenshot target when a Star Studio change needs visual review during
+development:
+
+```bash
+zig build screenshots
+```
+
+The target builds the Star Studio UI screenshot tests, runs the product shell,
+main shell, device-detail, and simulator screenshot paths, then copies the PNG
+files into `.artifacts/starstudio-screenshots/<timestamp>/`. The stable pointer
+`.artifacts/starstudio-screenshots/latest` always points at the newest capture.
+
+On a developer desktop the target runs on the current display so the windows can
+be inspected while the screenshots are taken. For isolated captures, run:
+
+```bash
+STARSTUDIO_SCREENSHOT_FOREGROUND=0 zig build screenshots
+```
+
+Use `STARSTUDIO_SCREENSHOT_OUTPUT_DIR=/path/to/dir` to choose a specific output
+directory, or `STARSTUDIO_SCREENSHOT_SCREEN=1920x1200x24` to change the Xvfb
+screen used by isolated captures.
+
 The legacy KStars/Ekos tests in this directory still matter as subsystem
 coverage, but they should not be used as proof that the Star Studio product
 journey works. The detailed scheduler notes below are retained for the legacy

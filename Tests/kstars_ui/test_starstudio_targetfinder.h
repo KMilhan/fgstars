@@ -28,6 +28,7 @@ class TestStarStudioTargetFinder : public QObject
         void testTargetFinderSelectsImagingTarget();
         void testCenterTargetStartsFromCaptureContext();
         void testShellKeepsImageWorkspacePrimary();
+        void testCaptureDevelopmentScreenshots();
         void testEssentialSimulatorControlsRespond();
         void testEssentialSimulatorAllCombinations();
         void testCenterTargetRequiresSelectedTarget();

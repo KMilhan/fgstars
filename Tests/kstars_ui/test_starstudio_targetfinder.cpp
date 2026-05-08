@@ -380,6 +380,56 @@ void TestStarStudioTargetFinder::testShellKeepsImageWorkspacePrimary()
         QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
 }
 
+void TestStarStudioTargetFinder::testCaptureDevelopmentScreenshots()
+{
+    auto * const manager = Ekos::Manager::Instance();
+    QVERIFY(manager != nullptr);
+
+    KTRY_EKOS_GADGET(QTabWidget, toolsWidget);
+    auto * const deviceDetail = manager->findChild<QLabel *>(QStringLiteral("starStudioDeviceDetailL"));
+    auto * const openINDIPanelB = manager->findChild<QPushButton *>(QStringLiteral("starStudioOpenINDIPanelB"));
+    QVERIFY(deviceDetail != nullptr);
+    QVERIFY(openINDIPanelB != nullptr);
+
+    QDir artifacts(QStringLiteral(".artifacts/star-studio-shell"));
+    QVERIFY(artifacts.mkpath(QStringLiteral(".")));
+
+    const QList<QSize> supportedSizes
+    {
+        QSize(1280, 860),
+        QSize(980, 720),
+        QSize(760, 720),
+    };
+
+    for (const QSize &size : supportedSizes)
+    {
+        manager->resize(size);
+        QTRY_VERIFY_WITH_TIMEOUT(manager->width() >= size.width(), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(manager->height() >= size.height(), 1000);
+        toolsWidget->setCurrentWidget(manager->captureModule());
+        QTRY_COMPARE_WITH_TIMEOUT(toolsWidget->currentWidget(), manager->captureModule(), 1000);
+        QTest::qWait(250);
+
+        const QString screenshotPath = artifacts.filePath(QStringLiteral("star-studio-shell-%1x%2.png")
+                                       .arg(size.width()).arg(size.height()));
+        QVERIFY(manager->grab().save(screenshotPath));
+    }
+
+    manager->resize(1280, 860);
+    if (!openINDIPanelB->isChecked())
+        QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(deviceDetail->isVisibleTo(manager), 1000);
+    const QString detailsScreenshotPath = artifacts.filePath(QStringLiteral("star-studio-device-details-1280x860.png"));
+    QVERIFY(manager->grab().save(detailsScreenshotPath));
+    if (openINDIPanelB->isChecked())
+        QTest::mouseClick(openINDIPanelB, Qt::LeftButton);
+
+    QDir simulatorArtifacts(QStringLiteral(".artifacts/star-studio-essential-simulator"));
+    QVERIFY(simulatorArtifacts.mkpath(QStringLiteral(".")));
+    const QString simulatorScreenshotPath = simulatorArtifacts.filePath(QStringLiteral("essential-simulator.png"));
+    QVERIFY(manager->grab().save(simulatorScreenshotPath));
+}
+
 void TestStarStudioTargetFinder::testEssentialSimulatorControlsRespond()
 {
     auto * const manager = Ekos::Manager::Instance();

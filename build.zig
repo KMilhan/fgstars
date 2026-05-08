@@ -77,6 +77,10 @@ pub fn build(b: *std.Build) void {
     const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
     ui_step.dependOn(&ui_cmd.step);
 
+    const screenshots_cmd = b.addSystemCommand(&.{ "bash", "scripts/capture_starstudio_screenshots.sh" });
+    const screenshots_step = b.step("screenshots", "Capture Star Studio development screenshots");
+    screenshots_step.dependOn(&screenshots_cmd.step);
+
     const indi_runtime_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_indi_runtime.sh", build_dir });
     const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
     indi_runtime_step.dependOn(&indi_runtime_cmd.step);
