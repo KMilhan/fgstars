@@ -138,7 +138,13 @@ is inspecting.
 
 USB-07D gives the experiment its own visual evidence. Zig screenshots should
 land in a separate artifact root so C++ regressions and Zig regressions can be
-reviewed independently.
+reviewed independently. The first Zig screenshot set must also lock the status
+display guardrails from USB-07C.1:
+
+- latest frame selected with Follow Latest on
+- previous frame selected with Follow Latest off and new-frame feedback visible
+- frame marked Bad as a non-destructive review mark
+- normal capture wait visible while frame review remains usable
 
 USB-07E closes the experiment's first safety loop. It should add or update a
 boundary scan that proves the Zig shell consumes the process-boundary contract
@@ -648,5 +654,7 @@ decision is made.
 ## Next Action
 
 Continue with USB-07D by adding a separate Zig screenshot artifact root and
-visual review gate for the opt-in GTK4 shell. Keep `zig-out/bin/starstudio`,
+visual review gate for the opt-in GTK4 shell. The screenshot set should include
+latest-selected/follow-on, previous-selected/follow-off/new-frame-feedback,
+marked-Bad, and normal-capture-wait states. Keep `zig-out/bin/starstudio`,
 release gates, default tests, and C++ screenshot artifacts unchanged.

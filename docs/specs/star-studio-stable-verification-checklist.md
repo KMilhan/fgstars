@@ -69,6 +69,9 @@ When a USB task lands:
 | SV-80 | First-pass frame review proves inclusive GNOME HIG look-and-feel before choosing a storage identity scheme | USB-07C.1 HIG review plus diff review showing no filename, directory, sidecar, or catalog policy is introduced | USB-07C.1 or later frame triage changes |
 | SV-81 | `Follow Latest` is visible as a switch: previous-frame review turns it off, latest-frame review turns it on, and new-frame feedback does not steal selection while it is off | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and self-check markers | USB-07C.1 or later frame navigation changes |
 | SV-82 | Capture and review status uses proportional feedback layers: persistent session rows for ongoing state, transient inline feedback or toast for new frames and marks, and blocking alerts only for failures | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, and HIG review | USB-07C.1 or later status feedback changes |
+| SV-83 | Visible status text names its subject before state so users can tell whether a message belongs to camera, capture, selected frame, latest frame, follow mode, or review mark | HIG review plus screenshot inspection | USB-07C.1 or later status text changes |
+| SV-84 | Normal waiting states such as dither settle or cooldown remain calmer than blocking failures and never look like destructive errors | HIG review plus screenshot inspection | USB-07C.1 or later capture wait/failure UI changes |
+| SV-85 | Selected frame, latest frame, Follow Latest, and new-frame feedback remain visibly separate states | `zig build starstudio-zig`, `zig build starstudio-zig-launch-smoke`, self-check markers, and USB-07D screenshot set | USB-07C.1 or later frame review changes |
 
 ## Ownership Boundaries
 
