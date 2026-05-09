@@ -41,44 +41,53 @@ be the first thing a new user has to understand.
 
 ## Building
 
-Star Studio currently uses Qt 6, KDE Frameworks 6, INDI, StellarSolver, OpenCV,
-and astronomy support libraries. The Forgejo CI package lists are the most
-current build reference for supported Linux targets:
+Star Studio still carries the inherited KStars/Ekos tree, but the default
+product path should not be treated as a full upstream KStars/Ekos build. Keep
+the dependency sets separate:
 
 - Ubuntu 26.04 LTS
 - Fedora
 - Arch Linux
 
-See [`scripts/ci_prepare_build_deps.sh`](scripts/ci_prepare_build_deps.sh) for
-distribution package names.
+### Star Studio product and evidence dependencies
 
-Local development can use the full build package set from
-`scripts/ci_prepare_build_deps.sh`. For USB-08 evidence work specifically,
-`zig build test`, `zig build screenshots`, and the legacy C++ evidence gates
-still require host CMake, ECM, and Qt/KDE development packages such as Qt
-WebSockets. The repository carries Eigen plus many third-party astronomy and
-image sources, but these legacy gates still use host CMake package discovery
-for Qt/KDE generated-code paths, and the repository-owned Qt prefix is
-currently a smaller product-runtime subset rather than every Qt module required
-by the legacy root CMake project. UI and screenshot gates also need an X11 test
-runtime. Install the runtime packages from
-[`scripts/ci_prepare_runtime.sh`](scripts/ci_prepare_runtime.sh), which provide
-`dbus-run-session`, `xvfb-run`, and related X11 helpers.
+The current Star Studio product/evidence path needs the build driver, CMake/ECM,
+the Qt/KDE development packages still used by the root CMake generated-code
+paths, and an X11 runtime for UI tests and screenshots. The repository carries
+Eigen plus many astronomy and image-processing sources under `third_party/`, so
+these default gates should not require system INDI, StellarSolver, OpenCV,
+CFITSIO, WCSLIB, libnova, ERFA, GSL, or LibRaw packages just to build the Star
+Studio path.
 
-The opt-in Zig screenshot gate and USB-08 side-by-side evidence workflow also
-need window capture tools. If the full build package set is already installed,
-these are the extra runtime and capture packages to check:
+Install the smaller host package set below for `zig build`, `zig build test`,
+`zig build screenshots`, and USB-08 side-by-side evidence work:
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install cmake extra-cmake-modules qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-websockets-dev dbus dbus-x11 xvfb xauth x11-utils openbox xdotool imagemagick gnome-screenshot
+sudo apt-get install build-essential cmake extra-cmake-modules gettext git ninja-build pkg-config python3 qt6-base-dev qt6-base-dev-tools qt6-declarative-dev libqt6svg6-dev qt6-websockets-dev libkf6config-dev libkf6crash-dev libkf6guiaddons-dev libkf6i18n-dev libkf6kio-dev libkf6newstuff-dev libkf6notifications-dev libkf6notifyconfig-dev libkf6plotting-dev libkf6widgetsaddons-dev libkf6xmlgui-dev libsecret-1-dev dbus dbus-x11 libxcb-cursor0 xvfb xauth x11-utils openbox xdotool imagemagick gnome-screenshot
 
 # Fedora
-sudo dnf install cmake extra-cmake-modules qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qttools-devel qt6-qtwebsockets-devel dbus-x11 xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo openbox xdotool ImageMagick gnome-screenshot
+sudo dnf install gcc-c++ cmake extra-cmake-modules gettext git make ninja-build pkgconf-pkg-config python3 qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel qt6-qtwebsockets-devel kf6-kconfig-devel kf6-kcrash-devel kf6-kguiaddons-devel kf6-ki18n-devel kf6-kio-devel kf6-knewstuff-devel kf6-knotifications-devel kf6-knotifyconfig-devel kf6-kplotting-devel kf6-kwidgetsaddons-devel kf6-kxmlgui-devel libsecret-devel dbus-x11 xcb-util-cursor xorg-x11-server-Xvfb xorg-x11-xauth xdpyinfo openbox xdotool ImageMagick gnome-screenshot
 
 # Arch Linux
-sudo pacman -S --needed cmake extra-cmake-modules qt6-base qt6-declarative qt6-tools qt6-websockets dbus xorg-server-xvfb xorg-xauth xorg-xdpyinfo openbox xdotool imagemagick gnome-screenshot
+sudo pacman -S --needed base-devel cmake extra-cmake-modules gettext git ninja pkgconf python qt6-base qt6-declarative qt6-svg qt6-tools qt6-websockets kconfig kcrash kguiaddons ki18n kio knewstuff knotifications knotifyconfig kplotting kwidgetsaddons kxmlgui libsecret dbus xcb-util-cursor xorg-server-xvfb xorg-xauth xorg-xdpyinfo openbox xdotool imagemagick gnome-screenshot
 ```
+
+[`scripts/ci_prepare_runtime.sh`](scripts/ci_prepare_runtime.sh) is the source
+of truth for the X11 runtime subset. The screenshot and USB-08 evidence
+workflows additionally call capture tools such as `xdotool`, `imagemagick`, and
+`gnome-screenshot`.
+
+### Upstream KStars/Ekos dependencies
+
+Use the full package set from
+[`scripts/ci_prepare_build_deps.sh`](scripts/ci_prepare_build_deps.sh) only when
+you intentionally build or test the inherited upstream KStars/Ekos surface, such
+as direct legacy CMake work, `test-legacy`, or upstream parity checks. That full
+set includes system astronomy and image-processing packages such as INDI,
+StellarSolver, OpenCV, CFITSIO, WCSLIB, libnova, ERFA, GSL, LibRaw,
+astrometry.net, xplanet, Qt Data Visualization, Qt Multimedia, Qt Positioning,
+and QtKeychain.
 
 Zig is the primary local build driver. CMake remains as the legacy backend for
 Qt/KDE generated code while Star Studio moves native build ownership one
