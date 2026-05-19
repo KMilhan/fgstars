@@ -784,6 +784,13 @@ void CameraProcess::prepareJobExecution()
     activeJob()->setCoreProperty(SequenceJob::SJ_GuiderActive,
                                  state()->isActivelyGuiding());
 
+    // Sync the CameraState shadow copies for dust cap and light box from the real
+    // INDI device state before any speculative writes happen inside prepareCapture().
+    if (devices()->dustCap())
+        state()->setDustCapState(devices()->dustCap()->status());
+    if (devices()->lightBox())
+        state()->setLightBoxLightState(devices()->lightBox()->lightStatus());
+
     // signal that capture preparation steps should be executed
     qCDebug(KSTARS_EKOS_CAPTURE) << "Calling activeJob()->prepareCapture()";
     activeJob()->prepareCapture();
@@ -2301,8 +2308,8 @@ bool CameraProcess::checkFlatCalibration(QSharedPointer<FITSData> imageData, dou
         return false;
     }
 
-    double ADUDiff = fabs(currentADU - activeJob()->getCoreProperty(
-                              SequenceJob::SJ_TargetADU).toDouble());
+    double ADUDiff = std::abs(currentADU - activeJob()->getCoreProperty(
+                                  SequenceJob::SJ_TargetADU).toDouble());
 
     // If it is within tolerance range of target ADU
     if (ADUDiff <= state()->targetADUTolerance())

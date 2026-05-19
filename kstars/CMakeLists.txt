@@ -360,6 +360,13 @@ if (INDI_FOUND)
 
             # Align
             ekos/align/align.cpp
+            ekos/align/align_components.cpp
+            ekos/align/align_devices.cpp
+            ekos/align/align_fov.cpp
+            ekos/align/align_goto.cpp
+            ekos/align/align_settings.cpp
+            ekos/align/align_solution.cpp
+            ekos/align/align_solver.cpp
             ekos/align/alignmentplot.cpp
             ekos/align/alignview.cpp
             ekos/align/astrometryparser.cpp
@@ -1513,6 +1520,8 @@ ecm_add_app_icon(KSTARS_APP_SRCS ICONS
     ${CMAKE_CURRENT_SOURCE_DIR}/icons/48-apps-kstars.png
     ${CMAKE_CURRENT_SOURCE_DIR}/icons/64-apps-kstars.png
     ${CMAKE_CURRENT_SOURCE_DIR}/icons/128-apps-kstars.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/icons/256-apps-kstars.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/icons/512-apps-kstars.png
 )
 
 qt6_add_resources(KSTARS_APP_SRCS data/kstars.qrc)

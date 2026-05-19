@@ -31,6 +31,9 @@
 
 #include <QtDBus/QDBusReply>
 #include <QtDBus/QDBusInterface>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QScopeGuard>
 
 #define RESTART_GUIDING_DELAY_MS  5000
 
@@ -3894,6 +3897,8 @@ void SchedulerProcess::setCaptureStatus(CaptureState status, const QString &trai
             // reset the failure counter only if the image comes from the lead job
             if (job->isLead())
                 moduleState()->resetCaptureFailureCount();
+
+            Q_EMIT jobsUpdated(moduleState()->getJSONJobs());
         }
     }
 }
@@ -4259,15 +4264,15 @@ bool SchedulerProcess::isMountParked()
         // Deduce state of mount - see getParkingStatus in mount.cpp
         switch (static_cast<ISD::ParkStatus>(parkingStatus.toInt()))
         {
-            //            case Mount::PARKING_OK:     // INDI switch ok, and parked
-            //            case Mount::PARKING_IDLE:   // INDI switch idle, and parked
+                //            case Mount::PARKING_OK:     // INDI switch ok, and parked
+                //            case Mount::PARKING_IDLE:   // INDI switch idle, and parked
             case ISD::PARK_PARKED:
                 return true;
 
-            //            case Mount::UNPARKING_OK:   // INDI switch idle or ok, and unparked
-            //            case Mount::PARKING_ERROR:  // INDI switch error
-            //            case Mount::PARKING_BUSY:   // INDI switch busy
-            //            case Mount::UNPARKING_BUSY: // INDI switch busy
+                //            case Mount::UNPARKING_OK:   // INDI switch idle or ok, and unparked
+                //            case Mount::PARKING_ERROR:  // INDI switch error
+                //            case Mount::PARKING_BUSY:   // INDI switch busy
+                //            case Mount::UNPARKING_BUSY: // INDI switch busy
             default:
                 return false;
         }
@@ -4628,8 +4633,24 @@ bool SchedulerProcess::canCountCaptures(const SchedulerJob &job)
 
 void SchedulerProcess::updateCompletedJobsCount(bool forced)
 {
+    // Reentrancy guard: QCoreApplication::processEvents() called further below can dispatch
+    // timer events that re-enter evaluateJobs() → updateCompletedJobsCount() while the outer
+    // call is still iterating over moduleState()->jobs(). A re-entrant call would walk a live
+    // container that may be mutated, which is undefined behaviour. We make the nested call a
+    // no-op instead; it will be re-run naturally on the next scheduler iteration.
+    if (m_updatingJobCount)
+        return;
+    m_updatingJobCount = true;
+    const auto countGuard = qScopeGuard([this] { m_updatingJobCount = false; });
+
     /* Use a temporary map in order to limit the number of file searches */
     CapturedFramesMap newFramesCount;
+
+    // Per-call directory listing cache: one readdir per capture directory instead of one
+    // per sequence job. Loading an ESL with many jobs sharing a capture folder used to
+    // re-scan that folder N*M times, which on slow storage could freeze the UI and on a
+    // constrained host trigger swap thrash severe enough to stall the whole OS.
+    QHash<QString, QStringList> dirCache;
 
     /* FIXME: Capture storage cache is refreshed too often, feature requires rework. */
 
@@ -4699,7 +4720,7 @@ void SchedulerProcess::updateCompletedJobsCount(bool forced)
                 count = earlierRunIterator.value();
             else
                 // else recount captures already stored
-                count =  PlaceholderPath::getCompletedFiles(signature);
+                count =  PlaceholderPath::getCompletedFiles(signature, dirCache);
 
             newFramesCount[signature] = count;
             newJobFramesCount[signature] = count;
@@ -4708,6 +4729,11 @@ void SchedulerProcess::updateCompletedJobsCount(bool forced)
 
         // determine whether we need to continue capturing, depending on captured frames
         SchedulerUtils::updateLightFramesRequired(oneJob, seqjobs, newFramesCount);
+
+        // Keep paint/timer events flowing so a long scan on slow storage does not look
+        // like a frozen UI. ExcludeUserInputEvents guards against re-entrant user actions
+        // mutating the job list mid-iteration.
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     }
 
     moduleState()->setCapturedFramesCount(newFramesCount);
@@ -4787,8 +4813,8 @@ void SchedulerProcess::showStartupQueueFailurePopup()
 
     KSMessageBox::Instance()->sorry(i18n("Startup Queue Failed"),
                                     i18n("The scheduler startup queue has failed:\n\n%1\n\n"
-                                         "The scheduler has been stopped. Please check the log for details "
-                                         "and correct the issue before restarting.", errorMessage), 30);
+         "The scheduler has been stopped. Please check the log for details "
+         "and correct the issue before restarting.", errorMessage), 30);
 }
 
 void SchedulerProcess::resetLatchedStartupErrorIfQueuesDisabled()

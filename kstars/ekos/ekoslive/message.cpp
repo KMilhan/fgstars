@@ -2785,12 +2785,17 @@ void Message::processDeleteProperty(INDI::Property prop)
 ///////////////////////////////////////////////////////////////////////////////////////////
 ///
 ///////////////////////////////////////////////////////////////////////////////////////////
-void Message::processMessage(const QSharedPointer<ISD::GenericDevice> &device, int id)
+void Message::processMessage(const QSharedPointer<ISD::GenericDevice> &device, const QString &message)
 {
+
     if (Options::ekosLiveNotifications() == false)
         return;
 
-    auto message = QString::fromStdString(device->getBaseDevice().messageQueue(id));
+    // Message text was already extracted safely in GenericDevice::processMessage.
+    // An empty string means the extraction failed (e.g. invalid device state or
+    // out-of-range message ID), so there is nothing to forward.
+    if (message.isEmpty())
+        return;
 
     // Return if message doesn't contain any log level indicator
     static const QRegularExpression logLevelRegex(QStringLiteral("\\[(INFO|WARNING|ERROR)\\]"));
