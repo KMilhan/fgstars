@@ -17,10 +17,6 @@ if [[ -z "${STARSTUDIO_SCREENSHOT_FOREGROUND+x}" ]]; then
     fi
 fi
 
-if [[ -d "${REPO_ROOT}/zig-out/plugins" ]]; then
-    export QT_PLUGIN_PATH="${REPO_ROOT}/zig-out/plugins${QT_PLUGIN_PATH:+:${QT_PLUGIN_PATH}}"
-fi
-
 if [[ -d "${REPO_ROOT}/zig-out/lib/fonts" ]]; then
     export QT_QPA_FONTDIR="${REPO_ROOT}/zig-out/lib/fonts"
 fi
@@ -41,7 +37,7 @@ cmake --build "${BUILD_DIR}" --target \
     -- -j"$(nproc)"
 
 run_screenshot_tests() {
-    ctest --test-dir "${BUILD_DIR}" \
+    env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" \
         -R "${SCREENSHOT_TEST_REGEX}" \
         --output-on-failure
 }
@@ -51,11 +47,11 @@ if [[ "${STARSTUDIO_SCREENSHOT_FOREGROUND}" == "1" ]]; then
 elif command -v xvfb-run >/dev/null 2>&1 && command -v dbus-run-session >/dev/null 2>&1; then
     export BUILD_DIR SCREENSHOT_TEST_REGEX STARSTUDIO_SCREENSHOT_SCREEN
     dbus-run-session -- xvfb-run -a -s "-screen 0 ${STARSTUDIO_SCREENSHOT_SCREEN}" \
-        bash -c 'ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
+        bash -c 'env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
 elif command -v xvfb-run >/dev/null 2>&1; then
     export BUILD_DIR SCREENSHOT_TEST_REGEX STARSTUDIO_SCREENSHOT_SCREEN
     xvfb-run -a -s "-screen 0 ${STARSTUDIO_SCREENSHOT_SCREEN}" \
-        bash -c 'ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
+        bash -c 'env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
 else
     echo "ERROR: no foreground DISPLAY and xvfb-run is not available." >&2
     exit 1
