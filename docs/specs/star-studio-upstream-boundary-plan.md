@@ -176,6 +176,7 @@ whether the Zig shell is a replacement candidate.
 | USB-07E | this commit | Add `zig build starstudio-zig-boundary` and require the Zig shell to stay behind the process-boundary state contract without Qt/KStars/Ekos/FITS/legacy-INDI ownership |
 | USB-08A | this commit | Define the evidence comparison rubric for C++ and Zig shells before automating side-by-side capture or making a replacement-candidate decision |
 | USB-08B | this commit | Add one opt-in side-by-side evidence workflow that captures C++ and Zig screenshots into separate roots and writes a single USB-08A rubric review pointer |
+| USB-08C | this commit | Reviewed repeated side-by-side evidence, default gates, Zig ownership scans, and complexity signals; kept the Zig shell as an opt-in experiment rather than a replacement candidate |
 
 ## USB-01 Classification
 
@@ -831,6 +832,72 @@ Implemented evidence:
 - C++ product screenshots and Zig experiment screenshots remain in separate
   artifact roots.
 
+## USB-08C Replacement Candidate Decision
+
+Decision: `starstudio-zig` is not a Star Studio replacement candidate yet.
+
+Validation plan:
+
+1. Review repeated side-by-side evidence from the USB-08B workflow.
+2. Verify default product gates still pass and remain tied to
+   `zig-out/bin/starstudio`.
+3. Verify the Zig experiment still passes its ownership boundary scan.
+4. Compare complexity signals without treating missing product state as
+   simplicity.
+5. Record whether the C++ shell remains the release path.
+
+Implemented evidence:
+
+- `zig build starstudio-side-by-side-evidence` was run twice on
+  2026-05-21. The generated review pointers were:
+  - `.artifacts/starstudio-side-by-side/20260521-232734/review.md`
+  - `.artifacts/starstudio-side-by-side/20260521-233224/review.md`
+- Both bundles produced the required C++ product screenshots:
+  - `starstudio-product-shell.png`
+  - `starstudio-main-shell.png`
+  - `starstudio-device-detail.png`
+  - `starstudio-simulator.png`
+- Both bundles produced the required Zig frame-review screenshots:
+  - `01-latest-selected-follow-on.png`
+  - `02-previous-selected-follow-off-new-frame-feedback.png`
+  - `03-marked-bad.png`
+  - `04-capture-wait.png`
+- `zig build test` passed after isolating CTest from bundled Qt plugin paths.
+- `QT_PLUGIN_PATH="$PWD/zig-out/plugins" zig build test` passed, proving the
+  default product gate is robust against a bundled-plugin environment.
+- `zig build qt-prefix-runtime-bundle starstudio-zig-boundary` passed, proving
+  the product runtime plugin bundle still exists while the Zig shell stays
+  behind the process-boundary contract.
+
+Decision rationale:
+
+- The Zig shell has useful evidence: it renders the frame-review states from
+  USB-07C.1, keeps selected/latest/follow/triage/wait states distinct, and the
+  boundary scan keeps it away from direct KStars, Ekos, FITS, legacy INDI GUI,
+  `QString`, and `QWidget` ownership.
+- The Zig shell is also much smaller in current source shape:
+  `starstudio-zig/main.zig` is 493 lines, while the current
+  `kstars/starstudio/*.cpp` and `kstars/starstudio/*.h` product surface totals
+  2,407 lines.
+- That lower line count is not enough to make it a replacement candidate. The
+  C++ product screenshots still show the broader release shell: image workspace,
+  session setup, equipment connection state, device detail, simulator controls,
+  and product runtime context. The Zig screenshots prove a focused mock
+  frame-review shell, not a full product shell with the same operational state.
+- The current Zig evidence therefore risks looking simpler because it omits
+  required capture/session/device status. USB-08A names that as a replacement
+  blocker.
+- `zig-out/bin/starstudio` remains the release path. `zig-out/bin/starstudio-zig`
+  remains opt-in evidence only.
+
+Follow-up:
+
+- Do not replace the C++ shell from the current Zig experiment.
+- Any future replacement reconsideration should start as a new documented ticket
+  or plan with live process-boundary input, feature-comparable screenshots,
+  keyboard interaction evidence, default gate stability, and a migration path
+  that keeps `zig-out/bin/starstudio` unchanged until a later explicit switch.
+
 ## Remaining Plan Notes
 
 USB-04 is no longer about creating a new entry point. USB-03 already added
@@ -849,14 +916,14 @@ screenshot evidence, and ownership scan coverage. The experiment should still
 render against mock, JSON, local socket, or another process boundary before any
 C ABI is introduced.
 
-USB-08A and USB-08B are complete. USB-08C should decide replacement candidacy
-only after reviewing repeated side-by-side evidence, default product gates,
-ownership scans, and complexity signals.
+USB-08A through USB-08C are complete. The first evidence-backed replacement
+decision keeps the Zig shell opt-in because it proves a focused mock
+frame-review shell, not a full product replacement with comparable
+capture/session/device state.
 
 ## Next Action
 
-Continue with USB-08C by recording whether the Zig shell is a replacement
-candidate. Base the decision on the USB-08A rubric, the side-by-side review
-pointer from USB-08B, default gate stability, ownership scan results, and
-whether Zig reduces product complexity without hiding required operational
-state.
+No USB migration ticket is active after USB-08C. Before starting more Zig
+replacement work, create a new plan ticket that begins with live
+process-boundary input and feature-comparable screenshots instead of replacing
+the C++ release shell from the current mock renderer.
