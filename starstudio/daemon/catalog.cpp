@@ -92,17 +92,28 @@ std::string CatalogStore::typeLabelForCode(int typeCode)
 {
     switch (typeCode)
     {
-        case 3: return "Open Cluster";
-        case 4: return "Globular Cluster";
-        case 5: return "Nebula";
-        case 6: return "Planetary Nebula";
-        case 7: return "Supernova Remnant";
-        case 8: return "Galaxy";
-        case 13: return "Asterism";
-        case 14: return "Galaxy Cluster";
-        case 15: return "Dark Nebula";
-        case 18: return "Dark Nebula";
-        default: return "Deep-Sky Object";
+        case 3:
+            return "Open Cluster";
+        case 4:
+            return "Globular Cluster";
+        case 5:
+            return "Nebula";
+        case 6:
+            return "Planetary Nebula";
+        case 7:
+            return "Supernova Remnant";
+        case 8:
+            return "Galaxy";
+        case 13:
+            return "Asterism";
+        case 14:
+            return "Galaxy Cluster";
+        case 15:
+            return "Dark Nebula";
+        case 18:
+            return "Dark Nebula";
+        default:
+            return "Deep-Sky Object";
     }
 }
 

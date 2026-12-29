@@ -39,7 +39,10 @@ class CatalogStore
         CatalogStore &operator=(const CatalogStore &) = delete;
 
         [[nodiscard]] std::expected<void, std::string> open(const std::filesystem::path &kscatPath);
-        [[nodiscard]] bool isOpen() const { return m_db != nullptr; }
+        [[nodiscard]] bool isOpen() const
+        {
+            return m_db != nullptr;
+        }
         [[nodiscard]] std::vector<CatalogEntry> search(std::string_view query, int limit = 25) const;
 
         [[nodiscard]] static std::string formatRa(double raDeg);

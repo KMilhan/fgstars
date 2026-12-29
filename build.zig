@@ -83,10 +83,80 @@ const cfitsio_sources = [_][]const u8{
     "zuncompress.c",
 };
 
+const sep_sources = [_][]const u8{
+    "analyse.cpp",
+    "aperture.cpp",
+    "background.cpp",
+    "convolve.cpp",
+    "deblend.cpp",
+    "extract.cpp",
+    "lutz.cpp",
+    "util.cpp",
+};
+
+const astrometry_sources = [_][]const u8{
+    "qfits-an/anqfits.c",
+    "qfits-an/qfits_card.c",
+    "qfits-an/qfits_convert.c",
+    "qfits-an/qfits_error.c",
+    "qfits-an/qfits_header.c",
+    "qfits-an/qfits_image.c",
+    "qfits-an/qfits_table.c",
+    "qfits-an/qfits_time.c",
+    "qfits-an/qfits_tools.c",
+    "qfits-an/qfits_byteswap.c",
+    "qfits-an/qfits_memory.c",
+    "qfits-an/qfits_rw.c",
+    "qfits-an/qfits_float.c",
+    "libkd/kdint_ddd.c",
+    "libkd/kdint_fff.c",
+    "libkd/kdint_ddu.c",
+    "libkd/kdint_duu.c",
+    "libkd/kdint_dds.c",
+    "libkd/kdint_dss.c",
+    "libkd/kdtree.c",
+    "libkd/kdtree_dim.c",
+    "libkd/kdtree_mem.c",
+    "libkd/kdtree_fits_io.c",
+    "util/starutil.c",
+    "util/mathutil.c",
+    "util/bl-sort.c",
+    "util/bl.c",
+    "util/healpix.c",
+    "util/permutedsort.c",
+    "util/ioutils.c",
+    "util/os-features.c",
+    "util/errors.c",
+    "util/tic.c",
+    "util/log.c",
+    "util/datalog.c",
+    "util/sip-utils.c",
+    "util/fit-wcs.c",
+    "util/sip.c",
+    "util/gslutils.c",
+    "util/fitsioutils.c",
+    "util/fitstable.c",
+    "util/fitsbin.c",
+    "util/fitsfile.c",
+    "util/index.c",
+    "util/codekd.c",
+    "util/starkd.c",
+    "util/starxy.c",
+    "util/quadfile.c",
+    "blind/engine.c",
+    "blind/blind.c",
+    "blind/solver.c",
+    "blind/quad-utils.c",
+    "blind/matchobj.c",
+    "blind/tweak2.c",
+    "blind/verify.c",
+};
+
 const daemon_core_sources = [_][]const u8{
     "catalog.cpp",
     "fits_preview.cpp",
     "indi_client.cpp",
+    "plate_solver.cpp",
     "session.cpp",
 };
 
@@ -156,6 +226,60 @@ pub fn build(b: *std.Build) void {
         .root_module = cfitsio_mod,
     });
 
+    // --- 1b. Vendored StellarSolver SEP + Astrometry.net C core (zero Qt) ---
+    const sep_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+    });
+    sep_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/sep"));
+    sep_mod.addCSourceFiles(.{
+        .root = b.path("third_party/stellarsolver/stellarsolver/sep"),
+        .files = &sep_sources,
+        .flags = &.{ "-std=c++17", "-fPIC", "-O2", "-fno-sanitize=undefined" },
+        .language = .cpp,
+    });
+    const sep_lib = b.addLibrary(.{
+        .name = "starstudio_sep",
+        .linkage = .static,
+        .root_module = sep_mod,
+    });
+
+    const astrometry_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    astrometry_mod.addIncludePath(b.path("starstudio/daemon/astrometry_shim"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include/astrometry"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/qfits-an"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/libkd"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/util"));
+    astrometry_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/blind"));
+    astrometry_mod.addCSourceFiles(.{
+        .root = b.path("third_party/stellarsolver/stellarsolver/astrometry"),
+        .files = &astrometry_sources,
+        .flags = &.{
+            "-fPIC",
+            "-O2",
+            "-fno-sanitize=undefined",
+            "-D_GNU_SOURCE",
+            "-D_FILE_OFFSET_BITS=64",
+            "-DHAVE_NETPBM=0",
+        },
+    });
+    astrometry_mod.linkSystemLibrary("gsl", .{});
+    astrometry_mod.linkSystemLibrary("gslcblas", .{});
+    astrometry_mod.linkSystemLibrary("m", .{});
+    const astrometry_lib = b.addLibrary(.{
+        .name = "starstudio_astrometry",
+        .linkage = .static,
+        .root_module = astrometry_mod,
+    });
+
     // --- 2. Headless C++26 starstudio-daemon ---
     const daemon_cpp_flags = &[_][]const u8{
         "-std=c++26",
@@ -172,8 +296,12 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
     });
     daemon_mod.addIncludePath(b.path("starstudio/daemon"));
+    daemon_mod.addIncludePath(b.path("starstudio/daemon/astrometry_shim"));
     daemon_mod.addIncludePath(b.path("third_party/cfitsio"));
     daemon_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    daemon_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/sep"));
+    daemon_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include"));
+    daemon_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include/astrometry"));
     daemon_mod.addCSourceFiles(.{
         .root = b.path("starstudio/daemon"),
         .files = &(daemon_core_sources ++ [_][]const u8{"main.cpp"}),
@@ -182,7 +310,11 @@ pub fn build(b: *std.Build) void {
     });
     daemon_mod.linkLibrary(cfitsio_lib);
     daemon_mod.linkLibrary(zlib_lib);
+    daemon_mod.linkLibrary(sep_lib);
+    daemon_mod.linkLibrary(astrometry_lib);
     daemon_mod.linkSystemLibrary("sqlite3", .{});
+    daemon_mod.linkSystemLibrary("gsl", .{});
+    daemon_mod.linkSystemLibrary("gslcblas", .{});
     daemon_mod.linkSystemLibrary("m", .{});
 
     const daemon_exe = b.addExecutable(.{
@@ -201,8 +333,12 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
     });
     daemon_test_mod.addIncludePath(b.path("starstudio/daemon"));
+    daemon_test_mod.addIncludePath(b.path("starstudio/daemon/astrometry_shim"));
     daemon_test_mod.addIncludePath(b.path("third_party/cfitsio"));
     daemon_test_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    daemon_test_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/sep"));
+    daemon_test_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include"));
+    daemon_test_mod.addIncludePath(b.path("third_party/stellarsolver/stellarsolver/astrometry/include/astrometry"));
     daemon_test_mod.addCSourceFiles(.{
         .root = b.path("starstudio/daemon"),
         .files = &(daemon_core_sources ++ [_][]const u8{"test_daemon.cpp"}),
@@ -211,7 +347,11 @@ pub fn build(b: *std.Build) void {
     });
     daemon_test_mod.linkLibrary(cfitsio_lib);
     daemon_test_mod.linkLibrary(zlib_lib);
+    daemon_test_mod.linkLibrary(sep_lib);
+    daemon_test_mod.linkLibrary(astrometry_lib);
     daemon_test_mod.linkSystemLibrary("sqlite3", .{});
+    daemon_test_mod.linkSystemLibrary("gsl", .{});
+    daemon_test_mod.linkSystemLibrary("gslcblas", .{});
     daemon_test_mod.linkSystemLibrary("m", .{});
 
     const daemon_test_exe = b.addExecutable(.{
@@ -343,6 +483,12 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_ci_topology.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_qt6_only.sh" }).step);
+    check_step.dependOn(&b.addSystemCommand(&.{
+        "python3",
+        "scripts/check_ui_accessibility.py",
+        "starstudio/ui/resources/window.ui",
+        "starstudio/ui/resources/target_dialog.ui",
+    }).step);
     check_step.dependOn(&b.addSystemCommand(&.{
         "bash", "-lc",
         \\PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile \

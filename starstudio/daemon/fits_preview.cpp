@@ -9,9 +9,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <extract.h>
 #include <fitsio.h>
 #include <format>
 #include <fstream>
+#include <memory>
+#include <sep.h>
 #include <vector>
 #include <zlib.h>
 
@@ -34,7 +37,7 @@ struct FitsGuard
 
 std::string fitsErrorString(int status)
 {
-    char text[FLEN_STATUS]{};
+    char text[FLEN_STATUS] {};
     fits_get_errstatus(status, text);
     return std::format("CFITSIO error {}: {}", status, text);
 }
@@ -51,7 +54,7 @@ double mtf(double midtone, double x)
     return ((midtone - 1.0) * x) / denom;
 }
 
-double computeMidtoneForTarget(double normalizedMedian, double targetBg = 0.20)
+double computeMidtoneForTarget(double normalizedMedian, double targetBg = 0.14)
 {
     if (normalizedMedian <= 1e-6)
         return 0.005;
@@ -110,74 +113,152 @@ ChannelStats computeChannelStats(std::span<const float> plane)
     return stats;
 }
 
-struct StarMetrics
+struct StarExtractionResult
 {
-    int count = 0;
+    std::vector<ExtractedStar> stars;
     double meanHfrPx = 0.0;
 };
 
-StarMetrics estimateStarMetrics(std::span<const float> plane, int width, int height, const ChannelStats &stats)
+StarExtractionResult extractStarsWithSep(
+    std::span<const float> plane,
+    int width,
+    int height,
+    const ChannelStats &stats)
 {
-    StarMetrics metrics;
-    if (width < 12 || height < 12)
-        return metrics;
+    StarExtractionResult out;
+    if (width < 16 || height < 16)
+        return out;
 
-    const double sigma = std::max(stats.mad * 1.4826, (stats.maxVal - stats.minVal) * 0.002);
-    const float threshold = static_cast<float>(stats.median + 6.0 * sigma);
-    double radiusSum = 0.0;
-
-    for (int y = 4; y < height - 4; ++y)
+    std::vector<float> work(plane.begin(), plane.end());
+    SEP::sep_image im
     {
-        for (int x = 4; x < width - 4; ++x)
+        .data = work.data(),
+        .noise = nullptr,
+        .mask = nullptr,
+        .segmap = nullptr,
+        .dtype = SEP_TFLOAT,
+        .ndtype = 0,
+        .mdtype = 0,
+        .sdtype = 0,
+        .raw_w = width,
+        .raw_h = height,
+        .w = width,
+        .h = height,
+        .noiseval = 0.0,
+        .noise_type = SEP_NOISE_NONE,
+        .gain = 1.0,
+        .maskthresh = 0.0,
+    };
+
+    SEP::sep_bkg *bkg = nullptr;
+    const int tileW = std::clamp(width / 8, 16, 64);
+    const int tileH = std::clamp(height / 8, 16, 64);
+    if (SEP::sep_background(&im, tileW, tileH, 3, 3, 0.0, &bkg) != 0 || !bkg)
+        return out;
+
+    auto cleanupBkg = [&]()
+    {
+        if (bkg)
         {
-            const float center = plane[static_cast<size_t>(y) * width + x];
-            if (center <= threshold)
-                continue;
-
-            bool isPeak = true;
-            for (int dy = -2; dy <= 2 && isPeak; ++dy)
-            {
-                for (int dx = -2; dx <= 2; ++dx)
-                {
-                    if (dx == 0 && dy == 0)
-                        continue;
-                    if (plane[static_cast<size_t>(y + dy) * width + (x + dx)] > center)
-                    {
-                        isPeak = false;
-                        break;
-                    }
-                }
-            }
-            if (!isPeak)
-                continue;
-
-            // Estimate half-flux radius inside a 9x9 aperture around the peak.
-            double fluxSum = 0.0;
-            double weightedR = 0.0;
-            const double bg = stats.median;
-            for (int dy = -4; dy <= 4; ++dy)
-            {
-                for (int dx = -4; dx <= 4; ++dx)
-                {
-                    const double val = static_cast<double>(plane[static_cast<size_t>(y + dy) * width + (x + dx)]) - bg;
-                    if (val <= 0.0)
-                        continue;
-                    const double r = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
-                    fluxSum += val;
-                    weightedR += val * r;
-                }
-            }
-            if (fluxSum > 0.0)
-            {
-                radiusSum += weightedR / fluxSum;
-                ++metrics.count;
-            }
+            SEP::sep_bkg_free(bkg);
+            bkg = nullptr;
         }
+    };
+
+    if (SEP::sep_bkg_subarray(bkg, work.data(), SEP_TFLOAT) != 0)
+    {
+        cleanupBkg();
+        return out;
     }
 
-    if (metrics.count > 0)
-        metrics.meanHfrPx = radiusSum / static_cast<double>(metrics.count);
-    return metrics;
+    const float rms = std::max(bkg->globalrms, static_cast<float>(stats.mad * 1.4826));
+    const float threshold = std::max(rms * 2.5f, 1e-4f);
+    float convKernel[9] =
+    {
+        1.0f, 2.0f, 1.0f,
+        2.0f, 4.0f, 2.0f,
+        1.0f, 2.0f, 1.0f,
+    };
+
+    SEP::Extract extractor;
+    SEP::sep_catalog *catalog = nullptr;
+    const int status = extractor.sep_extract(
+                           &im,
+                           threshold,
+                           SEP_THRESH_ABS,
+                           4,
+                           convKernel,
+                           3,
+                           3,
+                           SEP_FILTER_CONV,
+                           32,
+                           0.005,
+                           1,
+                           1.0,
+                           &catalog);
+
+    if (status == 0 && catalog && catalog->nobj > 0)
+    {
+        out.stars.reserve(static_cast<size_t>(catalog->nobj));
+        double hfrSum = 0.0;
+        int hfrCount = 0;
+
+        for (int i = 0; i < catalog->nobj; ++i)
+        {
+            const double x = catalog->x[i];
+            const double y = catalog->y[i];
+            const double flux = catalog->flux[i];
+            if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(flux) || flux <= 0.0)
+                continue;
+            if (x < 2.0 || y < 2.0 || x >= width - 2.0 || y >= height - 2.0)
+                continue;
+
+            double sumFlux = 0.0;
+            double sumErr = 0.0;
+            double sumArea = 0.0;
+            short flag = 0;
+            const double apRadius = 8.0;
+            (void)SEP::sep_sum_circle(&im, x, y, apRadius, 0, 5, 0, &sumFlux, &sumErr, &sumArea, &flag);
+
+            double hfr = 0.0;
+            if (sumFlux > 0.0)
+            {
+                double reqFrac[1] = {0.5};
+                double outRad[1] = {0.0};
+                short rflag = 0;
+                if (SEP::sep_flux_radius(&im, x, y, apRadius * 1.5, 0, 5, 0, &sumFlux, reqFrac, 1, outRad, &rflag) == 0 &&
+                        std::isfinite(outRad[0]) && outRad[0] > 0.2 && outRad[0] < apRadius * 1.5)
+                {
+                    hfr = outRad[0];
+                    hfrSum += hfr;
+                    ++hfrCount;
+                }
+            }
+
+            out.stars.push_back(ExtractedStar
+            {
+                .x = x,
+                .y = y,
+                .flux = sumFlux > 0.0 ? sumFlux : flux,
+                .hfrPx = hfr,
+            });
+        }
+
+        std::sort(out.stars.begin(), out.stars.end(), [](const ExtractedStar & a, const ExtractedStar & b)
+        {
+            return a.flux > b.flux;
+        });
+        if (out.stars.size() > 250)
+            out.stars.resize(250);
+
+        if (hfrCount > 0)
+            out.meanHfrPx = hfrSum / static_cast<double>(hfrCount);
+    }
+
+    if (catalog)
+        SEP::Extract::sep_catalog_free(catalog);
+    cleanupBkg();
+    return out;
 }
 
 void appendBe32(std::vector<uint8_t> &buf, uint32_t value)
@@ -252,9 +333,19 @@ std::expected<void, std::string> writeRgbPng(
     return {};
 }
 
-std::expected<FitsPreviewMetrics, std::string> decodeOpenFitsToPng(
+std::string trimCopy(std::string value)
+{
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t'))
+        value.pop_back();
+    size_t start = 0;
+    while (start < value.size() && (value[start] == ' ' || value[start] == '\t'))
+        ++start;
+    return value.substr(start);
+}
+
+std::expected<FitsPreviewMetrics, std::string> decodeOpenFits(
     fitsfile *fptr,
-    const std::filesystem::path &outputPngPath,
+    const std::filesystem::path *outputPngPath,
     int maxPreviewDimension)
 {
     int status = 0;
@@ -281,13 +372,22 @@ std::expected<FitsPreviewMetrics, std::string> decodeOpenFitsToPng(
     {
         int keyStatus = 0;
         double value = 0.0;
-        if (fits_read_key(fptr, TDOUBLE, key, &value, nullptr, &keyStatus) == 0)
+        if (fits_read_key(fptr, TDOUBLE, key, &value, nullptr, &keyStatus) == 0 && std::isfinite(value))
         {
             target = value;
             if (found)
                 *found = true;
         }
     };
+    auto readStringKey = [&](const char *key) -> std::string
+    {
+        int keyStatus = 0;
+        char buf[FLEN_VALUE]{};
+        if (fits_read_key(fptr, TSTRING, key, buf, nullptr, &keyStatus) == 0)
+            return trimCopy(buf);
+        return {};
+    };
+
     readDoubleKey("EXPTIME", metrics.exposureSeconds);
     if (metrics.exposureSeconds <= 0.0)
         readDoubleKey("EXPOSURE", metrics.exposureSeconds);
@@ -297,23 +397,39 @@ std::expected<FitsPreviewMetrics, std::string> decodeOpenFitsToPng(
     if (metrics.hasGain)
         metrics.gain = static_cast<int>(std::round(gainDouble));
 
+    bool hasRa = false;
+    bool hasDec = false;
+    readDoubleKey("RA", metrics.raHintDeg, &hasRa);
+    readDoubleKey("DEC", metrics.decHintDeg, &hasDec);
+    metrics.hasRaDecHint = hasRa && hasDec;
+
+    readDoubleKey("SCALE", metrics.pixelScaleHintArcsec);
+    if (metrics.pixelScaleHintArcsec <= 0.0)
     {
-        int keyStatus = 0;
-        char objectBuf[FLEN_VALUE]{};
-        if (fits_read_key(fptr, TSTRING, "OBJECT", objectBuf, nullptr, &keyStatus) == 0)
-            metrics.objectName = objectBuf;
+        double pixUm = 0.0;
+        double focalMm = 0.0;
+        readDoubleKey("XPIXSZ", pixUm);
+        if (pixUm <= 0.0)
+            readDoubleKey("PIXSIZE1", pixUm);
+        readDoubleKey("FOCALLEN", focalMm);
+        if (pixUm > 0.0 && focalMm > 0.0)
+            metrics.pixelScaleHintArcsec = (pixUm / focalMm) * 206.265;
     }
+
+    metrics.objectName = readStringKey("OBJECT");
+    metrics.instrumentName = readStringKey("INSTRUME");
 
     std::vector<float> pixels(planePixels * static_cast<size_t>(channels));
     long fpixel[3] = {1, 1, 1};
     int anyNull = 0;
-    if (fits_read_pix(fptr, TFLOAT, fpixel, static_cast<LONGLONG>(pixels.size()), nullptr, pixels.data(), &anyNull, &status) != 0)
+    if (fits_read_pix(fptr, TFLOAT, fpixel, static_cast<LONGLONG>(pixels.size()), nullptr, pixels.data(), &anyNull,
+                      &status) != 0)
         return std::unexpected(fitsErrorString(status));
 
     ChannelStats chStats[3];
-    double shadow[3]{};
-    double span[3]{};
-    double midtone[3]{};
+    double shadow[3] {};
+    double span[3] {};
+    double midtone[3] {};
 
     for (int c = 0; c < channels; ++c)
     {
@@ -330,54 +446,58 @@ std::expected<FitsPreviewMetrics, std::string> decodeOpenFitsToPng(
     metrics.medianAdu = chStats[0].median;
     metrics.madAdu = chStats[0].mad;
 
-    const auto starStats = estimateStarMetrics(std::span<const float>(pixels.data(), planePixels), width, height, chStats[0]);
-    metrics.detectedStars = starStats.count;
-    metrics.estimatedHfrPx = starStats.meanHfrPx;
+    auto sepResult = extractStarsWithSep(std::span<const float>(pixels.data(), planePixels), width, height, chStats[0]);
+    metrics.detectedStars = static_cast<int>(sepResult.stars.size());
+    metrics.estimatedHfrPx = sepResult.meanHfrPx;
+    metrics.stars = std::move(sepResult.stars);
 
-    const int maxDim = std::max(64, maxPreviewDimension);
-    const int scale = std::max(1, static_cast<int>(std::ceil(static_cast<double>(std::max(width, height)) / maxDim)));
-    const int outW = std::max(1, width / scale);
-    const int outH = std::max(1, height / scale);
-    metrics.previewWidth = outW;
-    metrics.previewHeight = outH;
-
-    std::vector<uint8_t> rgb(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 3);
-    auto stretchByte = [&](int ch, float val) -> uint8_t
+    if (outputPngPath)
     {
-        if (!std::isfinite(val))
-            return 0;
-        const double norm = std::clamp((static_cast<double>(val) - shadow[ch]) / span[ch], 0.0, 1.0);
-        const double stretched = mtf(midtone[ch], norm);
-        return static_cast<uint8_t>(std::clamp(std::round(stretched * 255.0), 0.0, 255.0));
-    };
+        const int maxDim = std::max(64, maxPreviewDimension);
+        const int scale = std::max(1, static_cast<int>(std::ceil(static_cast<double>(std::max(width, height)) / maxDim)));
+        const int outW = std::max(1, width / scale);
+        const int outH = std::max(1, height / scale);
+        metrics.previewWidth = outW;
+        metrics.previewHeight = outH;
 
-    // Flip vertically so FITS bottom-up origin renders right-side up in GTK.
-    for (int y = 0; y < outH; ++y)
-    {
-        const int srcY = std::clamp(height - 1 - (y * scale), 0, height - 1);
-        for (int x = 0; x < outW; ++x)
+        std::vector<uint8_t> rgb(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 3);
+        auto stretchByte = [&](int ch, float val) -> uint8_t
         {
-            const int srcX = std::clamp(x * scale, 0, width - 1);
-            const size_t srcIdx = static_cast<size_t>(srcY) * static_cast<size_t>(width) + static_cast<size_t>(srcX);
-            const size_t dstIdx = (static_cast<size_t>(y) * static_cast<size_t>(outW) + static_cast<size_t>(x)) * 3;
-            if (channels == 3)
+            if (!std::isfinite(val))
+                return 0;
+            const double norm = std::clamp((static_cast<double>(val) - shadow[ch]) / span[ch], 0.0, 1.0);
+            const double stretched = mtf(midtone[ch], norm);
+            return static_cast<uint8_t>(std::clamp(std::round(stretched * 255.0), 0.0, 255.0));
+        };
+
+        // Flip vertically so FITS bottom-up origin renders right-side up in GTK.
+        for (int y = 0; y < outH; ++y)
+        {
+            const int srcY = std::clamp(height - 1 - (y * scale), 0, height - 1);
+            for (int x = 0; x < outW; ++x)
             {
-                rgb[dstIdx + 0] = stretchByte(0, pixels[srcIdx]);
-                rgb[dstIdx + 1] = stretchByte(1, pixels[planePixels + srcIdx]);
-                rgb[dstIdx + 2] = stretchByte(2, pixels[2 * planePixels + srcIdx]);
-            }
-            else
-            {
-                const uint8_t v = stretchByte(0, pixels[srcIdx]);
-                rgb[dstIdx + 0] = v;
-                rgb[dstIdx + 1] = v;
-                rgb[dstIdx + 2] = v;
+                const int srcX = std::clamp(x * scale, 0, width - 1);
+                const size_t srcIdx = static_cast<size_t>(srcY) * static_cast<size_t>(width) + static_cast<size_t>(srcX);
+                const size_t dstIdx = (static_cast<size_t>(y) * static_cast<size_t>(outW) + static_cast<size_t>(x)) * 3;
+                if (channels == 3)
+                {
+                    rgb[dstIdx + 0] = stretchByte(0, pixels[srcIdx]);
+                    rgb[dstIdx + 1] = stretchByte(1, pixels[planePixels + srcIdx]);
+                    rgb[dstIdx + 2] = stretchByte(2, pixels[2 * planePixels + srcIdx]);
+                }
+                else
+                {
+                    const uint8_t v = stretchByte(0, pixels[srcIdx]);
+                    rgb[dstIdx + 0] = v;
+                    rgb[dstIdx + 1] = v;
+                    rgb[dstIdx + 2] = v;
+                }
             }
         }
-    }
 
-    if (auto written = writeRgbPng(outputPngPath, outW, outH, rgb); !written)
-        return std::unexpected(written.error());
+        if (auto written = writeRgbPng(*outputPngPath, outW, outH, rgb); !written)
+            return std::unexpected(written.error());
+    }
 
     return metrics;
 }
@@ -398,7 +518,7 @@ std::expected<FitsPreviewMetrics, std::string> renderFitsBufferToPng(
     if (fits_open_memfile(&guard.ptr, "memory.fits", READONLY, &rawPtr, &rawSize, 0, nullptr, &status) != 0)
         return std::unexpected(fitsErrorString(status));
 
-    return decodeOpenFitsToPng(guard.ptr, outputPngPath, maxPreviewDimension);
+    return decodeOpenFits(guard.ptr, &outputPngPath, maxPreviewDimension);
 }
 
 std::expected<FitsPreviewMetrics, std::string> renderFitsFileToPng(
@@ -411,7 +531,77 @@ std::expected<FitsPreviewMetrics, std::string> renderFitsFileToPng(
     if (fits_open_file(&guard.ptr, fitsPath.c_str(), READONLY, &status) != 0)
         return std::unexpected(fitsErrorString(status));
 
-    return decodeOpenFitsToPng(guard.ptr, outputPngPath, maxPreviewDimension);
+    return decodeOpenFits(guard.ptr, &outputPngPath, maxPreviewDimension);
+}
+
+std::expected<FitsPreviewMetrics, std::string> inspectFitsFile(const std::filesystem::path &fitsPath)
+{
+    FitsGuard guard;
+    int status = 0;
+    if (fits_open_file(&guard.ptr, fitsPath.c_str(), READONLY, &status) != 0)
+        return std::unexpected(fitsErrorString(status));
+
+    return decodeOpenFits(guard.ptr, nullptr, 1600);
+}
+
+DriftMeasurement measureStarCentroidDrift(
+    std::span<const ExtractedStar> referenceStars,
+    std::span<const ExtractedStar> currentStars,
+    double pixelScaleArcsec)
+{
+    DriftMeasurement result;
+    if (referenceStars.empty() || currentStars.empty())
+        return result;
+
+    const size_t maxRef = std::min<size_t>(referenceStars.size(), 40);
+    const size_t maxCur = std::min<size_t>(currentStars.size(), 60);
+    constexpr double kMaxMatchRadiusPx = 35.0;
+
+    std::vector<double> dxs;
+    std::vector<double> dys;
+    dxs.reserve(maxRef);
+    dys.reserve(maxRef);
+
+    for (size_t i = 0; i < maxRef; ++i)
+    {
+        double bestDist2 = kMaxMatchRadiusPx * kMaxMatchRadiusPx;
+        double bestDx = 0.0;
+        double bestDy = 0.0;
+        bool matched = false;
+        for (size_t j = 0; j < maxCur; ++j)
+        {
+            const double dx = currentStars[j].x - referenceStars[i].x;
+            const double dy = currentStars[j].y - referenceStars[i].y;
+            const double d2 = dx * dx + dy * dy;
+            if (d2 < bestDist2)
+            {
+                bestDist2 = d2;
+                bestDx = dx;
+                bestDy = dy;
+                matched = true;
+            }
+        }
+        if (matched)
+        {
+            dxs.push_back(bestDx);
+            dys.push_back(bestDy);
+        }
+    }
+
+    if (dxs.empty())
+        return result;
+
+    const size_t mid = dxs.size() / 2;
+    std::nth_element(dxs.begin(), dxs.begin() + static_cast<ptrdiff_t>(mid), dxs.end());
+    std::nth_element(dys.begin(), dys.begin() + static_cast<ptrdiff_t>(mid), dys.end());
+
+    result.valid = true;
+    result.matchedStars = static_cast<int>(dxs.size());
+    result.dxPx = dxs[mid];
+    result.dyPx = dys[mid];
+    result.totalPx = std::hypot(result.dxPx, result.dyPx);
+    result.totalArcsec = result.totalPx * (pixelScaleArcsec > 0.0 ? pixelScaleArcsec : 1.2);
+    return result;
 }
 
 } // namespace starstudio

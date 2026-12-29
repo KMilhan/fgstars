@@ -40,18 +40,51 @@ struct JsonValue
     JsonValue(Array value) : data(std::move(value)) {}
     JsonValue(Object value) : data(std::move(value)) {}
 
-    [[nodiscard]] bool isNull() const { return std::holds_alternative<std::nullptr_t>(data); }
-    [[nodiscard]] bool isBool() const { return std::holds_alternative<bool>(data); }
-    [[nodiscard]] bool isInt() const { return std::holds_alternative<int64_t>(data); }
-    [[nodiscard]] bool isDouble() const { return std::holds_alternative<double>(data); }
-    [[nodiscard]] bool isString() const { return std::holds_alternative<std::string>(data); }
-    [[nodiscard]] bool isArray() const { return std::holds_alternative<Array>(data); }
-    [[nodiscard]] bool isObject() const { return std::holds_alternative<Object>(data); }
+    [[nodiscard]] bool isNull() const
+    {
+        return std::holds_alternative<std::nullptr_t>(data);
+    }
+    [[nodiscard]] bool isBool() const
+    {
+        return std::holds_alternative<bool>(data);
+    }
+    [[nodiscard]] bool isInt() const
+    {
+        return std::holds_alternative<int64_t>(data);
+    }
+    [[nodiscard]] bool isDouble() const
+    {
+        return std::holds_alternative<double>(data);
+    }
+    [[nodiscard]] bool isString() const
+    {
+        return std::holds_alternative<std::string>(data);
+    }
+    [[nodiscard]] bool isArray() const
+    {
+        return std::holds_alternative<Array>(data);
+    }
+    [[nodiscard]] bool isObject() const
+    {
+        return std::holds_alternative<Object>(data);
+    }
 
-    [[nodiscard]] const Object *asObject() const { return std::get_if<Object>(&data); }
-    [[nodiscard]] Object *asObject() { return std::get_if<Object>(&data); }
-    [[nodiscard]] const Array *asArray() const { return std::get_if<Array>(&data); }
-    [[nodiscard]] const std::string *asString() const { return std::get_if<std::string>(&data); }
+    [[nodiscard]] const Object *asObject() const
+    {
+        return std::get_if<Object>(&data);
+    }
+    [[nodiscard]] Object *asObject()
+    {
+        return std::get_if<Object>(&data);
+    }
+    [[nodiscard]] const Array *asArray() const
+    {
+        return std::get_if<Array>(&data);
+    }
+    [[nodiscard]] const std::string *asString() const
+    {
+        return std::get_if<std::string>(&data);
+    }
 
     [[nodiscard]] std::optional<bool> asBool() const
     {
@@ -123,13 +156,27 @@ struct JsonValue
         {
             switch (ch)
             {
-                case '"': out += "\\\""; break;
-                case '\\': out += "\\\\"; break;
-                case '\b': out += "\\b"; break;
-                case '\f': out += "\\f"; break;
-                case '\n': out += "\\n"; break;
-                case '\r': out += "\\r"; break;
-                case '\t': out += "\\t"; break;
+                case '"':
+                    out += "\\\"";
+                    break;
+                case '\\':
+                    out += "\\\\";
+                    break;
+                case '\b':
+                    out += "\\b";
+                    break;
+                case '\f':
+                    out += "\\f";
+                    break;
+                case '\n':
+                    out += "\\n";
+                    break;
+                case '\r':
+                    out += "\\r";
+                    break;
+                case '\t':
+                    out += "\\t";
+                    break;
                 default:
                     if (ch < 0x20)
                         out += std::format("\\u{:04x}", ch);
@@ -143,7 +190,7 @@ struct JsonValue
 
     void serializeInto(std::string &out) const
     {
-        std::visit([&out](const auto &value)
+        std::visit([&out](const auto & value)
         {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, std::nullptr_t>)
@@ -268,7 +315,10 @@ class JsonParser
                         return JsonValue(false);
                     return std::unexpected("invalid literal");
                 case '"':
-                    return parseString().transform([](std::string s) { return JsonValue(std::move(s)); });
+                    return parseString().transform([](std::string s)
+                    {
+                        return JsonValue(std::move(s));
+                    });
                 case '[':
                     return parseArray();
                 case '{':
@@ -296,14 +346,30 @@ class JsonParser
                     const char esc = m_input[m_pos++];
                     switch (esc)
                     {
-                        case '"': out.push_back('"'); break;
-                        case '\\': out.push_back('\\'); break;
-                        case '/': out.push_back('/'); break;
-                        case 'b': out.push_back('\b'); break;
-                        case 'f': out.push_back('\f'); break;
-                        case 'n': out.push_back('\n'); break;
-                        case 'r': out.push_back('\r'); break;
-                        case 't': out.push_back('\t'); break;
+                        case '"':
+                            out.push_back('"');
+                            break;
+                        case '\\':
+                            out.push_back('\\');
+                            break;
+                        case '/':
+                            out.push_back('/');
+                            break;
+                        case 'b':
+                            out.push_back('\b');
+                            break;
+                        case 'f':
+                            out.push_back('\f');
+                            break;
+                        case 'n':
+                            out.push_back('\n');
+                            break;
+                        case 'r':
+                            out.push_back('\r');
+                            break;
+                        case 't':
+                            out.push_back('\t');
+                            break;
                         case 'u':
                         {
                             if (m_pos + 4 > m_input.size())

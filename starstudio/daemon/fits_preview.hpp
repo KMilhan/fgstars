@@ -10,9 +10,28 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace starstudio
 {
+
+struct ExtractedStar
+{
+    double x = 0.0;
+    double y = 0.0;
+    double flux = 0.0;
+    double hfrPx = 0.0;
+};
+
+struct DriftMeasurement
+{
+    bool valid = false;
+    int matchedStars = 0;
+    double dxPx = 0.0;
+    double dyPx = 0.0;
+    double totalPx = 0.0;
+    double totalArcsec = 0.0;
+};
 
 struct FitsPreviewMetrics
 {
@@ -30,7 +49,13 @@ struct FitsPreviewMetrics
     double madAdu = 0.0;
     int detectedStars = 0;
     double estimatedHfrPx = 0.0;
+    bool hasRaDecHint = false;
+    double raHintDeg = 0.0;
+    double decHintDeg = 0.0;
+    double pixelScaleHintArcsec = 0.0;
     std::string objectName;
+    std::string instrumentName;
+    std::vector<ExtractedStar> stars;
 };
 
 [[nodiscard]] std::expected<FitsPreviewMetrics, std::string> renderFitsBufferToPng(
@@ -42,5 +67,13 @@ struct FitsPreviewMetrics
     const std::filesystem::path &fitsPath,
     const std::filesystem::path &outputPngPath,
     int maxPreviewDimension = 1600);
+
+[[nodiscard]] std::expected<FitsPreviewMetrics, std::string> inspectFitsFile(
+    const std::filesystem::path &fitsPath);
+
+[[nodiscard]] DriftMeasurement measureStarCentroidDrift(
+    std::span<const ExtractedStar> referenceStars,
+    std::span<const ExtractedStar> currentStars,
+    double pixelScaleArcsec = 1.2);
 
 } // namespace starstudio

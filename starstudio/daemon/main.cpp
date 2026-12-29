@@ -17,7 +17,8 @@ namespace
 {
 std::filesystem::path detectDefaultDataDir(const std::filesystem::path &exePath)
 {
-    const std::vector<std::filesystem::path> candidates = {
+    const std::vector<std::filesystem::path> candidates =
+    {
         exePath.parent_path().parent_path() / "share" / "starstudio",
         std::filesystem::current_path() / "zig-out" / "share" / "starstudio",
         std::filesystem::current_path() / "kstars" / "data",
@@ -32,7 +33,8 @@ std::filesystem::path detectDefaultDataDir(const std::filesystem::path &exePath)
 
 std::filesystem::path detectDefaultIndiBinDir(const std::filesystem::path &exePath)
 {
-    const std::vector<std::filesystem::path> candidates = {
+    const std::vector<std::filesystem::path> candidates =
+    {
         exePath.parent_path(),
         std::filesystem::current_path() / "zig-out" / "bin",
         std::filesystem::current_path() / ".zig-cache" / "cmake-debug" / "submodules" / "indi-runtime" / "install" / "bin",
@@ -75,15 +77,16 @@ int main(int argc, char *argv[])
     starstudio::StudioSession session(std::move(config));
     std::mutex stdoutMutex;
 
-    auto writeLine = [&stdoutMutex](const starstudio::JsonValue &msg)
+    auto writeLine = [&stdoutMutex](const starstudio::JsonValue & msg)
     {
         std::lock_guard lock(stdoutMutex);
         std::cout << msg.serialize() << '\n' << std::flush;
     };
 
-    session.setNotifyCallback([&writeLine](std::string_view method, const starstudio::JsonValue &params)
+    session.setNotifyCallback([&writeLine](std::string_view method, const starstudio::JsonValue & params)
     {
-        writeLine(starstudio::JsonValue::Object{
+        writeLine(starstudio::JsonValue::Object
+        {
             {"jsonrpc", "2.0"},
             {"method", std::string(method)},
             {"params", params},
@@ -91,7 +94,8 @@ int main(int argc, char *argv[])
     });
 
     session.initialize();
-    writeLine(starstudio::JsonValue::Object{
+    writeLine(starstudio::JsonValue::Object
+    {
         {"jsonrpc", "2.0"},
         {"method", "event.stateChanged"},
         {"params", session.stateSnapshotJson()},
@@ -106,7 +110,8 @@ int main(int argc, char *argv[])
         auto parsed = starstudio::parseJson(line);
         if (!parsed)
         {
-            writeLine(starstudio::JsonValue::Object{
+            writeLine(starstudio::JsonValue::Object
+            {
                 {"jsonrpc", "2.0"},
                 {"id", nullptr},
                 {"error", starstudio::JsonValue::Object{{"code", -32700}, {"message", parsed.error()}}},
@@ -122,7 +127,8 @@ int main(int argc, char *argv[])
 
         if (method == "daemon.shutdown")
         {
-            writeLine(starstudio::JsonValue::Object{
+            writeLine(starstudio::JsonValue::Object
+            {
                 {"jsonrpc", "2.0"},
                 {"id", id},
                 {"result", starstudio::JsonValue::Object{{"ok", true}}},
@@ -131,7 +137,8 @@ int main(int argc, char *argv[])
         }
 
         auto result = session.handleRpc(method, params);
-        writeLine(starstudio::JsonValue::Object{
+        writeLine(starstudio::JsonValue::Object
+        {
             {"jsonrpc", "2.0"},
             {"id", id},
             {"result", std::move(result)},

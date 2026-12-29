@@ -43,7 +43,7 @@ class IndiClient
 {
     public:
         using PropertyCallback = std::function<void(const IndiPropertySnapshot &)>;
-        using BlobCallback = std::function<void(IndiBlobPayload &&)>;
+        using BlobCallback = std::function < void(IndiBlobPayload &&) >;
         using DisconnectCallback = std::function<void(const std::string &reason)>;
 
         IndiClient() = default;
@@ -63,8 +63,14 @@ class IndiClient
         [[nodiscard]] std::expected<void, std::string> connectToServer(std::string_view host, int port);
         void stop();
 
-        [[nodiscard]] bool isServerConnected() const { return m_connected.load(); }
-        [[nodiscard]] int serverPort() const { return m_port; }
+        [[nodiscard]] bool isServerConnected() const
+        {
+            return m_connected.load();
+        }
+        [[nodiscard]] int serverPort() const
+        {
+            return m_port;
+        }
 
         [[nodiscard]] bool sendRawXml(std::string_view xml);
         [[nodiscard]] bool sendGetProperties(std::string_view device = {});
