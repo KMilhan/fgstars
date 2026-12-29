@@ -51,8 +51,15 @@ Star Studio moves to a strict two-process architecture:
 | LD-05 | Add real mount slew/center & StellarSolver plate-solve RPC actions in `starstudio-daemon` | LD-04 | `mount.slew` and `mount.center` drive real INDI telescope/CCD simulators and vendored StellarSolver with live progress/diagnostics in the Libadwaita shell | daemon + UI integration test |
 | LD-06 | Add sequence execution, guider RMS/drift telemetry, and non-destructive frame triage persistence | LD-05 | Multi-frame sequence capture updates frame history in real time with real drift/HFR metrics, waiting states, and session-scoped triage marks | end-to-end simulator sequence test + screenshots |
 
+## Next Actionable Ticket
+
+- `LD-05`: Add real mount slew/center & StellarSolver plate-solve RPC actions in `starstudio-daemon` (also retire obsolete Qt-era `tools/eval_starstudio_*` helper scripts when updating CI).
+
 ## Progress Log
 
 | ID | Commit | Notes |
 | --- | --- | --- |
-| Plan | pending | Initial Option B architecture and sequential ticket plan created after `upstream/master` merge (`cd3c1ad288`) |
+| LD-01 | `38cff3e965` | Removed legacy Qt mock shell (`kstars/starstudio/`, `Tests/starstudio/`), old `starstudio-zig/` prototype, and broken `workspacesession` test drift; restored upstream Ekos UI tests and verified `-DFGSTARS_ENABLE_LEGACY_KSTARS_TESTS=ON` build. |
+| LD-02 | `16899e30f4` | Implemented headless C++26 `starstudio-daemon` (`starstudio.ipc.v1`) with vendored CFITSIO/zlib FITS→STF PNG previewer, `OpenNGC.kscat` SQLite search, and real INDI TCP/XML simulator supervisor (`zig build test-daemon` 15/15 pass). |
+| LD-03 | `96694d0204` | Implemented native Zig 0.17+ + GTK4/Libadwaita (`addTranslateC(<adwaita.h>)`, `GtkBuilder` `.ui`, GResource) shell wired live to `starstudio-daemon` over `GSubprocess` NDJSON with zero Qt/KDE linkage (`ldd` verified) and zero SafeAllocator leaks. |
+| LD-04 | HEAD | Replaced string-grep HIG script with real live geometry/clipping/structured-GLib-warning/FITS-capture audit and `kwin_wayland --virtual` / `xvfb-run` screenshot gate (`zig build check`, `zig build test`, `zig build screenshots` 100/100 pass; all 4 PNGs visually verified). |

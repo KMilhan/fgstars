@@ -4,80 +4,112 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
-BUILD_DIR=${STARSTUDIO_SCREENSHOT_BUILD_DIR:-"${REPO_ROOT}/.zig-cache/starstudio-screenshots-makefiles"}
 OUTPUT_DIR=${STARSTUDIO_SCREENSHOT_OUTPUT_DIR:-"${REPO_ROOT}/.artifacts/starstudio-screenshots/$(date +%Y%m%d-%H%M%S)"}
-STARSTUDIO_SCREENSHOT_SCREEN=${STARSTUDIO_SCREENSHOT_SCREEN:-1920x1200x24}
-SCREENSHOT_TEST_REGEX='^TestStarStudioProductBoundary$'
+STARSTUDIO_BIN=${STARSTUDIO_BIN:-"${REPO_ROOT}/zig-out/bin/starstudio"}
+STARSTUDIO_DAEMON=${STARSTUDIO_DAEMON:-"${REPO_ROOT}/zig-out/bin/starstudio-daemon"}
+DATA_DIR=${STARSTUDIO_DATA_DIR:-"${REPO_ROOT}/kstars/data"}
 
-if [[ -z "${STARSTUDIO_SCREENSHOT_FOREGROUND+x}" ]]; then
-    if [[ -n "${DISPLAY:-}" ]]; then
-        STARSTUDIO_SCREENSHOT_FOREGROUND=1
+if [[ -z "${STARSTUDIO_INDI_BIN_DIR:-}" ]]; then
+    if [[ -x "${REPO_ROOT}/.zig-cache/cmake-debug/submodules/indi-runtime/install/bin/indiserver" ]]; then
+        STARSTUDIO_INDI_BIN_DIR="${REPO_ROOT}/.zig-cache/cmake-debug/submodules/indi-runtime/install/bin"
+    elif command -v indiserver >/dev/null 2>&1; then
+        STARSTUDIO_INDI_BIN_DIR=$(dirname -- "$(command -v indiserver)")
     else
-        STARSTUDIO_SCREENSHOT_FOREGROUND=0
+        echo "ERROR: indiserver not found. Run 'zig build indi-runtime' or set STARSTUDIO_INDI_BIN_DIR." >&2
+        exit 1
     fi
 fi
 
-if [[ -d "${REPO_ROOT}/zig-out/lib/fonts" ]]; then
-    export QT_QPA_FONTDIR="${REPO_ROOT}/zig-out/lib/fonts"
-fi
-
-if [[ -f "${BUILD_DIR}/CMakeCache.txt" ]] \
-   && ! rg -q '^CMAKE_GENERATOR:INTERNAL=Unix Makefiles$' "${BUILD_DIR}/CMakeCache.txt"; then
-    rm -rf "${BUILD_DIR}"
-fi
-
-cmake -S "${REPO_ROOT}" -B "${BUILD_DIR}" -G "Unix Makefiles" \
-    -DCMAKE_BUILD_TYPE=Debug \
-    -DFIX_WARNINGS=ON \
-    -DBUILD_TESTING=ON
-
-cmake --build "${BUILD_DIR}" --target \
-    test_starstudio_product \
-    starstudio \
-    -- -j"$(nproc)"
-
-run_screenshot_tests() {
-    env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" \
-        -R "${SCREENSHOT_TEST_REGEX}" \
-        --output-on-failure
-}
-
-if [[ "${STARSTUDIO_SCREENSHOT_FOREGROUND}" == "1" ]]; then
-    run_screenshot_tests
-elif command -v xvfb-run >/dev/null 2>&1 && command -v dbus-run-session >/dev/null 2>&1; then
-    export BUILD_DIR SCREENSHOT_TEST_REGEX STARSTUDIO_SCREENSHOT_SCREEN
-    dbus-run-session -- xvfb-run -a -s "-screen 0 ${STARSTUDIO_SCREENSHOT_SCREEN}" \
-        bash -c 'env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
-elif command -v xvfb-run >/dev/null 2>&1; then
-    export BUILD_DIR SCREENSHOT_TEST_REGEX STARSTUDIO_SCREENSHOT_SCREEN
-    xvfb-run -a -s "-screen 0 ${STARSTUDIO_SCREENSHOT_SCREEN}" \
-        bash -c 'env -u QT_PLUGIN_PATH ctest --test-dir "${BUILD_DIR}" -R "${SCREENSHOT_TEST_REGEX}" --output-on-failure'
-else
-    echo "ERROR: no foreground DISPLAY and xvfb-run is not available." >&2
-    exit 1
+if [[ ! -x "${STARSTUDIO_BIN}" || ! -x "${STARSTUDIO_DAEMON}" ]]; then
+    (cd "${REPO_ROOT}" && zig build)
 fi
 
 mkdir -p "${OUTPUT_DIR}"
+LOG_FILE="${OUTPUT_DIR}/self-check.log"
+JSON_FILE="${OUTPUT_DIR}/self-check.json"
 
-copy_screenshots() {
-    local source_dir=$1
-    if [[ -d "${source_dir}" ]]; then
-        find "${source_dir}" -maxdepth 1 -type f -name '*.png' -print0 \
-            | xargs -0 -r cp -t "${OUTPUT_DIR}"
+APP_CMD=(
+    "${STARSTUDIO_BIN}"
+    --self-check
+    --screenshot-dir "${OUTPUT_DIR}"
+    --daemon "${STARSTUDIO_DAEMON}"
+    --data-dir "${DATA_DIR}"
+    --indi-bin-dir "${STARSTUDIO_INDI_BIN_DIR}"
+)
+
+run_with_compositor() {
+    if [[ "${STARSTUDIO_SCREENSHOT_FOREGROUND:-0}" == "1" ]] \
+       && [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
+        "${APP_CMD[@]}"
+        return $?
     fi
+
+    if command -v kwin_wayland >/dev/null 2>&1; then
+        local rtdir
+        rtdir=$(mktemp -d /tmp/starstudio-kw-XXXXXX)
+        local sock="kw-ss-$$"
+        local quoted_cmd=""
+        printf -v quoted_cmd '%q ' "${APP_CMD[@]}"
+        local rc=0
+        XDG_RUNTIME_DIR="${rtdir}" kwin_wayland \
+            --virtual \
+            --no-lockscreen \
+            --width 1280 \
+            --height 800 \
+            --socket "${sock}" \
+            --exit-with-session "${quoted_cmd}" || rc=$?
+        rm -rf "${rtdir}"
+        return "${rc}"
+    fi
+
+    if command -v xvfb-run >/dev/null 2>&1; then
+        local screen="${STARSTUDIO_SCREENSHOT_SCREEN:-1280x800x24}"
+        if command -v dbus-run-session >/dev/null 2>&1; then
+            dbus-run-session -- xvfb-run -a -s "-screen 0 ${screen}" "${APP_CMD[@]}"
+        else
+            xvfb-run -a -s "-screen 0 ${screen}" "${APP_CMD[@]}"
+        fi
+        return $?
+    fi
+
+    echo "ERROR: neither kwin_wayland nor xvfb-run is available for non-headless screenshot capture." >&2
+    return 1
 }
 
-copy_screenshots "${BUILD_DIR}/Tests/starstudio/.artifacts/starstudio-product"
-copy_screenshots "${BUILD_DIR}/Tests/kstars_ui/.artifacts/star-studio-shell"
-copy_screenshots "${BUILD_DIR}/Tests/kstars_ui/.artifacts/star-studio-essential-simulator"
+run_rc=0
+run_with_compositor >"${LOG_FILE}" 2>&1 || run_rc=$?
 
-if ! find "${OUTPUT_DIR}" -maxdepth 1 -type f -name '*.png' | grep -q .; then
-    echo "ERROR: screenshot tests passed but no PNG files were collected from ${BUILD_DIR}." >&2
-    exit 1
+# Extract the structured self-check JSON line emitted by starstudio stdout.
+if grep -E '^\{"status":' "${LOG_FILE}" | tail -n 1 > "${JSON_FILE}"; then
+    true
+else
+    rm -f "${JSON_FILE}"
 fi
+
+if [[ "${run_rc}" -ne 0 ]]; then
+    cat "${LOG_FILE}" >&2
+    exit "${run_rc}"
+fi
+
+required_pngs=(
+    "01-initial-empty-shell.png"
+    "02-target-finder-dialog.png"
+    "03-live-preview-follow-on.png"
+    "04-frame-review-history-bad.png"
+)
+
+for png in "${required_pngs[@]}"; do
+    if [[ ! -s "${OUTPUT_DIR}/${png}" ]]; then
+        echo "ERROR: missing or empty screenshot ${OUTPUT_DIR}/${png}" >&2
+        cat "${LOG_FILE}" >&2
+        exit 1
+    fi
+done
 
 mkdir -p "${REPO_ROOT}/.artifacts/starstudio-screenshots"
 ln -sfn "${OUTPUT_DIR}" "${REPO_ROOT}/.artifacts/starstudio-screenshots/latest"
 
 echo "screenshots_dir=${OUTPUT_DIR}"
+echo "self_check_json=${JSON_FILE}"
+cat "${JSON_FILE}"
 find "${OUTPUT_DIR}" -maxdepth 1 -type f -name '*.png' -printf '%f\n' | sort
