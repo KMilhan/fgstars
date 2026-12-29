@@ -69,14 +69,6 @@ if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_ekos_wizard kstars_indi_test_runtime)
 endif()
 
-ADD_EXECUTABLE(test_headless_ux_screenshot ${KSTARS_UI_EKOS_SRC} test_headless_ux_screenshot.cpp test_headless_ux_screenshot.h)
-TARGET_LINK_LIBRARIES(test_headless_ux_screenshot ${KSTARS_UI_EKOS_LIBS})
-ADD_TEST(NAME TestHeadlessUxScreenshot COMMAND test_headless_ux_screenshot)
-set_tests_properties(TestHeadlessUxScreenshot PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-if(TARGET kstars_indi_test_runtime)
-    add_dependencies(test_headless_ux_screenshot kstars_indi_test_runtime)
-endif()
-
 ADD_EXECUTABLE(test_ekos_simulator ${KSTARS_UI_EKOS_SRC} test_ekos_simulator.cpp test_ekos_simulator.h test_ekos_helper.cpp test_ekos_helper.h)
 TARGET_LINK_LIBRARIES(test_ekos_simulator ${KSTARS_UI_EKOS_LIBS})
 ADD_TEST(NAME TestEkosSimulator COMMAND test_ekos_simulator)
@@ -99,92 +91,9 @@ ADD_EXECUTABLE(test_ekos_capture ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test
 TARGET_LINK_LIBRARIES(test_ekos_capture ${KSTARS_UI_EKOS_LIBS})
 ADD_TEST(NAME TestEkosCapture COMMAND test_ekos_capture)
 SET_TESTS_PROPERTIES( TestEkosCapture PROPERTIES LABELS "stable;ui" TIMEOUT 600)
-ADD_TEST(
-    NAME TestEkosWorkspaceCapture
-    COMMAND test_ekos_capture
-            testEmbeddedWorkspaceHost
-            testWorkspacePrioritySurvivesResize
-            testPersistentWorkspaceAcrossTabs
-            testDetachedViewerFallbackFromWorkspaceHistory
-            testWorkspaceSessionTracksCaptureState
-            testWorkspaceShowsGuideTrackingContext
-)
-SET_TESTS_PROPERTIES(TestEkosWorkspaceCapture PROPERTIES LABELS "stable;ui" TIMEOUT 600)
 set_tests_properties(TestEkosCapture PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestEkosWorkspaceCapture PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_ekos_capture kstars_indi_test_runtime)
-endif()
-
-ADD_EXECUTABLE(test_starstudio_smoke ${KSTARS_UI_EKOS_SRC} test_starstudio_smoke.cpp test_starstudio_smoke.h)
-TARGET_LINK_LIBRARIES(test_starstudio_smoke ${KSTARS_UI_EKOS_LIBS})
-ADD_TEST(NAME TestStarStudioSmoke COMMAND test_starstudio_smoke)
-SET_TESTS_PROPERTIES(TestStarStudioSmoke PROPERTIES LABELS "star-studio;smoke;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-set_tests_properties(TestStarStudioSmoke PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-if(TARGET kstars_indi_test_runtime)
-    add_dependencies(test_starstudio_smoke kstars_indi_test_runtime)
-endif()
-
-ADD_EXECUTABLE(test_starstudio_targetfinder ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_starstudio_targetfinder.cpp test_starstudio_targetfinder.h)
-TARGET_LINK_LIBRARIES(test_starstudio_targetfinder ${KSTARS_UI_EKOS_LIBS})
-ADD_TEST(
-    NAME TestStarStudioTargetFinderJourney
-    COMMAND test_starstudio_targetfinder
-            testTargetFinderSelectsImagingTarget
-)
-ADD_TEST(
-    NAME TestStarStudioCenterTargetJourney
-    COMMAND test_starstudio_targetfinder
-            testCenterTargetStartsFromCaptureContext
-)
-ADD_TEST(
-    NAME TestStarStudioShellJourney
-    COMMAND test_starstudio_targetfinder
-            testShellKeepsImageWorkspacePrimary
-)
-ADD_TEST(
-    NAME TestStarStudioDevelopmentScreenshots
-    COMMAND test_starstudio_targetfinder
-            testCaptureDevelopmentScreenshots
-)
-ADD_TEST(
-    NAME TestStarStudioEssentialSimulator
-    COMMAND test_starstudio_targetfinder
-            testEssentialSimulatorControlsRespond
-)
-ADD_TEST(
-    NAME TestStarStudioEssentialSimulatorCombinations
-    COMMAND test_starstudio_targetfinder
-            testEssentialSimulatorAllCombinations
-)
-ADD_TEST(
-    NAME TestStarStudioFailureStates
-    COMMAND test_starstudio_targetfinder
-            testCenterTargetRequiresSelectedTarget
-)
-ADD_TEST(
-    NAME TestStarStudioTargetVisibilityFailure
-    COMMAND test_starstudio_targetfinder
-            testCenterTargetRejectsTargetBelowHorizon
-)
-SET_TESTS_PROPERTIES(TestStarStudioTargetFinderJourney PROPERTIES LABELS "star-studio;e2e;ui" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioCenterTargetJourney PROPERTIES LABELS "star-studio;e2e;ui" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioShellJourney PROPERTIES LABELS "star-studio;smoke;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioDevelopmentScreenshots PROPERTIES LABELS "star-studio;screenshot;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioEssentialSimulator PROPERTIES LABELS "star-studio;smoke;ui;simulator" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioEssentialSimulatorCombinations PROPERTIES LABELS "star-studio;e2e;ui;simulator" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioFailureStates PROPERTIES LABELS "star-studio;failure;ui;ux" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-SET_TESTS_PROPERTIES(TestStarStudioTargetVisibilityFailure PROPERTIES LABELS "star-studio;e2e;failure;ui" TIMEOUT 300 RESOURCE_LOCK "kstars-ui")
-set_tests_properties(TestStarStudioTargetFinderJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioCenterTargetJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioShellJourney PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioDevelopmentScreenshots PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioEssentialSimulator PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioEssentialSimulatorCombinations PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioFailureStates PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-set_tests_properties(TestStarStudioTargetVisibilityFailure PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
-if(TARGET kstars_indi_test_runtime)
-    add_dependencies(test_starstudio_targetfinder kstars_indi_test_runtime)
 endif()
 
 # Video recordings run in real time, kept apart from TestEkosCapture
@@ -237,14 +146,6 @@ ADD_CUSTOM_COMMAND( TARGET test_ekos_align POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_CURRENT_SOURCE_DIR}/Kocab.fits
             ${CMAKE_CURRENT_BINARY_DIR}/Kocab.fits)
-ADD_TEST(
-    NAME TestEkosWorkspaceAlign
-    COMMAND test_ekos_align
-            testWorkspaceShowsAlignAnnotations
-            testWorkspaceKeepsAlignOverlaysManageable
-)
-SET_TESTS_PROPERTIES(TestEkosWorkspaceAlign PROPERTIES LABELS "stable;ui" TIMEOUT 600)
-set_tests_properties(TestEkosWorkspaceAlign PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 
 ADD_EXECUTABLE(test_ekos_align_slew ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_capture_helper.cpp test_ekos_align_slew.cpp)
 TARGET_LINK_LIBRARIES(test_ekos_align_slew ${KSTARS_UI_EKOS_LIBS})
@@ -537,8 +438,6 @@ set_tests_properties(
     TestEkosSimulator
     TestEkosFocus
     TestEkosCapture
-    TestEkosWorkspaceCapture
-    TestEkosWorkspaceAlign
     TestEkosFilterWheel
     TestEkosBuildFilterOffsets
     TestEkosMeridianFlipState

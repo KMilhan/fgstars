@@ -13,8 +13,6 @@
 
 #include "test_ekos_capture_helper.h"
 
-#include <QRect>
-
 #include <QObject>
 #include <QPushButton>
 #include <QComboBox>
@@ -40,8 +38,6 @@ class TestEkosCapture : public QObject
     private:
         TestEkosCaptureHelper *m_CaptureHelper = new TestEkosCaptureHelper();
 
-        bool publishGuideWorkspaceImage(const QString &fitsFile, const QRect &trackingBox);
-
     private Q_SLOTS:
         void initTestCase();
         void cleanupTestCase();
@@ -55,26 +51,8 @@ class TestEkosCapture : public QObject
         /** @brief Test that storing to a system temporary folder makes the capture a preview. */
         void testCaptureToTemporary();
 
-        /** @brief Test embedded workspace ownership and default prominence. */
-        void testEmbeddedWorkspaceHost();
-
-        /** @brief Test that resizing Ekos keeps the shared workspace visually primary. */
-        void testWorkspacePrioritySurvivesResize();
-
-        /** @brief Test that the embedded workspace remains visible across image-heavy module switches. */
-        void testPersistentWorkspaceAcrossTabs();
-
         /** @brief Test capturing a single frame in multiple attempts. */
         void testCaptureSingle();
-
-        /** @brief Test that the embedded workspace can explicitly open the current history frame in FITS Viewer. */
-        void testDetachedViewerFallbackFromWorkspaceHistory();
-
-        /** @brief Test that capture updates the shared workspace session state. */
-        void testWorkspaceSessionTracksCaptureState();
-
-        /** @brief Test that guide frames publish a tracking box into the shared workspace. */
-        void testWorkspaceShowsGuideTrackingContext();
 
         /** @brief Test capturing multiple frames in multiple attempts. */
         void testCaptureMultiple();

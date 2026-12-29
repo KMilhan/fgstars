@@ -14,13 +14,8 @@
 #include "test_ekos_helper.h"
 #include "test_ekos_simulator.h"
 #include "test_ekos_mount.h"
-#include "test_ekos_capture_helper.h"
-#include "ekos/capture/capture.h"
-#include "ekos/focus/focusfitsview.h"
 #include "ekos/focus/focusmodule.h"
 #include "ekos/focus/focusutils.h"
-#include "ekos/workspacesession.h"
-#include "fitsviewer/summaryfitsview.h"
 #include "ekos/auxiliary/diagnosismanager.h"
 #include "ekos/auxiliary/opticaltrainmanager.h"
 #include "fitsviewer/fitsdata.h"
@@ -36,12 +31,8 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 
-#include <QTemporaryDir>
-
 namespace
 {
-bool g_focusTestInitialized = false;
-
 int focusDetectedStars()
 {
     QLabel *starsOut = Ekos::Manager::Instance()->focusModule()->mainFocuser().get()->findChild<QLabel *>("starsOut");
@@ -173,17 +164,11 @@ TestEkosFocus::TestEkosFocus(QObject *parent) : QObject(parent)
 void TestEkosFocus::initTestCase()
 {
     KVERIFY_EKOS_IS_HIDDEN();
-    g_focusTestInitialized = false;
-
-    TestEkosHelper *helper = new TestEkosHelper();
-    QString reason;
-    if (!helper->ensureCcdSimulatorStarsAvailable(&reason))
-        QSKIP(qPrintable(reason));
-
     KTRY_OPEN_EKOS();
     KVERIFY_EKOS_IS_OPENED();
     KTRY_EKOS_START_SIMULATORS();
 
+    TestEkosHelper *helper = new TestEkosHelper();
     helper->init();
     // set the focuser device for correct preparation of optical trains
     helper->m_FocuserDevice = "Focuser Simulator";
@@ -196,15 +181,11 @@ void TestEkosFocus::initTestCase()
     // HACK: Reset clock to initial conditions
     // KHACK_RESET_EKOS_TIME();
 
-    g_focusTestInitialized = true;
     KTELL_BEGIN();
 }
 
 void TestEkosFocus::cleanupTestCase()
 {
-    if (!g_focusTestInitialized)
-        return;
-
     KTELL_END();
     KTRY_EKOS_STOP_SIMULATORS();
     KTRY_CLOSE_EKOS();
@@ -223,13 +204,6 @@ void TestEkosFocus::cleanup()
         if (Ekos::Manager::Instance()->focusModule())
         {
             Ekos::Manager::Instance()->focusModule()->mainFocuser()->abort();
-            auto *captureB = Ekos::Manager::Instance()->focusModule()->mainFocuser().get()->findChild<QPushButton *>("captureB");
-            auto *stopFocusB = Ekos::Manager::Instance()->focusModule()->mainFocuser().get()->findChild<QPushButton *>("stopFocusB");
-
-            if (captureB != nullptr)
-                QTRY_VERIFY_WITH_TIMEOUT(captureB->isEnabled(), 10000);
-            if (stopFocusB != nullptr)
-                QTRY_VERIFY_WITH_TIMEOUT(!stopFocusB->isEnabled(), 10000);
             // A failed run may still move the focuser back to its start, e.g. after a test skipped: the next test
             // would find it busy
             QTRY_VERIFY_WITH_TIMEOUT(focuserSimulatorIdle(), 60000);
@@ -288,120 +262,6 @@ static bool focuserSimulatorIdle()
     if (focuser == nullptr || !focuser->getNumber("ABS_FOCUS_POSITION").isValid())
         return true;
     return focuser->getNumber("ABS_FOCUS_POSITION").getState() != IPS_BUSY;
-}
-
-void TestEkosFocus::testWorkspaceSessionTracksFocusFrame()
-{
-    KTRY_FOCUS_SHOW();
-    KTRY_FOCUS_MOVETO(40000);
-    KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 100.0, 3.0);
-    KTRY_FOCUS_DETECT(2, 1, 99);
-    if (focusDetectedStars() <= 0)
-        QSKIP("CCD simulator reported no stars; shared workspace focus coverage requires detectable stars.");
-
-    auto * const session = Ekos::Manager::Instance()->workspaceSession();
-    QVERIFY(session != nullptr);
-
-    auto * const focusView = Ekos::Manager::Instance()->focusModule()->mainFocuser().get()->findChild<FocusFITSView *>();
-    QVERIFY(focusView != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(focusView->imageData() != nullptr, 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(session->frame(Ekos::WorkspaceSession::Source::Focus) != nullptr, 5000);
-
-    auto * const summaryPreview = qobject_cast<SummaryFITSView *>(Ekos::Manager::Instance()->getSummaryPreview());
-    QVERIFY(summaryPreview != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(summaryPreview->imageData() != nullptr, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->imageData()->filename(),
-                              session->frame(Ekos::WorkspaceSession::Source::Focus)->filename(), 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->imageData()->filename(),
-                              focusView->imageData()->filename(), 5000);
-    const auto overlay = session->focusOverlay();
-    QVERIFY(overlay.has_value());
-    QVERIFY(overlay->trackingBoxEnabled);
-    QCOMPARE(overlay->trackingBox, focusView->getTrackingBox());
-    QTRY_VERIFY_WITH_TIMEOUT(summaryPreview->isTrackingBoxEnabled(), 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->getTrackingBox(), overlay->trackingBox, 5000);
-}
-
-void TestEkosFocus::testWorkspaceSessionPreservesCaptureAndFocusViewports()
-{
-    auto * const session = Ekos::Manager::Instance()->workspaceSession();
-    QVERIFY(session != nullptr);
-
-    auto * const summaryPreview = qobject_cast<SummaryFITSView *>(Ekos::Manager::Instance()->getSummaryPreview());
-    QVERIFY(summaryPreview != nullptr);
-    auto * const focusView = Ekos::Manager::Instance()->focusModule()->mainFocuser().get()->findChild<FocusFITSView *>();
-    QVERIFY(focusView != nullptr);
-
-    QTemporaryDir destination;
-    QVERIFY(destination.isValid());
-    QVERIFY(destination.autoRemove());
-
-    KTRY_CAPTURE_SHOW();
-    KTRY_CAPTURE_ADD_LIGHT(0.1, 1, 0, "Red", "continuity", destination.path());
-    KTRY_CAPTURE_GADGET(QPushButton, startB);
-    KTRY_CAPTURE_CLICK(startB);
-    QTRY_COMPARE_WITH_TIMEOUT(startB->icon().name(), QString("media-playback-stop"), 500);
-    QTRY_COMPARE_WITH_TIMEOUT(startB->icon().name(), QString("media-playback-start"), 30000);
-
-    QTRY_VERIFY_WITH_TIMEOUT(summaryPreview->imageData() != nullptr, 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(session->frame(Ekos::WorkspaceSession::Source::Capture) != nullptr, 5000);
-    summaryPreview->ZoomIn();
-    summaryPreview->ZoomIn();
-    if (summaryPreview->horizontalScrollBar()->maximum() > 0 || summaryPreview->verticalScrollBar()->maximum() > 0)
-    {
-        summaryPreview->horizontalScrollBar()->setValue(summaryPreview->horizontalScrollBar()->maximum() / 3);
-        summaryPreview->verticalScrollBar()->setValue(summaryPreview->verticalScrollBar()->maximum() / 4);
-    }
-    QTRY_VERIFY_WITH_TIMEOUT(session->viewport(Ekos::WorkspaceSession::Source::Capture).zoom > 100.0, 5000);
-    const auto captureViewport = session->viewport(Ekos::WorkspaceSession::Source::Capture);
-
-    KTRY_FOCUS_SHOW();
-    KTRY_FOCUS_MOVETO(40000);
-    KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 100.0, 3.0);
-    KTRY_FOCUS_DETECT(2, 1, 99);
-    if (focusDetectedStars() <= 0)
-        QSKIP("CCD simulator reported no stars; viewport continuity coverage requires detectable stars.");
-
-    QTRY_VERIFY_WITH_TIMEOUT(session->frame(Ekos::WorkspaceSession::Source::Focus) != nullptr, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->imageData()->filename(),
-                              session->frame(Ekos::WorkspaceSession::Source::Focus)->filename(), 5000);
-    summaryPreview->ZoomIn();
-    if (summaryPreview->horizontalScrollBar()->maximum() > 0 || summaryPreview->verticalScrollBar()->maximum() > 0)
-    {
-        summaryPreview->horizontalScrollBar()->setValue(summaryPreview->horizontalScrollBar()->maximum() / 5);
-        summaryPreview->verticalScrollBar()->setValue(summaryPreview->verticalScrollBar()->maximum() / 6);
-    }
-    const auto focusViewport = session->viewport(Ekos::WorkspaceSession::Source::Focus);
-    QVERIFY(focusViewport.zoom < captureViewport.zoom);
-
-    KTRY_CAPTURE_SHOW();
-    QTRY_VERIFY_WITH_TIMEOUT(session->activeSource() ==
-                             std::optional<Ekos::WorkspaceSession::Source>(Ekos::WorkspaceSession::Source::Capture), 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->imageData()->filename(),
-                              session->frame(Ekos::WorkspaceSession::Source::Capture)->filename(), 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(summaryPreview->isTrackingBoxEnabled() == false, 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(qAbs(summaryPreview->getCurrentZoom() - captureViewport.zoom) < 0.1, 5000);
-    if (captureViewport.valid)
-    {
-        QTRY_COMPARE_WITH_TIMEOUT(QPoint(summaryPreview->horizontalScrollBar()->value(),
-                                         summaryPreview->verticalScrollBar()->value()),
-                                  captureViewport.scrollPosition, 5000);
-    }
-
-    KTRY_FOCUS_SHOW();
-    QTRY_VERIFY_WITH_TIMEOUT(session->activeSource() ==
-                             std::optional<Ekos::WorkspaceSession::Source>(Ekos::WorkspaceSession::Source::Focus), 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->imageData()->filename(),
-                              session->frame(Ekos::WorkspaceSession::Source::Focus)->filename(), 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(summaryPreview->isTrackingBoxEnabled(), 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(summaryPreview->getTrackingBox(), focusView->getTrackingBox(), 5000);
-    QTRY_VERIFY_WITH_TIMEOUT(qAbs(summaryPreview->getCurrentZoom() - focusViewport.zoom) < 0.1, 5000);
-    if (focusViewport.valid)
-    {
-        QTRY_COMPARE_WITH_TIMEOUT(QPoint(summaryPreview->horizontalScrollBar()->value(),
-                                         summaryPreview->verticalScrollBar()->value()),
-                                  focusViewport.scrollPosition, 5000);
-    }
 }
 
 void TestEkosFocus::testCaptureStates()

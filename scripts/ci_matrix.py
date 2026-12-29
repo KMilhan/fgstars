@@ -142,15 +142,12 @@ TEST_GROUPS: tuple[TestGroup, ...] = (
     ),
     TestGroup(
         name="ui-capture",
-        description="Stable Star Studio capture and workspace tests under xvfb.",
+        description="Stable Ekos capture UI tests under xvfb.",
         build_targets=(
             "test_ekos_capture",
-            "test_ekos_align",
         ),
         test_names=(
             "TestEkosCapture",
-            "TestEkosWorkspaceCapture",
-            "TestEkosWorkspaceAlign",
         ),
         ctest_jobs=1,
         needs_display=True,

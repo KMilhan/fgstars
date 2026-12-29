@@ -202,8 +202,6 @@ class TestEkosFocus : public QObject
         /** @brief The tilt plate settings are kept with the Focus settings of the optical train, and are not an option. */
         void testTiltSettingsPerTrain();
         void testFocusWhenMountFlips();
-        void testWorkspaceSessionTracksFocusFrame();
-        void testWorkspaceSessionPreservesCaptureAndFocusViewports();
         void testCanAutoFocusWithoutFocuser();
 
         void testStarDetection_data();

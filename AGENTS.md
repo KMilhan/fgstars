@@ -33,15 +33,14 @@
 
 - For Star Studio UI/UX work, use
   `docs/specs/star-studio-gnome-hig-philosophy.md` as the product design source
-  of truth and `docs/specs/star-studio-implementation-blueprint.md` as the
-  implementation-order source of truth.
-- Run UI tests in non-headless mode, as headless mode is currently unstable.
+  of truth and `docs/specs/star-studio-libadwaita-daemon-plan.md` as the active
+  implementation-order source of truth (native Zig + GTK4/Libadwaita shell in
+  `starstudio/ui/` + headless C++26 daemon in `starstudio/daemon/`).
+- Run UI tests in non-headless mode (e.g. virtual `kwin_wayland` or `xvfb-run`),
+  as Qt offscreen/headless mode is unstable.
 - For Star Studio visual review during development, run `zig build screenshots`.
-  Inspect `.artifacts/starstudio-screenshots/latest` for the newest product
-  shell, main shell, device-detail, and simulator PNG captures.
-- For self-sufficient Star Studio build work, keep
-  `zig build clean-kde-free-build` as the clean-checkout proof and run it only
-  inside a host or container without system `libKF6`/`libKF5`.
+  Inspect `.artifacts/starstudio-screenshots/latest` for the newest Libadwaita
+  shell PNG captures.
 
 ## C++ And Warnings
 

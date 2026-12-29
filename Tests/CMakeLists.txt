@@ -58,10 +58,6 @@ SET( TEST_KSLITE_LIBRARIES
         KStarsLiteLib
 )
 
-if(TARGET starstudio_shell)
-    add_subdirectory(starstudio)
-endif()
-
 option(FGSTARS_ENABLE_LEGACY_KSTARS_TESTS
     "Build upstream-tracked legacy KStars and Ekos test suites"
     OFF)
