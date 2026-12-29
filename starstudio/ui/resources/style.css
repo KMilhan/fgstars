@@ -1,0 +1,36 @@
+/*
+    SPDX-FileCopyrightText: 2026 Star Studio contributors
+    SPDX-License-Identifier: AGPL-3.0-or-later
+*/
+
+.starstudio-canvas {
+  background-color: #111216;
+}
+
+.starstudio-hud {
+  padding: 6px 10px;
+  border-radius: 9999px;
+}
+
+.starstudio-badge {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background-color: alpha(@accent_bg_color, 0.85);
+  color: @accent_fg_color;
+}
+
+.starstudio-badge-bad {
+  background-color: alpha(@destructive_bg_color, 0.90);
+  color: @destructive_fg_color;
+}
+
+.starstudio-unseen-badge {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.starstudio-review-bar {
+  border-top: 1px solid @borders;
+}

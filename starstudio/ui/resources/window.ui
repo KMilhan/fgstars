@@ -1,0 +1,595 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.14"/>
+  <requires lib="Adw" version="1.6"/>
+
+  <object class="AdwApplicationWindow" id="main_window">
+    <property name="title">Star Studio</property>
+    <property name="default-width">1280</property>
+    <property name="default-height">800</property>
+    <property name="width-request">900</property>
+    <property name="height-request">600</property>
+
+    <property name="content">
+      <object class="AdwOverlaySplitView" id="split_view">
+        <property name="sidebar-position">end</property>
+        <property name="show-sidebar">true</property>
+        <property name="min-sidebar-width">310</property>
+        <property name="max-sidebar-width">360</property>
+        <property name="sidebar-width-fraction">0.27</property>
+
+            <property name="content">
+              <object class="AdwToolbarView" id="workspace_toolbar_view">
+                <child type="top">
+                  <object class="AdwHeaderBar" id="workspace_header">
+                    <child type="start">
+                      <object class="GtkButton" id="find_target_button">
+                        <property name="tooltip-text">Search astronomical catalog and select an imaging target</property>
+                        <property name="child">
+                          <object class="AdwButtonContent">
+                            <property name="icon-name">system-search-symbolic</property>
+                            <property name="label">Find Target</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle" id="window_title">
+                        <property name="title">Star Studio</property>
+                        <property name="subtitle">No target selected</property>
+                      </object>
+                    </property>
+
+                    <child type="end">
+                      <object class="GtkToggleButton" id="sidebar_toggle_button">
+                        <property name="icon-name">sidebar-show-right-symbolic</property>
+                        <property name="tooltip-text">Toggle Session Inspector</property>
+                        <property name="active">true</property>
+                      </object>
+                    </child>
+
+                    <child type="end">
+                      <object class="GtkButton" id="capture_preview_button">
+                        <property name="sensitive">false</property>
+                        <property name="tooltip-text">Capture a preview frame from the connected camera</property>
+                        <style>
+                          <class name="suggested-action"/>
+                        </style>
+                        <property name="child">
+                          <object class="AdwButtonContent" id="capture_button_content">
+                            <property name="icon-name">camera-photo-symbolic</property>
+                            <property name="label">Capture Preview</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+
+                <property name="content">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="hexpand">true</property>
+                    <property name="vexpand">true</property>
+
+                    <child>
+                      <object class="AdwBanner" id="status_banner">
+                        <property name="revealed">false</property>
+                        <property name="button-label">Dismiss</property>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="AdwToastOverlay" id="toast_overlay">
+                        <property name="hexpand">true</property>
+                        <property name="vexpand">true</property>
+                        <property name="child">
+                          <object class="GtkOverlay" id="canvas_overlay">
+                            <property name="hexpand">true</property>
+                            <property name="vexpand">true</property>
+                            <property name="focusable">true</property>
+                            <style>
+                              <class name="starstudio-canvas"/>
+                            </style>
+
+                            <property name="child">
+                              <object class="GtkStack" id="canvas_stack">
+                                <property name="transition-type">none</property>
+                                <property name="hexpand">true</property>
+                                <property name="vexpand">true</property>
+
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">empty</property>
+                                <property name="child">
+                                  <object class="AdwStatusPage" id="empty_status_page">
+                                    <property name="icon-name">camera-photo-symbolic</property>
+                                    <property name="title">Image Workspace</property>
+                                    <property name="description">Connect your equipment, choose a target, and capture a preview frame to inspect framing and focus.</property>
+                                    <property name="child">
+                                      <object class="GtkButton" id="empty_connect_button">
+                                        <property name="label">Connect Equipment</property>
+                                        <property name="halign">center</property>
+                                        <style>
+                                          <class name="suggested-action"/>
+                                          <class name="pill"/>
+                                        </style>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">image</property>
+                                <property name="child">
+                                  <object class="GtkPicture" id="preview_picture">
+                                    <property name="hexpand">true</property>
+                                    <property name="vexpand">true</property>
+                                    <property name="can-shrink">true</property>
+                                    <property name="content-fit">contain</property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+
+                        <child type="overlay">
+                          <object class="GtkBox" id="frame_hud_box">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">8</property>
+                            <property name="halign">start</property>
+                            <property name="valign">start</property>
+                            <property name="margin-top">12</property>
+                            <property name="margin-start">12</property>
+                            <property name="visible">false</property>
+                            <style>
+                              <class name="osd"/>
+                              <class name="starstudio-hud"/>
+                            </style>
+
+                            <child>
+                              <object class="GtkLabel" id="frame_hud_label">
+                                <property name="label"></property>
+                                <style>
+                                  <class name="caption"/>
+                                </style>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="GtkLabel" id="frame_triage_badge">
+                                <property name="visible">false</property>
+                                <style>
+                                  <class name="caption-heading"/>
+                                  <class name="starstudio-badge"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+
+                        <child type="overlay">
+                          <object class="GtkBox" id="wait_pill_box">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">8</property>
+                            <property name="halign">end</property>
+                            <property name="valign">start</property>
+                            <property name="margin-top">12</property>
+                            <property name="margin-end">12</property>
+                            <property name="visible">false</property>
+                            <style>
+                              <class name="osd"/>
+                              <class name="starstudio-hud"/>
+                            </style>
+
+                            <child>
+                              <object class="AdwSpinner"/>
+                            </child>
+
+                            <child>
+                              <object class="GtkLabel" id="wait_pill_label">
+                                <property name="label">Exposing…</property>
+                                <style>
+                                  <class name="caption"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+
+                <child type="bottom">
+                  <object class="GtkBox" id="review_bar">
+                    <property name="orientation">horizontal</property>
+                    <property name="spacing">12</property>
+                    <property name="margin-top">8</property>
+                    <property name="margin-bottom">8</property>
+                    <property name="margin-start">12</property>
+                    <property name="margin-end">12</property>
+                    <style>
+                      <class name="starstudio-review-bar"/>
+                    </style>
+
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
+                        <style>
+                          <class name="linked"/>
+                        </style>
+
+                        <child>
+                          <object class="GtkButton" id="prev_frame_button">
+                            <property name="icon-name">go-previous-symbolic</property>
+                            <property name="tooltip-text">Previous Frame (Left Arrow)</property>
+                            <property name="sensitive">false</property>
+                          </object>
+                        </child>
+
+                        <child>
+                          <object class="GtkButton" id="next_frame_button">
+                            <property name="icon-name">go-next-symbolic</property>
+                            <property name="tooltip-text">Next Frame (Right Arrow)</property>
+                            <property name="sensitive">false</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="GtkLabel" id="frame_counter_label">
+                        <property name="label">No frames captured</property>
+                        <property name="xalign">0</property>
+                        <style>
+                          <class name="caption-heading"/>
+                        </style>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="GtkLabel" id="unseen_badge_label">
+                        <property name="visible">false</property>
+                        <style>
+                          <class name="caption-heading"/>
+                          <class name="starstudio-unseen-badge"/>
+                        </style>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="GtkBox">
+                        <property name="hexpand">true</property>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
+                        <style>
+                          <class name="linked"/>
+                        </style>
+
+                        <child>
+                          <object class="GtkToggleButton" id="mark_good_button">
+                            <property name="sensitive">false</property>
+                            <property name="tooltip-text">Mark frame as Good (G)</property>
+                            <property name="child">
+                              <object class="AdwButtonContent">
+                                <property name="icon-name">object-select-symbolic</property>
+                                <property name="label">Good</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+
+                        <child>
+                          <object class="GtkToggleButton" id="mark_bad_button">
+                            <property name="sensitive">false</property>
+                            <property name="tooltip-text">Mark frame as Bad — non-destructive review mark (B)</property>
+                            <property name="child">
+                              <object class="AdwButtonContent">
+                                <property name="icon-name">window-close-symbolic</property>
+                                <property name="label">Bad</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">6</property>
+                        <property name="valign">center</property>
+
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label">Follow Latest</property>
+                            <style>
+                              <class name="caption"/>
+                            </style>
+                          </object>
+                        </child>
+
+                        <child>
+                          <object class="GtkSwitch" id="follow_latest_switch">
+                            <property name="active">true</property>
+                            <property name="valign">center</property>
+                            <property name="tooltip-text">Automatically select newly captured frames</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+
+            <property name="sidebar">
+              <object class="AdwToolbarView" id="sidebar_toolbar_view">
+                <child type="top">
+                  <object class="AdwHeaderBar" id="sidebar_header">
+                    <property name="show-start-title-buttons">false</property>
+                    <property name="show-end-title-buttons">false</property>
+
+                    <property name="title-widget">
+                      <object class="AdwWindowTitle">
+                        <property name="title">Session</property>
+                      </object>
+                    </property>
+
+                    <child type="end">
+                      <object class="GtkButton" id="connect_all_button">
+                        <property name="label">Connect</property>
+                        <property name="tooltip-text">Connect equipment simulators</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+
+                <property name="content">
+                  <object class="GtkScrolledWindow" id="sidebar_scroll">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="vexpand">true</property>
+
+                    <property name="child">
+                      <object class="AdwPreferencesPage" id="inspector_page">
+                        <child>
+                          <object class="AdwPreferencesGroup" id="target_group">
+                            <property name="title">Target and Capture</property>
+
+                            <child>
+                              <object class="AdwActionRow" id="target_row">
+                                <property name="title">No Target Selected</property>
+                                <property name="subtitle">Use Find Target to search OpenNGC</property>
+                                <property name="subtitle-lines">2</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="slew_target_button">
+                                    <property name="label">Go To</property>
+                                    <property name="valign">center</property>
+                                    <property name="sensitive">false</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwSpinRow" id="exposure_spin_row">
+                                <property name="title">Exposure (s)</property>
+                                <property name="digits">1</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <property name="lower">0.1</property>
+                                    <property name="upper">300.0</property>
+                                    <property name="value">1.0</property>
+                                    <property name="step-increment">0.5</property>
+                                    <property name="page-increment">5.0</property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwSpinRow" id="gain_spin_row">
+                                <property name="title">Gain</property>
+                                <property name="digits">0</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <property name="lower">0</property>
+                                    <property name="upper">300</property>
+                                    <property name="value">25</property>
+                                    <property name="step-increment">5</property>
+                                    <property name="page-increment">25</property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwActionRow" id="capture_status_row">
+                                <property name="title">Capture Status</property>
+                                <property name="subtitle">Connect your camera to capture a preview.</property>
+                                <property name="subtitle-lines">3</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+
+                        <child>
+                          <object class="AdwPreferencesGroup" id="equipment_group">
+                            <property name="title">Equipment</property>
+                            <property name="description">Connect or inspect each device independently.</property>
+
+                            <child>
+                              <object class="AdwExpanderRow" id="camera_row">
+                                <property name="title">Camera</property>
+                                <property name="subtitle">Not connected</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">camera-photo-symbolic</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkSwitch" id="camera_switch">
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwSwitchRow" id="camera_cooler_row">
+                                    <property name="title">Sensor Cooling</property>
+                                    <property name="active">true</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwSpinRow" id="camera_temp_row">
+                                    <property name="title">Target Temp (°C)</property>
+                                    <property name="digits">1</property>
+                                    <property name="adjustment">
+                                      <object class="GtkAdjustment">
+                                        <property name="lower">-40.0</property>
+                                        <property name="upper">20.0</property>
+                                        <property name="value">-10.0</property>
+                                        <property name="step-increment">1.0</property>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwActionRow" id="camera_diag_row">
+                                    <property name="title">Diagnostics</property>
+                                    <property name="subtitle">CCD Simulator · driver defaults</property>
+                                    <property name="subtitle-lines">3</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwExpanderRow" id="mount_row">
+                                <property name="title">Mount</property>
+                                <property name="subtitle">Not connected</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">mark-location-symbolic</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkSwitch" id="mount_switch">
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwSwitchRow" id="mount_park_row">
+                                    <property name="title">Parked</property>
+                                    <property name="active">false</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwActionRow" id="mount_diag_row">
+                                    <property name="title">Diagnostics</property>
+                                    <property name="subtitle">Telescope Simulator</property>
+                                    <property name="subtitle-lines">3</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwExpanderRow" id="focuser_row">
+                                <property name="title">Focuser</property>
+                                <property name="subtitle">Not connected</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">zoom-in-symbolic</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkSwitch" id="focuser_switch">
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwSpinRow" id="focuser_pos_row">
+                                    <property name="title">Position (steps)</property>
+                                    <property name="digits">0</property>
+                                    <property name="adjustment">
+                                      <object class="GtkAdjustment">
+                                        <property name="lower">0</property>
+                                        <property name="upper">100000</property>
+                                        <property name="value">25000</property>
+                                        <property name="step-increment">100</property>
+                                        <property name="page-increment">1000</property>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwExpanderRow" id="wheel_row">
+                                <property name="title">Filter Wheel</property>
+                                <property name="subtitle">Not connected</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">color-select-symbolic</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkSwitch" id="wheel_switch">
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwActionRow" id="wheel_diag_row">
+                                    <property name="title">Diagnostics</property>
+                                    <property name="subtitle">Filter Simulator</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+
+                            <child>
+                              <object class="AdwExpanderRow" id="site_row">
+                                <property name="title">Site</property>
+                                <property name="subtitle">Saved coordinates (37.5° N, 127.0° E)</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">find-location-symbolic</property>
+                                  </object>
+                                </child>
+                                <child type="suffix">
+                                  <object class="GtkSwitch" id="site_switch">
+                                    <property name="valign">center</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="AdwActionRow" id="site_diag_row">
+                                    <property name="title">Location Source</property>
+                                    <property name="subtitle">Saved user location</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+    </property>
+  </object>
+</interface>

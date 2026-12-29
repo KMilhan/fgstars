@@ -2,6 +2,107 @@ const std = @import("std");
 
 const default_build_dir = ".zig-cache/cmake-debug";
 
+const zlib_sources = [_][]const u8{
+    "adler32.c",
+    "compress.c",
+    "crc32.c",
+    "deflate.c",
+    "gzclose.c",
+    "gzlib.c",
+    "gzread.c",
+    "gzwrite.c",
+    "infback.c",
+    "inffast.c",
+    "inflate.c",
+    "inftrees.c",
+    "trees.c",
+    "uncompr.c",
+    "zutil.c",
+};
+
+const cfitsio_sources = [_][]const u8{
+    "buffers.c",
+    "cfileio.c",
+    "checksum.c",
+    "drvrfile.c",
+    "drvrmem.c",
+    "drvrnet.c",
+    "editcol.c",
+    "edithdu.c",
+    "eval_f.c",
+    "eval_l.c",
+    "eval_y.c",
+    "fits_hcompress.c",
+    "fits_hdecompress.c",
+    "fitscore.c",
+    "getcol.c",
+    "getcolb.c",
+    "getcold.c",
+    "getcole.c",
+    "getcoli.c",
+    "getcolj.c",
+    "getcolk.c",
+    "getcoll.c",
+    "getcols.c",
+    "getcolsb.c",
+    "getcolui.c",
+    "getcoluj.c",
+    "getcoluk.c",
+    "getkey.c",
+    "group.c",
+    "grparser.c",
+    "histo.c",
+    "imcompress.c",
+    "iraffits.c",
+    "modkey.c",
+    "pliocomp.c",
+    "putcol.c",
+    "putcolb.c",
+    "putcold.c",
+    "putcole.c",
+    "putcoli.c",
+    "putcolj.c",
+    "putcolk.c",
+    "putcoll.c",
+    "putcols.c",
+    "putcolsb.c",
+    "putcolu.c",
+    "putcolui.c",
+    "putcoluj.c",
+    "putcoluk.c",
+    "putkey.c",
+    "quantize.c",
+    "region.c",
+    "ricecomp.c",
+    "scalnull.c",
+    "simplerng.c",
+    "swapproc.c",
+    "wcssub.c",
+    "wcsutil.c",
+    "zcompress.c",
+    "zuncompress.c",
+};
+
+const daemon_core_sources = [_][]const u8{
+    "catalog.cpp",
+    "fits_preview.cpp",
+    "indi_client.cpp",
+    "session.cpp",
+};
+
+fn addPkgConfigIncludes(b: *std.Build, tc: *std.Build.Step.TranslateC, pkgs: []const []const u8) void {
+    var argv: std.ArrayList([]const u8) = .empty;
+    argv.appendSlice(b.allocator, &.{ "pkg-config", "--cflags-only-I" }) catch @panic("OOM");
+    argv.appendSlice(b.allocator, pkgs) catch @panic("OOM");
+    const cflags = b.run(argv.items);
+    var it = std.mem.tokenizeAny(u8, cflags, " \t\r\n");
+    while (it.next()) |flag| {
+        if (std.mem.startsWith(u8, flag, "-I")) {
+            tc.addSystemIncludePath(.{ .cwd_relative = flag[2..] });
+        }
+    }
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -9,9 +110,199 @@ pub fn build(b: *std.Build) void {
     const build_type = b.option([]const u8, "build-type", "CMake build type") orelse "Debug";
     const generator = b.option([]const u8, "cmake-generator", "CMake generator") orelse "Ninja";
     const cmake_args = b.option([]const u8, "cmake-args", "Additional arguments passed to CMake configure") orelse "";
-    const install_args = b.option([]const u8, "install-args", "Additional arguments passed to CMake install") orelse "";
     const ctest_args = b.option([]const u8, "ctest-args", "Additional arguments passed to CTest") orelse "";
 
+    // --- 1. Vendored zlib & CFITSIO for starstudio-daemon (zero Qt/KDE) ---
+    const zlib_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    zlib_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    zlib_mod.addCSourceFiles(.{
+        .root = b.path("third_party/libxisf/zlib"),
+        .files = &zlib_sources,
+        .flags = &.{ "-fPIC", "-DHAVE_UNISTD_H=1", "-D_LARGEFILE64_SOURCE=1" },
+    });
+    const zlib_lib = b.addLibrary(.{
+        .name = "starstudio_zlib",
+        .linkage = .static,
+        .root_module = zlib_mod,
+    });
+
+    const cfitsio_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    cfitsio_mod.addIncludePath(b.path("third_party/cfitsio"));
+    cfitsio_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    cfitsio_mod.addCSourceFiles(.{
+        .root = b.path("third_party/cfitsio"),
+        .files = &cfitsio_sources,
+        .flags = &.{
+            "-fPIC",
+            "-D_FILE_OFFSET_BITS=64",
+            "-DHAVE_UNISTD_H=1",
+            "-DHAVE_FTRUNCATE=1",
+            "-DHAVE_BZIP2=0",
+            "-DNOALLIGN=0",
+        },
+    });
+    cfitsio_mod.linkLibrary(zlib_lib);
+    const cfitsio_lib = b.addLibrary(.{
+        .name = "starstudio_cfitsio",
+        .linkage = .static,
+        .root_module = cfitsio_mod,
+    });
+
+    // --- 2. Headless C++26 starstudio-daemon ---
+    const daemon_cpp_flags = &[_][]const u8{
+        "-std=c++26",
+        "-fPIC",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    };
+
+    const daemon_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+    });
+    daemon_mod.addIncludePath(b.path("starstudio/daemon"));
+    daemon_mod.addIncludePath(b.path("third_party/cfitsio"));
+    daemon_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    daemon_mod.addCSourceFiles(.{
+        .root = b.path("starstudio/daemon"),
+        .files = &(daemon_core_sources ++ [_][]const u8{"main.cpp"}),
+        .flags = daemon_cpp_flags,
+        .language = .cpp,
+    });
+    daemon_mod.linkLibrary(cfitsio_lib);
+    daemon_mod.linkLibrary(zlib_lib);
+    daemon_mod.linkSystemLibrary("sqlite3", .{});
+    daemon_mod.linkSystemLibrary("m", .{});
+
+    const daemon_exe = b.addExecutable(.{
+        .name = "starstudio-daemon",
+        .root_module = daemon_mod,
+    });
+    const install_daemon = b.addInstallArtifact(daemon_exe, .{
+        .dest_sub_path = "starstudio-daemon",
+    });
+
+    // Daemon test binary
+    const daemon_test_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+    });
+    daemon_test_mod.addIncludePath(b.path("starstudio/daemon"));
+    daemon_test_mod.addIncludePath(b.path("third_party/cfitsio"));
+    daemon_test_mod.addIncludePath(b.path("third_party/libxisf/zlib"));
+    daemon_test_mod.addCSourceFiles(.{
+        .root = b.path("starstudio/daemon"),
+        .files = &(daemon_core_sources ++ [_][]const u8{"test_daemon.cpp"}),
+        .flags = daemon_cpp_flags,
+        .language = .cpp,
+    });
+    daemon_test_mod.linkLibrary(cfitsio_lib);
+    daemon_test_mod.linkLibrary(zlib_lib);
+    daemon_test_mod.linkSystemLibrary("sqlite3", .{});
+    daemon_test_mod.linkSystemLibrary("m", .{});
+
+    const daemon_test_exe = b.addExecutable(.{
+        .name = "test-starstudio-daemon",
+        .root_module = daemon_test_mod,
+    });
+    const run_daemon_test = b.addRunArtifact(daemon_test_exe);
+    run_daemon_test.addArg(".");
+    const test_daemon_step = b.step("test-daemon", "Build and run headless starstudio-daemon unit & live INDI tests");
+    test_daemon_step.dependOn(&run_daemon_test.step);
+
+    // --- 3. Native Zig + GTK4 + Libadwaita Star Studio UI ---
+    const gres_cmd = b.addSystemCommand(&.{
+        "glib-compile-resources",
+        "--sourcedir=starstudio/ui/resources",
+        "--c-name=starstudio",
+        "--manual-register",
+        "--generate-source",
+        "--target",
+    });
+    const gres_c = gres_cmd.addOutputFileArg("starstudio_resources.c");
+    gres_cmd.addFileArg(b.path("starstudio/ui/resources/starstudio.gresource.xml"));
+    gres_cmd.addFileInput(b.path("starstudio/ui/resources/window.ui"));
+    gres_cmd.addFileInput(b.path("starstudio/ui/resources/target_dialog.ui"));
+    gres_cmd.addFileInput(b.path("starstudio/ui/resources/style.css"));
+
+    const translate_adw = b.addTranslateC(.{
+        .root_source_file = b.path("starstudio/ui/c_imports.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const ui_mod = b.createModule(.{
+        .root_source_file = b.path("starstudio/ui/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    addPkgConfigIncludes(b, translate_adw, &.{ "libadwaita-1", "gtk4", "gio-2.0" });
+    ui_mod.addImport("adw", translate_adw.createModule());
+    ui_mod.addCSourceFile(.{
+        .file = gres_c,
+        .flags = &.{"-fPIC"},
+    });
+    inline for (&.{ "adwaita-1", "gtk-4", "gio-2.0", "gobject-2.0", "glib-2.0", "graphene-1.0" }) |lib| {
+        ui_mod.linkSystemLibrary(lib, .{});
+    }
+
+    const ui_exe = b.addExecutable(.{
+        .name = "starstudio",
+        .root_module = ui_mod,
+    });
+    const install_ui = b.addInstallArtifact(ui_exe, .{
+        .dest_sub_path = "starstudio",
+    });
+
+    const installed_catalog = b.addInstallFileWithDir(
+        b.path("kstars/data/OpenNGC.kscat"),
+        .{ .custom = "share/starstudio" },
+        "OpenNGC.kscat",
+    );
+
+    const starstudio_step = b.step("starstudio", "Build native Libadwaita Star Studio shell and headless daemon");
+    starstudio_step.dependOn(&install_daemon.step);
+    starstudio_step.dependOn(&install_ui.step);
+    starstudio_step.dependOn(&installed_catalog.step);
+    b.default_step = starstudio_step;
+    b.getInstallStep().dependOn(starstudio_step);
+
+    // --- 4. Run, Acceptance Test & Screenshot Gates ---
+    const run_cmd = b.addRunArtifact(ui_exe);
+    run_cmd.step.dependOn(starstudio_step);
+    run_cmd.addPassthruArgs();
+    const run_step = b.step("run", "Run the native Libadwaita Star Studio shell");
+    run_step.dependOn(&run_cmd.step);
+
+    const ui_acceptance_cmd = b.addSystemCommand(&.{ "bash", "scripts/eval_starstudio_acceptance.sh" });
+    ui_acceptance_cmd.step.dependOn(starstudio_step);
+    const test_ui_step = b.step("test-ui", "Run the live Libadwaita UI + geometry/HIG acceptance gate");
+    test_ui_step.dependOn(&ui_acceptance_cmd.step);
+
+    const test_step = b.step("test", "Run daemon tests and the Libadwaita UI acceptance gate");
+    test_step.dependOn(test_daemon_step);
+    test_step.dependOn(test_ui_step);
+
+    const screenshots_cmd = b.addSystemCommand(&.{ "bash", "scripts/capture_starstudio_screenshots.sh" });
+    screenshots_cmd.step.dependOn(starstudio_step);
+    const screenshots_step = b.step("screenshots", "Capture Libadwaita Star Studio development screenshots");
+    screenshots_step.dependOn(&screenshots_cmd.step);
+
+    // --- 5. Legacy CMake / Upstream-Tracking & Repo Checks ---
     const configure_cmd = b.addSystemCommand(&.{
         "bash", "-lc",
         b.fmt(
@@ -22,104 +313,18 @@ pub fn build(b: *std.Build) void {
             \\  {s}
         , .{ build_dir, generator, build_type, cmake_args }),
     });
-
-    const cmake_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --build \"{s}\" --target starstudio -- -j\"$(nproc)\"",
-        .{build_dir},
-    ) });
-    cmake_build_cmd.step.dependOn(&configure_cmd.step);
-
-    const installed_runtime_data = b.addInstallDirectory(.{
-        .source_dir = b.path("kstars/data"),
-        .install_dir = .prefix,
-        .install_subdir = "share/starstudio",
-        .exclude_extensions = &.{ ".cmake", ".pl", ".py", ".sh" },
-    });
-    const installed_qt_conf = b.addInstallBinFile(b.path("tools/starstudio-qt.conf"), "qt.conf");
-    b.getInstallStep().dependOn(&installed_runtime_data.step);
-
-    const configure_step = b.step("configure", "Configure the legacy CMake backend");
+    const configure_step = b.step("configure", "Configure the legacy KStars CMake backend");
     configure_step.dependOn(&configure_cmd.step);
-
-    const install_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --install \"{s}\" {s}",
-        .{ build_dir, install_args },
-    ) });
-    install_cmd.step.dependOn(&cmake_build_cmd.step);
-    const legacy_install_step = b.step("legacy-install", "Run the legacy CMake install backend");
-    legacy_install_step.dependOn(&install_cmd.step);
-
-    const run_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "QT_PLUGIN_PATH=\"zig-out/plugins${{QT_PLUGIN_PATH:+:${{QT_PLUGIN_PATH}}}}\" " ++
-            "LD_LIBRARY_PATH=\".zig-cache/qt-prefix/lib${{LD_LIBRARY_PATH:+:${{LD_LIBRARY_PATH}}}}\" " ++
-            "\"{s}/starstudio\"",
-        .{b.exe_dir},
-    ) });
-    run_cmd.step.dependOn(&installed_runtime_data.step);
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
-    const run_step = b.step("run", "Run Star Studio from the Zig install prefix");
-    run_step.dependOn(&run_cmd.step);
-
-    const ui_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "BUILD_DIR=\"{s}\" scripts/eval_starstudio_acceptance.sh",
-        .{build_dir},
-    ) });
-    const ui_step = b.step("test-ui", "Run the non-headless Star Studio UI acceptance gate");
-    ui_step.dependOn(&ui_cmd.step);
-    const test_step = b.step("test", "Run the default Star Studio product acceptance gate");
-    test_step.dependOn(&ui_cmd.step);
-
-    const screenshots_cmd = b.addSystemCommand(&.{ "bash", "scripts/capture_starstudio_screenshots.sh" });
-    const screenshots_step = b.step("screenshots", "Capture Star Studio development screenshots");
-    screenshots_step.dependOn(&screenshots_cmd.step);
 
     const indi_runtime_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_indi_runtime.sh", build_dir });
     const indi_runtime_step = b.step("indi-runtime", "Build and verify the vendored INDI simulator runtime");
     indi_runtime_step.dependOn(&indi_runtime_cmd.step);
-    const indi_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_indi_runtime.sh", ".zig-cache/cmake-debug/submodules/indi-runtime/install", "zig-out" });
-    indi_runtime_bundle_cmd.step.dependOn(&indi_runtime_cmd.step);
-
-    const dependency_surface_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
-        .{build_dir},
-    ) });
-    dependency_surface_cmd.step.dependOn(&configure_cmd.step);
-
-    const astro_deps_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --build \"{s}\" --target kstars_vendored_eigen kstars_vendored_erfa kstars_vendored_nova kstars_vendored_cfitsio kstars_vendored_wcslib kstars_vendored_libxisf kstars_vendored_libraw kstars_vendored_gsl kstars_vendored_stellarsolver kstars_vendored_opencv kstars_vendored_fftw3 kstars_vendored_zlib -- -j\"$(nproc)\" && BUILD_DIR=\"{s}\" tools/eval_vendored_dependency_surface.sh",
-        .{ build_dir, build_dir },
-    ) });
-    astro_deps_cmd.step.dependOn(&configure_cmd.step);
-    const astro_deps_step = b.step("astro-deps", "Build and verify vendored astronomy/image dependency inputs");
-    astro_deps_step.dependOn(&astro_deps_cmd.step);
-
-    const format_step = b.step("format", "Format C++ sources with the repository AStyle config");
-    format_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh" }).step);
-
-    const format_check_step = b.step("format-check", "Check formatting without modifying files");
-    format_check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh", "--check" }).step);
-
-    const qt_source_manifest_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_qt_source_manifest.sh" });
-    const qt_source_manifest_step = b.step("qt-source-manifest", "Verify pinned Qt source archive records");
-    qt_source_manifest_step.dependOn(&qt_source_manifest_cmd.step);
-    const qt_archive_cache_step = b.step("qt-archive-cache", "Verify repository-owned Qt source archives and checksums");
-    qt_archive_cache_step.dependOn(&qt_source_manifest_cmd.step);
-    const qt_source_tree_cmd = b.addSystemCommand(&.{ "bash", "tools/extract_starstudio_qt_sources.sh", ".zig-cache/qt-src" });
-    qt_source_tree_cmd.step.dependOn(&qt_source_manifest_cmd.step);
-    const qt_source_tree_step = b.step("qt-source-tree", "Extract repository-owned Qt source archives into the Zig cache");
-    qt_source_tree_step.dependOn(&qt_source_tree_cmd.step);
-    const qt_prefix_cmd = b.addSystemCommand(&.{ "bash", "tools/build_starstudio_qt_prefix.sh", ".zig-cache/qt-build", ".zig-cache/qt-prefix", ".zig-cache/qt-src" });
-    qt_prefix_cmd.step.dependOn(&qt_source_tree_cmd.step);
-    indi_runtime_cmd.step.dependOn(&qt_prefix_cmd.step);
 
     const legacy_test_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "cmake --build \"{s}\" -- -j\"$(nproc)\"",
         .{build_dir},
     ) });
     legacy_test_build_cmd.step.dependOn(&configure_cmd.step);
-    legacy_test_build_cmd.step.dependOn(&qt_prefix_cmd.step);
     const legacy_test_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
         "ctest --test-dir \"{s}\" --output-on-failure {s}",
         .{ build_dir, ctest_args },
@@ -128,195 +333,14 @@ pub fn build(b: *std.Build) void {
     const legacy_test_step = b.step("test-legacy", "Run the opt-in upstream-tracked KStars CTest suite");
     legacy_test_step.dependOn(&legacy_test_cmd.step);
 
-    const process_boundary_contract_build_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "cmake --build \"{s}\" --target test_starstudio_product -- -j\"$(nproc)\"",
-        .{build_dir},
-    ) });
-    process_boundary_contract_build_cmd.step.dependOn(&configure_cmd.step);
-    const process_boundary_contract_cmd = b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
-        "ctest --test-dir \"{s}\" --output-on-failure -R 'StarStudioProcessBoundaryContract'",
-        .{build_dir},
-    ) });
-    process_boundary_contract_cmd.step.dependOn(&process_boundary_contract_build_cmd.step);
-    const process_boundary_contract_step = b.step("process-boundary-contract", "Verify the Star Studio process-boundary state contract");
-    process_boundary_contract_step.dependOn(&process_boundary_contract_cmd.step);
+    const format_step = b.step("format", "Format C++ sources with the repository AStyle config");
+    format_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh" }).step);
 
-    const starstudio_zig_module = b.createModule(.{
-        .root_source_file = b.path("starstudio-zig/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    inline for (&.{ "gtk-4", "gio-2.0", "gobject-2.0", "glib-2.0" }) |gtk_library| {
-        starstudio_zig_module.linkSystemLibrary(gtk_library, .{});
-    }
-    const starstudio_zig_exe = b.addExecutable(.{
-        .name = "starstudio-zig",
-        .root_module = starstudio_zig_module,
-    });
-    const install_starstudio_zig = b.addInstallArtifact(starstudio_zig_exe, .{
-        .dest_sub_path = "starstudio-zig",
-    });
-    const starstudio_zig_skeleton_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/eval_starstudio_zig_shell_skeleton.sh",
-        "zig-out/bin/starstudio-zig",
-        "zig-out/bin/starstudio",
-    });
-    starstudio_zig_skeleton_cmd.step.dependOn(&install_starstudio_zig.step);
-    const starstudio_zig_boundary_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/eval_starstudio_zig_boundary.sh",
-        ".",
-    });
-    const starstudio_zig_step = b.step("starstudio-zig", "Build the opt-in Star Studio Zig shell");
-    starstudio_zig_step.dependOn(&starstudio_zig_skeleton_cmd.step);
-    starstudio_zig_step.dependOn(&starstudio_zig_boundary_cmd.step);
-    const starstudio_zig_boundary_step = b.step("starstudio-zig-boundary", "Verify the opt-in Zig shell stays behind the process-boundary contract");
-    starstudio_zig_boundary_step.dependOn(&starstudio_zig_boundary_cmd.step);
-    const starstudio_zig_launch_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/eval_starstudio_zig_shell_launch.sh",
-        "zig-out/bin/starstudio-zig",
-    });
-    starstudio_zig_launch_cmd.step.dependOn(&install_starstudio_zig.step);
-    const starstudio_zig_launch_step = b.step("starstudio-zig-launch-smoke", "Launch the opt-in Star Studio Zig shell briefly");
-    starstudio_zig_launch_step.dependOn(&starstudio_zig_launch_cmd.step);
-    const starstudio_zig_screenshots_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/capture_starstudio_zig_screenshots.sh",
-        "zig-out/bin/starstudio-zig",
-    });
-    starstudio_zig_screenshots_cmd.step.dependOn(&install_starstudio_zig.step);
-    const starstudio_zig_screenshots_step = b.step("starstudio-zig-screenshots", "Capture opt-in Zig shell screenshots under a Zig-owned artifact root");
-    starstudio_zig_screenshots_step.dependOn(&starstudio_zig_screenshots_cmd.step);
-    const side_by_side_evidence_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/capture_starstudio_side_by_side_evidence.sh",
-        "zig-out/bin/starstudio-zig",
-    });
-    side_by_side_evidence_cmd.step.dependOn(&install_starstudio_zig.step);
-    const side_by_side_evidence_step = b.step("starstudio-side-by-side-evidence", "Capture C++ and Zig Star Studio evidence with one review pointer");
-    side_by_side_evidence_step.dependOn(&side_by_side_evidence_cmd.step);
+    const format_check_step = b.step("format-check", "Check formatting without modifying files");
+    format_check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/run_astyle.sh", "--check" }).step);
 
-    const qt_prefix_step = b.step("qt-prefix", "Build an opt-in Qt prefix from repository-owned source archives");
-    qt_prefix_step.dependOn(&qt_prefix_cmd.step);
-    const qt_prefix_config_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_config.sh", ".zig-cache/qt-build/qtbase/config.summary" });
-    qt_prefix_config_cmd.step.dependOn(&qt_prefix_cmd.step);
-    const qt_prefix_config_step = b.step("qt-prefix-config", "Verify the repository-owned Qt prefix avoids host image/text/runtime libraries");
-    qt_prefix_config_step.dependOn(&qt_prefix_config_cmd.step);
-    const qt_prefix_plugin_copy_cmd = b.addSystemCommand(&.{
-        "bash", "-lc",
-        "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/copy_starstudio_qt_plugins.sh zig-out/plugins",
-    });
-    qt_prefix_plugin_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
-    const qt_runtime_lib_copy_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_runtime_libs.sh", ".zig-cache/qt-prefix/lib", "zig-out/lib" });
-    qt_runtime_lib_copy_cmd.step.dependOn(&qt_prefix_cmd.step);
-    const qt_font_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/copy_starstudio_qt_fonts.sh", "third_party/adwaita-fonts", "zig-out/lib/fonts" });
-    const qt_prefix_smoke_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_prefix_smoke.sh", ".zig-cache/qt-prefix", ".zig-cache/starstudio-qt-prefix-smoke" });
-    qt_prefix_smoke_cmd.step.dependOn(&qt_prefix_cmd.step);
-    const qt_prefix_smoke_step = b.step("qt-prefix-smoke", "Build and run Star Studio product code against the repository-owned Qt prefix");
-    qt_prefix_smoke_step.dependOn(&qt_prefix_smoke_cmd.step);
-    const qt_prefix_product_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/build_starstudio_qt_prefix_product.sh",
-        ".zig-cache/qt-prefix",
-        ".zig-cache/starstudio-product",
-        "zig-out/bin/starstudio",
-    });
-    qt_prefix_product_cmd.step.dependOn(&qt_prefix_cmd.step);
-    qt_prefix_product_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
-    qt_prefix_product_cmd.step.dependOn(&installed_runtime_data.step);
-    const qt_prefix_product_step = b.step("qt-prefix-product", "Build the Star Studio executable against the repository-owned Qt prefix");
-    qt_prefix_product_step.dependOn(&qt_prefix_product_cmd.step);
-    const zig_native_product_module = b.createModule(.{
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .link_libcpp = true,
-    });
-    zig_native_product_module.addCSourceFiles(.{
-        .root = b.path("kstars/starstudio"),
-        .files = &.{
-            "assets.cpp",
-            "astro.cpp",
-            "capture.cpp",
-            "devices.cpp",
-            "feedback.cpp",
-            "main.cpp",
-            "runtime.cpp",
-            "settings.cpp",
-            "shellwindow.cpp",
-            "style.cpp",
-            "translation.cpp",
-            "workspace.cpp",
-        },
-        .flags = &.{
-            "-std=c++26",
-            "-fPIC",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-        },
-        .language = .cpp,
-    });
-    zig_native_product_module.addIncludePath(b.path("kstars"));
-    inline for (&.{
-        ".zig-cache/qt-prefix/include",
-        ".zig-cache/qt-prefix/include/QtCore",
-        ".zig-cache/qt-prefix/include/QtGui",
-        ".zig-cache/qt-prefix/include/QtWidgets",
-        ".zig-cache/qt-prefix/include/QtDBus",
-    }) |qt_include| {
-        zig_native_product_module.addSystemIncludePath(b.path(qt_include));
-    }
-    zig_native_product_module.addLibraryPath(b.path(".zig-cache/qt-prefix/lib"));
-    zig_native_product_module.addRPathSpecial("$ORIGIN/../lib");
-    inline for (&.{ "Qt6Widgets", "Qt6Gui", "Qt6Core", "Qt6DBus" }) |qt_library| {
-        zig_native_product_module.linkSystemLibrary(qt_library, .{
-            .use_pkg_config = .no,
-            .search_strategy = .paths_first,
-        });
-    }
-    const zig_native_product_exe = b.addExecutable(.{
-        .name = "starstudio",
-        .root_module = zig_native_product_module,
-    });
-    zig_native_product_exe.each_lib_rpath = false;
-    zig_native_product_exe.step.dependOn(&qt_prefix_cmd.step);
-    const install_zig_native_product = b.addInstallArtifact(zig_native_product_exe, .{
-        .dest_sub_path = "starstudio",
-    });
-    const zig_native_product_audit_cmd = b.addSystemCommand(&.{
-        "bash",
-        "tools/eval_starstudio_zig_native_product.sh",
-        "zig-out/bin/starstudio",
-    });
-    zig_native_product_audit_cmd.step.dependOn(&qt_runtime_lib_copy_cmd.step);
-    zig_native_product_audit_cmd.step.dependOn(&qt_font_bundle_cmd.step);
-    zig_native_product_audit_cmd.step.dependOn(&qt_prefix_plugin_copy_cmd.step);
-    zig_native_product_audit_cmd.step.dependOn(&install_zig_native_product.step);
-    zig_native_product_audit_cmd.step.dependOn(&installed_qt_conf.step);
-    zig_native_product_audit_cmd.step.dependOn(&installed_runtime_data.step);
-    const zig_native_product_step = b.step("zig-native-product", "Build the Star Studio product graph with Zig Compile steps");
-    zig_native_product_step.dependOn(&zig_native_product_audit_cmd.step);
-    const build_step = b.step("starstudio", "Build Star Studio and place the executable in zig-out/bin");
-    build_step.dependOn(&zig_native_product_audit_cmd.step);
-    b.default_step = build_step;
-    b.getInstallStep().dependOn(&zig_native_product_audit_cmd.step);
-    run_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    const qt_prefix_plugin_bundle_cmd = b.addSystemCommand(&.{
-        "bash", "-lc",
-        "QT_PLUGIN_SOURCE_DIR=\".zig-cache/qt-prefix/plugins\" tools/eval_starstudio_qt_runtime_surface.sh --fail-on-missing-bundle",
-    });
-    qt_prefix_plugin_bundle_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    const qt_prefix_runtime_bundle_step = b.step("qt-prefix-runtime-bundle", "Bundle Star Studio Qt plugins from the repository-owned Qt prefix");
-    qt_prefix_runtime_bundle_step.dependOn(&qt_prefix_plugin_bundle_cmd.step);
-
-    const check_step = b.step("check", "Run lightweight repository validation checks");
+    const check_step = b.step("check", "Run repository validation checks");
     check_step.dependOn(&b.addSystemCommand(&.{ "git", "diff", "--check" }).step);
-    check_step.dependOn(&dependency_surface_cmd.step);
-    check_step.dependOn(&qt_source_manifest_cmd.step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_ci_topology.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_qt6_only.sh" }).step);
     check_step.dependOn(&b.addSystemCommand(&.{
@@ -327,55 +351,6 @@ pub fn build(b: *std.Build) void {
         \\  scripts/eval_star_studio_hig.py \
         \\  scripts/check_ui_accessibility.py
     }).step);
-
-    const native_scout_step = b.step("native-scout", "Report the Qt/KDE generated-code boundary for a native Zig Star Studio build");
-    native_scout_step.dependOn(&b.addSystemCommand(&.{ "bash", "scripts/eval_zig_native_scout.sh" }).step);
-
-    const runtime_contract_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_runtime_contract.sh" });
-    runtime_contract_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    const runtime_contract_step = b.step("runtime-contract", "Verify the current Star Studio runtime contract baseline");
-    runtime_contract_step.dependOn(&runtime_contract_cmd.step);
-
-    const qt_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh" });
-    qt_runtime_surface_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    const qt_runtime_surface_step = b.step("qt-runtime-surface", "Report the current Star Studio Qt runtime and plugin surface");
-    qt_runtime_surface_step.dependOn(&qt_runtime_surface_cmd.step);
-
-    const qt_runtime_bundle_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_qt_runtime_surface.sh", "--fail-on-missing-bundle" });
-    qt_runtime_bundle_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    const qt_runtime_bundle_step = b.step("qt-runtime-bundle", "Verify the bundled Star Studio Qt runtime plugins");
-    qt_runtime_bundle_step.dependOn(&qt_runtime_bundle_cmd.step);
-
-    const kde_free_step = b.step("check-kde-free", "Fail if the current Star Studio target surface uses KDE Frameworks");
-    kde_free_step.dependOn(&b.addSystemCommand(&.{ "bash", "tools/eval_kde_free_studio.sh", "--fail-on-violation" }).step);
-
-    const release_runtime_surface_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_release_runtime_surface.sh" });
-    release_runtime_surface_cmd.step.dependOn(&zig_native_product_audit_cmd.step);
-    release_runtime_surface_cmd.step.dependOn(&qt_runtime_surface_cmd.step);
-    release_runtime_surface_cmd.step.dependOn(&indi_runtime_bundle_cmd.step);
-    const release_runtime_surface_step = b.step("release-runtime-surface", "Audit dynamic links in the portable Star Studio bundle");
-    release_runtime_surface_step.dependOn(&release_runtime_surface_cmd.step);
-
-    const release_step = b.step("release", "Build and verify the portable Star Studio bundle under zig-out");
-    release_step.dependOn(&zig_native_product_audit_cmd.step);
-    release_step.dependOn(&runtime_contract_cmd.step);
-    release_step.dependOn(&qt_prefix_config_cmd.step);
-    release_step.dependOn(&qt_runtime_surface_cmd.step);
-    release_step.dependOn(&indi_runtime_bundle_cmd.step);
-    release_step.dependOn(&release_runtime_surface_cmd.step);
-    release_step.dependOn(kde_free_step);
-
-    const clean_kde_free_build_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_clean_kde_free_build.sh" });
-    const clean_kde_free_build_step = b.step("clean-kde-free-build", "Build Star Studio from a clean checkout on a KDE-free host");
-    clean_kde_free_build_step.dependOn(&clean_kde_free_build_cmd.step);
-
-    const completion_evidence_cmd = b.addSystemCommand(&.{ "bash", "tools/eval_starstudio_completion_evidence.sh" });
-    completion_evidence_cmd.step.dependOn(release_step);
-    const completion_evidence_step = b.step("completion-evidence", "Run the final Star Studio self-sufficient build evidence gate");
-    completion_evidence_step.dependOn(&completion_evidence_cmd.step);
-    completion_evidence_step.dependOn(check_step);
-    completion_evidence_step.dependOn(native_scout_step);
-    completion_evidence_step.dependOn(ui_step);
 
     const clean_step = b.step("clean", "Remove Zig and CMake build outputs");
     clean_step.dependOn(&b.addSystemCommand(&.{ "bash", "-lc", b.fmt(
