@@ -15,10 +15,11 @@
 #include <config-kstars.h>
 #include "stretch.h"
 
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
 #include "starprofileviewer.h"
 #endif
 
+#include <QColor>
 #include <QFutureWatcher>
 #include <QPixmap>
 #include <QScrollArea>
@@ -39,6 +40,7 @@ class QAction;
 class QEvent;
 class QGestureEvent;
 class QImage;
+class QKeyEvent;
 class QLabel;
 class QPinchGesture;
 class QResizeEvent;
@@ -76,7 +78,7 @@ class FITSView : public QScrollArea
          * @param inDir List of directories of FITS files
          * @param params are the stacking parameters
          */
-        void loadStack(const QStringList &inDir, const LiveStackData &params);
+        void loadStack(const QStringList &inDir, const StackData &params);
 
         /**
          * @brief User request to cancel stacking operation
@@ -87,7 +89,7 @@ class FITSView : public QScrollArea
          * @brief Redo post processing on an existing stack, e.g. noise, sharpen
          * @param Post Processing Parameters
          */
-        void redoPostProcessStack(const LiveStackPPData &ppParams);
+        void redoPostProcessStack(const StackPPData &ppParams);
 
         /**
          * @brief Return a pointer to Stack Monitor
@@ -147,6 +149,10 @@ class FITSView : public QScrollArea
         {
             return trackingBox;
         }
+        const QColor &trackingBoxColor() const
+        {
+            return m_TrackingBoxColor;
+        }
 
         // last error
         const QString &lastError() const
@@ -175,15 +181,15 @@ class FITSView : public QScrollArea
         void drawPixelGrid(QPainter *painter, double scale);
         void drawMagnifyingGlass(QPainter *painter, double scale);
 
-        bool isImageStretched();
-        bool isCrosshairShown();
-        bool isClippingShown();
-        bool areObjectsShown();
-        bool isEQGridShown();
-        bool isSelectionRectShown();
-        bool isPixelGridShown();
-        bool isHiPSOverlayShown();
-        bool imageHasWCS();
+        Q_SCRIPTABLE bool isImageStretched();
+        Q_SCRIPTABLE bool isCrosshairShown();
+        Q_SCRIPTABLE bool isClippingShown();
+        Q_SCRIPTABLE bool areObjectsShown();
+        Q_SCRIPTABLE bool isEQGridShown();
+        Q_SCRIPTABLE bool isSelectionRectShown();
+        Q_SCRIPTABLE bool isPixelGridShown();
+        Q_SCRIPTABLE bool isHiPSOverlayShown();
+        Q_SCRIPTABLE bool imageHasWCS();
 
         // Setup the graphics.
         void updateFrame(bool now = false);
@@ -206,6 +212,16 @@ class FITSView : public QScrollArea
         CursorMode getCursorMode();
         void setCursorMode(CursorMode mode);
         void updateMouseCursor();
+
+        /**
+         * @brief Lets the plain Left and Right arrow keys step through the images of a blink tab.
+         * They only step while the image fits the view horizontally. When it is zoomed in, they scroll the
+         * image as before.
+         */
+        void setBlinkStepKeys(bool enabled)
+        {
+            m_BlinkStepKeys = enabled;
+        }
 
         // Zoom related
         void cleanUpZoom(QPoint viewCenter = QPoint());
@@ -291,7 +307,7 @@ class FITSView : public QScrollArea
 
         // Sets whether to stretch the image or not.
         // Will also re-display the image if onOff != stretchImage.
-        void setStretch(bool onOff);
+        Q_SCRIPTABLE void setStretch(bool onOff);
 
         // Automatically generates stretch parameters and use them to re-display the image.
         void setAutoStretchParams();
@@ -338,33 +354,33 @@ class FITSView : public QScrollArea
     public Q_SLOTS:
         void wheelEvent(QWheelEvent *event) override;
         void resizeEvent(QResizeEvent *event) override;
-        void ZoomIn();
-        void ZoomOut();
-        void ZoomDefault();
-        void ZoomToFit();
+        Q_SCRIPTABLE void ZoomIn();
+        Q_SCRIPTABLE void ZoomOut();
+        Q_SCRIPTABLE void ZoomDefault();
+        Q_SCRIPTABLE void ZoomToFit();
         void updateMagnifyingGlass(int x, int y);
 
         // Grids
-        void toggleEQGrid();
-        void toggleObjects();
-        void togglePixelGrid();
-        void toggleCrosshair();
+        Q_SCRIPTABLE void toggleEQGrid();
+        Q_SCRIPTABLE void toggleObjects();
+        Q_SCRIPTABLE void togglePixelGrid();
+        Q_SCRIPTABLE void toggleCrosshair();
 
         // HiPS
-        void toggleHiPSOverlay();
+        Q_SCRIPTABLE void toggleHiPSOverlay();
 
         //Selection Rectngle
-        void toggleSelectionMode();
+        Q_SCRIPTABLE void toggleSelectionMode();
 
         // Stars
-        void toggleStars();
-        void toggleStarProfile();
-        void viewStarProfile();
+        Q_SCRIPTABLE void toggleStars();
+        Q_SCRIPTABLE void toggleStarProfile();
+        Q_SCRIPTABLE void viewStarProfile();
 
-        void centerTelescope();
+        Q_SCRIPTABLE void centerTelescope();
 
-        void toggleStretch();
-        void toggleClipping();
+        Q_SCRIPTABLE void toggleStretch();
+        Q_SCRIPTABLE void toggleClipping();
 
         virtual void processPointSelection(int x, int y);
         virtual void processMarkerSelection(int x, int y);
@@ -387,6 +403,8 @@ class FITSView : public QScrollArea
         void pinchTriggered(QPinchGesture *gesture);
 
     protected:
+        void keyPressEvent(QKeyEvent *event) override;
+
         double average();
         double stddev();
         void calculateMaxPixel(double min, double max);
@@ -398,6 +416,12 @@ class FITSView : public QScrollArea
         void loadInFrame();
 
         double getScale();
+
+        // Colour of the tracking box. Green by default, the Guide view changes it.
+        void setTrackingBoxColor(const QColor &color)
+        {
+            m_TrackingBoxColor = color;
+        }
 
         /// selectionRectangleRaw is used to do the calculations, this rectangle remains the same when user changes the zoom
         QRect selectionRectangleRaw;
@@ -431,6 +455,7 @@ class FITSView : public QScrollArea
         void updateFrameSmallImage();
         bool drawHFR(QPainter * painter, const QString &hfr, int x, int y);
         void stackReady(const bool cancelled = false);
+        void stackFailed(const QString &reason);
 
         QPointer<QLabel> noImageLabel;
         QPixmap noImage;
@@ -502,6 +527,7 @@ class FITSView : public QScrollArea
         // Tracking box
         bool trackingBoxEnabled { false };
         QRect trackingBox;
+        QColor m_TrackingBoxColor { Qt::green };
         QPixmap trackingBoxPixmap;
         QPixmap m_HiPSOverlayPixmap;
 
@@ -523,6 +549,8 @@ class FITSView : public QScrollArea
         int magnifyingGlassY { -1 };
         bool showMagnifyingGlass { false };
         bool m_Suspended {false};
+        // Plain Left/Right step through the blink images (see setBlinkStepKeys()).
+        bool m_BlinkStepKeys { false };
         // Schedule updated when we have changes that adds
         // information to the view (not just zoom)
         bool m_QueueUpdate {false};
@@ -530,7 +558,7 @@ class FITSView : public QScrollArea
         QMutex updateMutex;
 
         //Star Profile Viewer
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
         QPointer<StarProfileViewer> starProfileWidget;
 #endif
 
@@ -564,7 +592,7 @@ class FITSView : public QScrollArea
         void catHighlightChanged(const int highlight);
         void headerChanged();
         void plateSolveSub(const double ra, const double dec, const double pixScale, const int index,
-                           const int healpix, const LiveStackFrameWeighting &weighting);
+                           const int healpix, const StackFrameWeighting &weighting);
         void stackInProgress();
         void alignMasterChosen(const QString &alignMaster);
         void stackUpdateStats(const bool ok, const int sub, const int total, const double meanSNR, const double minSNR,
@@ -577,6 +605,11 @@ class FITSView : public QScrollArea
          * @param filePath absolute path to the saved FITS file
          */
         void stackFrameSaved(int frameNumber, const QString &filePath);
+        /**
+         * @brief blinkStepRequested emitted when Left (-1) or Right (+1) was pressed to step through the blink
+         * images (only after setBlinkStepKeys(true)).
+         */
+        void blinkStepRequested(int steps);
 
         friend class FITSLabel;
 };

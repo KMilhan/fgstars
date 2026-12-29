@@ -5,6 +5,10 @@
 
 # Compiled Dynamic libraries
 *.so
+__pycache__/
+
+# Claude
+.claude
 
 # Sentry
 .sentryclirc
@@ -37,6 +41,7 @@ CMakeLists.txt.user
 **/.sentry-native/
 .flatpak-builder
 build
+build-testing
 repo
 moc_*.cpp
 kstars/ui_*.h
@@ -99,7 +104,6 @@ unitybuild_*.cpp
 
 # Test folder
 /Testing/
-
 # Local eval/test artifacts
 /.artifacts/headless-ui/
 /.artifacts/starstudio-screenshots/
@@ -110,3 +114,4 @@ unitybuild_*.cpp
 /.artifacts/eval-tests/ctest-*.log
 /build_cov/
 /Kocab/
+kstars/data/citydb.sqlite

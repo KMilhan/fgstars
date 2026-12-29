@@ -10,6 +10,7 @@
 
 #include "Options.h"
 #include "auxiliary/ksmessagebox.h"
+#include "ekos/auxiliary/diagnosismanager.h"
 #include "ekos/auxiliary/opticaltrainmanager.h"
 #include "kstarsdata.h"
 #include "kspaths.h"
@@ -564,6 +565,8 @@ void FocusModule::removeDevice(const QSharedPointer<ISD::GenericDevice> &deviceR
 
 void FocusModule::initFocuser(QSharedPointer<Focus> newFocuser)
 {
+    newFocuser->setDiagnosisManager(m_DiagnosisManager);
+
     connect(newFocuser.get(), &Focus::focuserChanged, this, &FocusModule::updateFocuser);
     connect(newFocuser.get(), &Focus::suspendGuiding, this, &FocusModule::suspendGuiding);
     connect(newFocuser.get(), &Focus::resumeGuiding, this, &FocusModule::resumeGuiding);
@@ -575,6 +578,41 @@ void FocusModule::initFocuser(QSharedPointer<Focus> newFocuser)
     connect(newFocuser.get(), &Focus::inSequenceAF, this, &FocusModule::inSequenceAF);
     connect(newFocuser.get(), &Focus::newLog, this, &FocusModule::appendLogText);
     connect(newFocuser.get(), &Focus::newFocusLog, this, &FocusModule::appendFocusLogText);
+
+    // Forward Analyze-targeted signals from every child Focus so listeners get
+    // events from any optical train, not only the main (index 0) focuser.
+    connect(newFocuser.get(), &Focus::autofocusStarting,     this, &FocusModule::autofocusStarting);
+    connect(newFocuser.get(), &Focus::autofocusComplete,     this, &FocusModule::autofocusComplete);
+    connect(newFocuser.get(), &Focus::autofocusAborted,      this, &FocusModule::autofocusAborted);
+    connect(newFocuser.get(), &Focus::adaptiveFocusComplete, this, &FocusModule::adaptiveFocusComplete);
+
+    connect(newFocuser.get(), &Focus::trainChanged, this, [this]()
+    {
+        // Deliberately not capturing the QSharedPointer<Focus> here: doing so
+        // made this connection -- stored inside the Focus object's own
+        // connection list -- hold a strong reference back to itself, a cycle
+        // that outlives Qt's parent-child teardown of the tab widget and
+        // crashed in ~Focus() on shutdown. sender() is valid for the
+        // duration of this call regardless.
+        auto *focuser = qobject_cast<Focus *>(sender());
+        if (!focuser)
+            return;
+        const QString device = resolveFocuserDevice(focuser->opticalTrain());
+        if (!device.isEmpty())
+            emit focuserDeviceActive(device);
+    });
+}
+
+QString FocusModule::resolveFocuserDevice(const QString &train) const
+{
+    if (train.isEmpty() || train == "--")
+        return QString();
+    auto focuser = OpticalTrainManager::Instance()->getFocuser(train);
+    // No train-name fallback here (unlike Analyze's own resolveFocuserDevice(),
+    // used once real data already exists for the device): this is called as
+    // soon as a tab appears, often before its focuser has connected, and the
+    // train name is not a device name.
+    return focuser ? focuser->getDeviceName() : QString();
 }
 
 QSharedPointer<Focus> FocusModule::addFocuser(const QString &trainname)
@@ -600,12 +638,17 @@ QSharedPointer<Focus> FocusModule::addFocuser(const QString &trainname)
     // set the weather sources
     newFocuser->updateTemperatureSources(m_TemperatureSources);
     // set the optical train
-    if (trainname != "" && newFocuser->opticalTrainCombo->findText(trainname))
+    if (trainname != "" && newFocuser->opticalTrainCombo->findText(trainname) >= 0)
         newFocuser->opticalTrainCombo->setCurrentText(trainname);
 
     // update the tab text
     updateFocuser(tabIndex, true);
     initFocuser(newFocuser);
+    {
+        const QString device = resolveFocuserDevice(newFocuser->opticalTrain());
+        if (!device.isEmpty())
+            emit focuserDeviceActive(device);
+    }
 
     return newFocuser;
 }
@@ -642,6 +685,9 @@ void FocusModule::closeFocuserTab(int tabIndex)
     focuser->disconnect(this);
     focuser->disconnectSyncSettings();
     m_Focusers.removeAt(tabIndex);
+    // Deliberately no focuserDeviceActive() update here: closing a tab
+    // shouldn't make its earlier events disappear from listeners like
+    // Analyze that only ever add devices, never remove them.
 }
 
 void FocusModule::showOptions()

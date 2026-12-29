@@ -231,6 +231,7 @@ SkyMap::SkyMap()
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setStyleSheet("QGraphicsView { border-style: none; }");
+    setAcceptDrops(true);
 
     setMouseTracking(true); //Generate MouseMove events!
     midMouseButtonDown = false;
@@ -1050,6 +1051,8 @@ void SkyMap::setDestinationAltAz(const dms &alt, const dms &az, bool altIsRefrac
 
 void SkyMap::setClickedPoint(const SkyPoint *f)
 {
+    if (!f)
+        return;
     ClickedPoint = *f;
 }
 

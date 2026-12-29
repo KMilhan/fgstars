@@ -64,7 +64,7 @@ FilterManager::FilterManager(QWidget *parent) : QDialog(parent)
     m_FilterView->setItemDelegateForColumn(FM_EXPOSURE, exposureDelegate);
 
     // Offset delegate
-    offsetDelegate = new IntegerDelegate(m_FilterView, -10000, 10000, 1);
+    offsetDelegate = new IntegerDelegate(m_FilterView, -500000, 500000, 1);
     m_FilterView->setItemDelegateForColumn(FM_OFFSET, offsetDelegate);
 
     // Auto Focus delegate
@@ -104,6 +104,7 @@ FilterManager::FilterManager(QWidget *parent) : QDialog(parent)
     // Wavelength delegate
     wavelengthDelegate = new IntegerDelegate(m_FilterView, 200, 1000, 50);
     m_FilterView->setItemDelegateForColumn(FM_WAVELENGTH, wavelengthDelegate);
+
 }
 
 void FilterManager::createFilterModel()
@@ -328,7 +329,25 @@ void FilterManager::setFilterWheel(ISD::FilterWheel *filter)
     m_FilterConfirmSet = INDI::Property();
 
     if (!m_FilterWheel)
+    {
+        delete m_BuildFilterOffsets;
+        m_BuildFilterOffsets = nullptr;
         return;
+    }
+
+    // Create the Build Filter Offsets utility (reused across show/hide)
+    delete m_BuildFilterOffsets;
+    m_BuildFilterOffsets = new BuildFilterOffsets(this);
+
+    // Forward BuildFilterOffsets progress signal
+    connect(m_BuildFilterOffsets, &BuildFilterOffsets::progressUpdated,
+            this, &FilterManager::progressUpdated, Qt::UniqueConnection);
+
+    // Forward offset calculated signal from BuildFilterOffsets
+    connect(m_BuildFilterOffsets, &BuildFilterOffsets::offsetCalculated,
+            this, &FilterManager::filterOffsetCalculated, Qt::UniqueConnection);
+
+    setObjectName(QString("FilterManager:%1").arg(filter->getDeviceName()));
 
     connect(m_FilterWheel, &ISD::ConcreteDevice::propertyUpdated, this, &FilterManager::updateProperty);
     connect(m_FilterWheel, &ISD::ConcreteDevice::Disconnected, this, &FilterManager::processDisconnect);
@@ -831,7 +850,6 @@ OAL::Filter * FilterManager::getFilterByName(const QString &name) const
     else
         return nullptr;
 }
-
 void FilterManager::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
 {
     if (m_FilterWheel && (m_FilterWheel->getDeviceName() == device->getDeviceName()))
@@ -1009,16 +1027,10 @@ void FilterManager::setFilterData(const QJsonObject &settings)
 
 void FilterManager::buildFilterOffsets()
 {
-    // Launch the Build Filter Offsets utility. The utility uses a sync call to launch the dialog
-    QSharedPointer<FilterManager> filterManager;
-    Ekos::Manager::Instance()->getFilterManager(m_FilterWheel->getDeviceName(), filterManager);
-    BuildFilterOffsets bfo(filterManager);
-}
-
-void FilterManager::signalRunAutoFocus(AutofocusReason autofocusReason, const QString &reasonInfo)
-{
-    // BuildFilterOffsets signalled runAutoFocus so pass signal to Focus
-    Q_EMIT runAutoFocus(autofocusReason, reasonInfo);
+    // Launch the Build Filter Offsets utility.
+    // m_BuildFilterOffsets is created once in the constructor and reused.
+    if (m_BuildFilterOffsets && m_FilterWheel)
+        m_BuildFilterOffsets->showDialog();
 }
 
 void FilterManager::autoFocusComplete(FocusState completionState, int currentPosition, double currentTemperature,
@@ -1026,12 +1038,6 @@ void FilterManager::autoFocusComplete(FocusState completionState, int currentPos
 {
     // Focus signalled Autofocus completed so pass signal to BuildFilterOffsets
     Q_EMIT autoFocusDone(completionState, currentPosition, currentTemperature, currentAlt);
-}
-
-void FilterManager::signalAbortAutoFocus()
-{
-    // BuildFilterOffsets signalled abortAutoFocus so pass signal to Focus
-    Q_EMIT abortAutoFocus();
 }
 
 void FilterManager::checkFilterChangeTimeout()

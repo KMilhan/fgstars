@@ -19,6 +19,7 @@
 
 #include <QLabel>
 #include <QList>
+#include <QPoint>
 #include <QMap>
 #include <QUrl>
 
@@ -32,6 +33,8 @@
 #endif
 
 #include <fitsio.h>
+
+#include <functional>
 
 class QCloseEvent;
 class QUndoGroup;
@@ -71,6 +74,9 @@ class FITSViewer : public KXmlGuiWindow
         // It may be that the id is not used if the load fails.
         int loadFile(const QUrl &imageName, FITSMode mode = FITS_NORMAL, FITSScale filter = FITS_NONE,
                      const QString &previewText = QString());
+
+        // Loads a batch of images as successive tabs of this viewer (e.g. from a multi-file drop).
+        void openFiles(const QList<QUrl> &urls);
 
         bool loadData(const QSharedPointer<FITSData> &data, const QUrl &imageName, int *tab_uid,
                       FITSMode mode = FITS_NORMAL, FITSScale filter = FITS_NONE,
@@ -116,8 +122,19 @@ class FITSViewer : public KXmlGuiWindow
         void changeAlwaysOnTop(Qt::ApplicationState state);
         void openFile();
         void blink();
+        // Same as blink(), but skips the directory-picker dialog (e.g. from a directory drop).
+        void blinkDirectory(const QString &topDirPath);
         void nextBlink();
         void previousBlink();
+        /** @brief Shows or hides the Blink Files panel of the current blink tab. */
+        void showBlinkFiles(bool shown);
+        /**
+         * @brief Moves the image file of the current tab to the trash, after asking (Delete). A blink tab then
+         * shows the next image of its list, any other tab is closed.
+         */
+        void moveToTrash();
+        /** @brief Same as moveToTrash(), without the question (Shift+Delete). */
+        void moveToTrashWithoutConfirmation();
         void stack();
         void restack(const int tabUID);
         void stackCancelled(const int tabUID);
@@ -189,7 +206,26 @@ class FITSViewer : public KXmlGuiWindow
 
         void loadFiles();
         QList<QUrl> m_urls;
-        void changeBlink(bool increment);
+        // Steps the blink tab by steps images (wrapping around), after looking for new images.
+        void stepBlink(const QPointer<FITSTab> &tab, int steps);
+        // Loads the image at index of the blink list into the blink tab. Ignored while another image loads.
+        void showBlink(const QPointer<FITSTab> &tab, int index);
+        // Sets the "n/m filename" title of a blink tab.
+        void updateBlinkTitle(const QPointer<FITSTab> &tab);
+        // Connects the signals of a blink tab that stay connected while the tab is open.
+        void connectBlinkTab(const QPointer<FITSTab> &tab);
+        // Enables the blink and trash actions for the tab that is shown.
+        void updateFileActions(const QPointer<FITSTab> &tab);
+        // The image file "Move to Trash" would remove for the tab, or an empty string.
+        QString trashableFile(const QPointer<FITSTab> &tab) const;
+        // Moves the image shown in the tab to the trash, after asking if confirm is set. Ignored while an image loads.
+        void trashShownImage(const QPointer<FITSTab> &tab, bool confirm);
+        // The right-click menu of an entry in the Blink Files list: shows the entry's image, then offers to trash it.
+        void showBlinkFileMenu(const QPointer<FITSTab> &tab, int row, const QPoint &globalPos);
+        // Runs action now, or once the blink image that is loading is shown.
+        void afterBlinkLoad(const std::function<void()> &action, int attempts = 100);
+        // Shared by blink() and blinkDirectory(); assumes m_BlinkBusy is already set.
+        void loadBlinkDirectory(const QString &topDirPath);
         static bool m_BlinkBusy;
 
         // Live Stacking
@@ -201,6 +237,7 @@ class FITSViewer : public KXmlGuiWindow
     Q_SIGNALS:
         void trackingStarSelected(int x, int y);
         void loaded(int tabUID);
+        void fileLoaded(const QUrl &url);
         void closed(int tabUID);
         void failed(const QString &errorMessage);
         void terminated();

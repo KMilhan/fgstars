@@ -32,6 +32,12 @@
 
 #include <QApplication>
 #include <QObject>
+#include <QDir>
+#include <QFileInfo>
+#include <QTemporaryDir>
+
+#include <fitsio.h>
+#include <cmath>
 
 using Ekos::SequenceJob;
 using Ekos::Scheduler;
@@ -54,10 +60,18 @@ class TestSchedulerUnit : public QObject
         void setupJobTest_data();
         void setupJobTest();
         void loadSequenceQueueTest();
+        void writeJobSequenceTest_data();
+        void writeJobSequenceTest();
+        void readFITSTargetTest_data();
+        void readFITSTargetTest();
+        void readFITSTargetClosesFileTest();
         void estimateJobTimeTest();
         void calculateDawnDuskRespectsDateSpecificDSTTest();
         void evaluateJobsTest();
         void createJobPreservesExplicitIsoOffsetTest();
+        void startAtFinishAtScheduleTest();
+        void startAtRestartAfterAbortTest();
+        void runningJobNotHeldBackByOwnAbortTest();
 
     private:
         void runSetupJob(Ekos::SchedulerJob &job,
@@ -440,6 +454,191 @@ void TestSchedulerUnit::loadSequenceQueueTest()
     compareCaptureSequence(details9Filters, jobs);
 }
 
+void TestSchedulerUnit::writeJobSequenceTest_data()
+{
+    QTest::addColumn<QString>("targetName");
+    QTest::addColumn<QString>("outputSubDir");
+
+    const QString venus = QString::fromUtf8("V\u00e9nus");
+    const QString mars = QString::fromUtf8("\u041c\u0430\u0440\u0441 \u2116 1");
+
+    QTest::newRow("ascii") << QString("Venus") << QString("Venus");
+    // Bug 528289: an accented target name gave a Latin-1 file name and Latin-1 XML text,
+    // while the scheduler file refers to the sequence with the UTF-8 path.
+    QTest::newRow("accented name, ascii directory") << venus << QString("mosaic");
+    QTest::newRow("accented name and directory") << venus << venus;
+    QTest::newRow("non-latin1 name and directory") << mars << mars;
+}
+
+void TestSchedulerUnit::writeJobSequenceTest()
+{
+    QFETCH(QString, targetName);
+    QFETCH(QString, outputSubDir);
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+
+    const QString outputDir = QString("%1/%2").arg(tmpDir.path(), outputSubDir);
+    const QString prefix = QString("%1-Part_%2").arg(targetName).arg(1);
+
+    // Read the template sequence the same way the framing assistant does.
+    QFile templateFile(seqFile9Filters);
+    QVERIFY(templateFile.open(QIODevice::ReadOnly));
+    const QByteArray templateContent = templateFile.readAll();
+    LilXML *xmlParser = newLilXML();
+    char errmsg[MAXRBUF] = {0};
+    XMLEle *root = nullptr;
+    for (int i = 0; i < templateContent.size() && root == nullptr; ++i)
+        root = readXMLEle(xmlParser, templateContent[i], errmsg);
+    delLilXML(xmlParser);
+    QVERIFY2(root != nullptr, errmsg);
+
+    const QString written = Ekos::SchedulerUtils::writeJobSequence(root, prefix, outputDir);
+    delXMLEle(root);
+
+    // The sequence must be found with the same path the scheduler job stores.
+    const QString expected = QString("%1/%2.esq").arg(outputDir, prefix);
+    QCOMPARE(written, expected);
+    QVERIFY(QFileInfo::exists(expected));
+    QCOMPARE(QDir(outputDir).entryList(QDir::Files), QStringList() << QString("%1.esq").arg(prefix));
+    // No directory or file with another spelling of the target name may appear next to it.
+    QCOMPARE(QDir(tmpDir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList() << outputSubDir);
+
+    // The XML text of the saved sequence must decode to the same target name and directory.
+    Ekos::SchedulerJob schedJob(nullptr);
+    QList<QSharedPointer<Ekos::SequenceJob>> jobs;
+    bool hasAutoFocus = false;
+    QVERIFY(Ekos::SchedulerUtils::loadSequenceQueue(expected, &schedJob, jobs, hasAutoFocus, nullptr));
+    QCOMPARE(jobs.size(), details9Filters.size());
+    // Only the first job of the template sequence has a TargetName element.
+    QCOMPARE(jobs.first()->getCoreProperty(SequenceJob::SJ_TargetName).toString(), prefix);
+    for (const auto &job : jobs)
+        QCOMPARE(job->getCoreProperty(SequenceJob::SJ_LocalDirectory).toString(), outputDir);
+}
+
+namespace
+{
+// Writes a small FITS image with the given header keywords. Empty strings and NaN values are left out.
+bool writeTestFITS(const QString &path, const QString &objctra, const QString &objctdec, double ra, double dec,
+                   const QString &object)
+{
+    fitsfile *fptr = nullptr;
+    int status = 0;
+    long naxes[2] = {4, 4};
+    if (fits_create_diskfile(&fptr, QFile::encodeName(path).constData(), &status))
+        return false;
+    fits_create_img(fptr, SHORT_IMG, 2, naxes, &status);
+
+    auto updateString = [&](const char *key, const QString &value)
+    {
+        QByteArray bytes = value.toUtf8();
+        if (!value.isEmpty())
+            fits_update_key(fptr, TSTRING, key, bytes.data(), nullptr, &status);
+    };
+    updateString("OBJCTRA", objctra);
+    updateString("OBJCTDEC", objctdec);
+    updateString("OBJECT", object);
+    if (!std::isnan(ra))
+        fits_update_key(fptr, TDOUBLE, "RA", &ra, nullptr, &status);
+    if (!std::isnan(dec))
+        fits_update_key(fptr, TDOUBLE, "DEC", &dec, nullptr, &status);
+
+    fits_close_file(fptr, &status);
+    return status == 0;
+}
+
+int openFileDescriptors()
+{
+    return QDir("/proc/self/fd").entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).size();
+}
+}
+
+void TestSchedulerUnit::readFITSTargetTest_data()
+{
+    QTest::addColumn<QString>("dirName");
+    QTest::addColumn<bool>("create");
+    QTest::addColumn<QString>("objctra");
+    QTest::addColumn<QString>("objctdec");
+    QTest::addColumn<double>("raKey");
+    QTest::addColumn<double>("decKey");
+    QTest::addColumn<QString>("object");
+    QTest::addColumn<bool>("expectedOk");
+
+    const double none = std::nan("");
+    // M 42: RA 05h35m17.3s = 83.8221 degrees, DEC -05d23m28s = -5.3911 degrees.
+    QTest::newRow("sexagesimal keywords") << QString("fits") << true << QString("05 35 17.3") << QString("-05 23 28")
+                                          << none << none << QString("M 42") << true;
+    QTest::newRow("degree keywords only") << QString("fits") << true << QString() << QString() << 83.8221 << -5.3911
+                                          << QString() << true;
+    QTest::newRow("RA in degrees, OBJCTDEC") << QString("fits") << true << QString() << QString("-05 23 28") << 83.8221
+            << none << QString("M 42") << true;
+    // FITS header values are ASCII only, so only the path is accented.
+    QTest::newRow("accented path") << QString::fromUtf8("Vénus") << true << QString("05 35 17.3")
+                                   << QString("-05 23 28") << none << none << QString("Venus") << true;
+    QTest::newRow("no coordinates") << QString("fits") << true << QString() << QString() << none << none
+                                    << QString("M 42") << false;
+    QTest::newRow("missing file") << QString("fits") << false << QString() << QString() << none << none << QString()
+                                  << false;
+}
+
+void TestSchedulerUnit::readFITSTargetTest()
+{
+    QFETCH(QString, dirName);
+    QFETCH(bool, create);
+    QFETCH(QString, objctra);
+    QFETCH(QString, objctdec);
+    QFETCH(double, raKey);
+    QFETCH(double, decKey);
+    QFETCH(QString, object);
+    QFETCH(bool, expectedOk);
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString dir = QDir(tmpDir.path()).filePath(dirName);
+    QVERIFY(QDir().mkpath(dir));
+    const QString path = QDir(dir).filePath("target.fits");
+    if (create)
+        QVERIFY(writeTestFITS(path, objctra, objctdec, raKey, decKey, object));
+
+    dms ra, dec;
+    QString objectName, error;
+    const bool ok = Ekos::SchedulerUtils::readFITSTarget(path, ra, dec, objectName, error);
+
+    QCOMPARE(ok, expectedOk);
+    if (!expectedOk)
+    {
+        QVERIFY(!error.isEmpty());
+        return;
+    }
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY2(std::fabs(ra.Degrees() - 83.8221) < 1e-3, qPrintable(QString::number(ra.Degrees())));
+    QVERIFY2(std::fabs(dec.Degrees() + 5.3911) < 1e-3, qPrintable(QString::number(dec.Degrees())));
+    QCOMPARE(objectName, object);
+}
+
+void TestSchedulerUnit::readFITSTargetClosesFileTest()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Counting open file descriptors needs /proc/self/fd.");
+#endif
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString valid = QDir(tmpDir.path()).filePath("valid.fits");
+    const QString noCoordinates = QDir(tmpDir.path()).filePath("nocoords.fits");
+    QVERIFY(writeTestFITS(valid, "05 35 17.3", "-05 23 28", std::nan(""), std::nan(""), "M 42"));
+    QVERIFY(writeTestFITS(noCoordinates, QString(), QString(), std::nan(""), std::nan(""), "M 42"));
+
+    dms ra, dec;
+    QString objectName, error;
+    const int before = openFileDescriptors();
+    for (int i = 0; i < 20; i++)
+    {
+        QVERIFY(Ekos::SchedulerUtils::readFITSTarget(valid, ra, dec, objectName, error));
+        QVERIFY(!Ekos::SchedulerUtils::readFITSTarget(noCoordinates, ra, dec, objectName, error));
+    }
+    QCOMPARE(openFileDescriptors(), before);
+}
+
 namespace
 {
 // This utility computes the sum of time taken for all exposures in a capture sequence.
@@ -731,6 +930,159 @@ void TestSchedulerUnit::evaluateJobsTest()
     QVERIFY(compareTimes(jobs[1]->getFinishAtTime(), midNight.addSecs(19 * 3600 + 44 * 60), 300));
 
     jobs.clear();
+}
+
+// Regression test for bug 528291: jobs with a START_AT startup and a FINISH_AT completion condition
+// must be estimated to run from their start time to their finish time inside the scheduler's
+// simulation, which clears the job copies' startup times. They used to be estimated at 0 seconds,
+// marked complete, left idle, and omitted from the simulated schedule.
+void TestSchedulerUnit::startAtFinishAtScheduleTest()
+{
+    Options::setMaximumAltLimit(100);
+    Options::setRememberJobProgress(false);
+    Options::setSchedulerRepeatEverything(false);
+    auto now = midNight.addSecs(-30 * 60);
+    Ekos::SchedulerModuleState::setLocalTime(&now);
+    Ekos::GreedyScheduler scheduler;
+    scheduler.setParams(true, true, true, 3600, 3600);
+    const Ekos::CapturedFramesMap capturedFrames;
+
+    // Two contiguous windows, like two mosaic tiles: 00:00 -> 01:00 and 01:00 -> 02:00.
+    const QDateTime start1 = midNight, stop1 = midNight.addSecs(3600);
+    const QDateTime start2 = stop1, stop2 = midNight.addSecs(2 * 3600);
+
+    Ekos::SchedulerJob job1(nullptr), job2(nullptr);
+    runSetupJob(job1, &siliconValley, &now, "Tile1",
+                midnightRA, testDEC, 0.0,
+                QUrl(QString("file:%1").arg(seqFile9Filters)), QUrl(""),
+                Ekos::START_AT, start1,
+                Ekos::FINISH_AT, stop1, 1,
+                30.0, 0, 90, false, false);
+    runSetupJob(job2, &siliconValley, &now, "Tile2",
+                midnightRA, testDEC, 0.0,
+                QUrl(QString("file:%1").arg(seqFile9Filters)), QUrl(""),
+                Ekos::START_AT, start2,
+                Ekos::FINISH_AT, stop2, 1,
+                30.0, 0, 90, false, false);
+    QList<Ekos::SchedulerJob *> jobs = {&job1, &job2};
+
+    scheduler.scheduleJobs(jobs, now, capturedFrames, nullptr);
+
+    // The first job is the next one to run, at its START_AT time.
+    QCOMPARE(scheduler.getScheduledJob(), &job1);
+    QCOMPARE(job1.getState(), Ekos::SCHEDJOB_SCHEDULED);
+    QVERIFY(compareTimes(job1.getStartupTime(), start1, 60));
+
+    // The second job is scheduled too, at its own START_AT time, not left idle.
+    // The simulation resumes one minute after a job stops, hence the 2-minute tolerance.
+    QCOMPARE(job2.getState(), Ekos::SCHEDJOB_SCHEDULED);
+    QVERIFY(compareTimes(job2.getStartupTime(), start2, 120));
+    QCOMPARE(job2.getEstimatedTime(), job2.getStartupTime().secsTo(stop2));
+    QVERIFY(job2.getEstimatedTime() > 0);
+
+    // Both jobs are in the simulated schedule, each running until its FINISH_AT time.
+    const auto &schedule = scheduler.getSchedule();
+    QCOMPARE(schedule.size(), 2);
+    QCOMPARE(schedule[0].job, &job1);
+    QVERIFY(compareTimes(schedule[0].startTime, start1, 60));
+    QVERIFY(compareTimes(schedule[0].stopTime, stop1, 60));
+    QCOMPARE(schedule[1].job, &job2);
+    QVERIFY(compareTimes(schedule[1].startTime, start2, 120));
+    QVERIFY(compareTimes(schedule[1].stopTime, stop2, 60));
+}
+
+// Regression test for bug 528417: a START_AT job that started on time and was then aborted (or stopped by
+// an error) may be restarted until its FINISH_AT time. The scheduler used to consider its start missed once
+// the start time was more than about 8 minutes ago, so the job never ran again.
+void TestSchedulerUnit::startAtRestartAfterAbortTest()
+{
+    Options::setMaximumAltLimit(100);
+    Options::setRememberJobProgress(false);
+    const QDateTime start = midNight, stop = midNight.addSecs(2 * 3600);
+    KStarsDateTime now = midNight;
+    const Ekos::CapturedFramesMap capturedFrames;
+
+    Ekos::SchedulerJob job(nullptr);
+    runSetupJob(job, &siliconValley, &now, "Job",
+                midnightRA, testDEC, 0.0,
+                QUrl(QString("file:%1").arg(seqFile9Filters)), QUrl(""),
+                Ekos::START_AT, start,
+                Ekos::FINISH_AT, stop, 1,
+                30.0, 0, 90, false, false);
+
+    // A job that never ran has missed its start 15 minutes after the start time.
+    const QDateTime later = start.addSecs(15 * 60);
+    QVERIFY(!job.getNextPossibleStartTime(later).isValid());
+
+    // So has a job that was aborted before its start time.
+    now = KStarsDateTime(start.addSecs(-20 * 60));
+    job.setState(Ekos::SCHEDJOB_ABORTED);
+    QVERIFY(!job.getNextPossibleStartTime(later).isValid());
+
+    // The job started on time and was aborted 10 minutes later. It may start again until its end-at time.
+    now = KStarsDateTime(start.addSecs(10 * 60));
+    job.setState(Ekos::SCHEDJOB_ABORTED);
+    const QDateTime restart = job.getNextPossibleStartTime(later);
+    QVERIFY(restart.isValid());
+    QVERIFY(compareTimes(restart, later, 60));
+    QVERIFY(!job.getNextPossibleStartTime(stop.addSecs(60)).isValid());
+
+    // The scheduler restarts it right away with "Restart immediately".
+    now = KStarsDateTime(later);
+    Ekos::GreedyScheduler scheduler;
+    scheduler.setParams(true, false, true, 0, 0);
+    QList<Ekos::SchedulerJob *> jobs = {&job};
+    scheduler.scheduleJobs(jobs, now, capturedFrames, nullptr);
+    QCOMPARE(scheduler.getScheduledJob(), &job);
+    QCOMPARE(job.getState(), Ekos::SCHEDJOB_SCHEDULED);
+    QVERIFY(job.getStartupTime().isValid());
+    QVERIFY(compareTimes(job.getStartupTime(), later, 120));
+
+    // It is not restarted when aborted jobs aren't rescheduled.
+    job.setState(Ekos::SCHEDJOB_ABORTED);
+    scheduler.setParams(false, false, true, 0, 0);
+    scheduler.scheduleJobs(jobs, now, capturedFrames, nullptr);
+    QVERIFY(scheduler.getScheduledJob() == nullptr);
+}
+
+// Regression test: when the capture of a running job fails, e.g. because guiding lost its star under a cloud, the
+// scheduler marks the job aborted, restarts guiding within the run and executes the job again. With "Restart after all
+// jobs" and a delay, the job's own abort then kept it from running until the abort time plus the delay, so the
+// scheduler bumped the job a few seconds later ("bumping current job X for X") and the recovery never got its chance.
+void TestSchedulerUnit::runningJobNotHeldBackByOwnAbortTest()
+{
+    Options::setRememberJobProgress(false);
+    KStarsDateTime now = midNight;
+    const Ekos::CapturedFramesMap capturedFrames;
+
+    Ekos::SchedulerJob job(nullptr);
+    runSetupJob(job, &siliconValley, &now, "Job",
+                midnightRA, testDEC, 0.0,
+                QUrl(QString("file:%1").arg(seqFile9Filters)), QUrl(""),
+                Ekos::START_ASAP, QDateTime(),
+                Ekos::FINISH_SEQUENCE, QDateTime(), 1,
+                30.0, 0, 90, false, false);
+    QList<Ekos::SchedulerJob *> jobs = {&job};
+
+    // "Restart after all jobs", 300 s delay
+    Ekos::GreedyScheduler scheduler;
+    scheduler.setParams(false, true, true, 300, 300);
+
+    // The job runs, its capture fails, and the scheduler recovers within the run: the job is marked aborted and executed
+    // again.
+    job.setState(Ekos::SCHEDJOB_BUSY);
+    job.setState(Ekos::SCHEDJOB_ABORTED);
+    job.setState(Ekos::SCHEDJOB_BUSY);
+
+    // Checked after the few seconds a job that just started is left alone, it goes on running.
+    now = KStarsDateTime(midNight.addSecs(10));
+    QVERIFY(scheduler.checkJob(jobs, now, &job));
+
+    // A job that is aborted for good still waits for the delay before it runs again.
+    job.setState(Ekos::SCHEDJOB_ABORTED);
+    scheduler.scheduleJobs(jobs, now, capturedFrames, nullptr);
+    QCOMPARE(scheduler.getScheduledJob(), &job);
+    QVERIFY2(compareTimes(job.getStartupTime(), now.addSecs(300), 60), qPrintable(job.getStartupTime().toString()));
 }
 
 int main(int argc, char *argv[])

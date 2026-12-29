@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QtDBus/QDBusArgument>
+#include <QJsonDocument>
 #include <QTimer>
 
 #include <KLocalizedString>
@@ -50,6 +51,14 @@ class Mount : public ConcreteDevice
             }
         }
 
+        /** Mount type as reported by the driver in TELESCOPE_MOUNT_TYPE (INDI 2.1.6 and later). */
+        typedef enum { MOUNT_TYPE_UNKNOWN = -1, MOUNT_TYPE_ALTAZ, MOUNT_TYPE_EQ_FORK, MOUNT_TYPE_EQ_GEM } MountType;
+        /**
+         * @brief mountTypeFromSwitchName Map a TELESCOPE_MOUNT_TYPE switch name (ALTAZ, EQ_FORK, EQ_GEM)
+         * to MountType. Unknown names map to MOUNT_TYPE_UNKNOWN.
+         */
+        static MountType mountTypeFromSwitchName(const QString &name);
+
         typedef enum
         {
             MOUNT_IDLE,
@@ -72,6 +81,7 @@ class Mount : public ConcreteDevice
         void processSwitch(INDI::Property prop) override;
         void processText(INDI::Property prop) override;
         void processNumber(INDI::Property prop) override;
+        bool processBLOB(INDI::Property prop) override;
 
         // Coordinates
         bool getEqCoords(double *ra, double *dec);
@@ -106,6 +116,20 @@ class Mount : public ConcreteDevice
             return m_canControlTrack;
         }
         bool isTracking();
+
+        // Mount Type
+        /**
+         * @return the mount type reported by the driver, or MOUNT_TYPE_UNKNOWN if the driver
+         * does not define TELESCOPE_MOUNT_TYPE. Drivers that do not set it explicitly report EQ_GEM.
+         */
+        MountType mountType() const
+        {
+            return m_MountType;
+        }
+        bool isAltAz() const
+        {
+            return m_MountType == MOUNT_TYPE_ALTAZ;
+        }
 
         // Track Mode
         bool hasTrackModes() const
@@ -145,7 +169,7 @@ class Mount : public ConcreteDevice
         bool canPark();
         bool isParked()
         {
-            return m_ParkStatus == PARK_PARKED;
+            return isParkedState(m_ParkStatus);
         }
         bool canCustomPark()
         {
@@ -173,6 +197,16 @@ class Mount : public ConcreteDevice
         bool hasAlignmentModel()
         {
             return m_hasAlignmentModel;
+        }
+
+        // Alignment Model Document (JSON BLOB)
+        const QJsonDocument &alignmentModelDocument() const
+        {
+            return m_AlignmentModelDocument;
+        }
+        bool hasAlignmentModelDocument() const
+        {
+            return !m_AlignmentModelDocument.isNull();
         }
 
         // Slew Rates
@@ -329,6 +363,7 @@ class Mount : public ConcreteDevice
         void newParkStatus(ISD::ParkStatus status);
         void slewRateChanged(int rate);
         void pierSideChanged(PierSide side);
+        void mountTypeChanged(ISD::Mount::MountType type);
         void axisReversed(INDI_EQ_AXIS axis, bool reversed);
         void newHomeStatus(IPState status);
 
@@ -337,6 +372,7 @@ class Mount : public ConcreteDevice
         double minAlt {0}, maxAlt = 90;
         bool altLimitsTrackingOnly = false;
         ParkStatus m_ParkStatus = PARK_UNKNOWN;
+        bool m_ParkRecoveryPending = false;
         IPState EqCoordPreviousState {IPS_IDLE};
         Status previousMountStatus {MOUNT_IDLE};
         QTimer centerLockTimer;
@@ -347,6 +383,8 @@ class Mount : public ConcreteDevice
         IPState NSPreviousState  = IPS_IDLE;
         IPState WEPreviousState  = IPS_IDLE;
         PierSide m_PierSide = PIER_UNKNOWN;
+        MountType m_MountType = MOUNT_TYPE_UNKNOWN;
+        void updateMountType(INDI::Property prop);
 
         KStarsDateTime g_satPassStart;
         KStarsDateTime g_satPassEnd;
@@ -375,6 +413,9 @@ class Mount : public ConcreteDevice
         HomeAction m_currentHomeOperation { HOME_FIND };
         bool m_isHomed { false };
         QStringList m_slewRates;
+
+        // Alignment Model
+        QJsonDocument m_AlignmentModelDocument;
 };
 }
 

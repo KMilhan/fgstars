@@ -21,6 +21,35 @@ ADD_CUSTOM_COMMAND( TARGET testfitsdata POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_CURRENT_SOURCE_DIR}/bahtinov-focus.fits
             ${CMAKE_CURRENT_BINARY_DIR}/bahtinov-focus.fits)
+ADD_CUSTOM_COMMAND( TARGET testfitsdata POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/header_with_slashes.fits
+            ${CMAKE_CURRENT_BINARY_DIR}/header_with_slashes.fits)
 ADD_TEST( NAME FitsDataTest COMMAND testfitsdata )
 SET_TESTS_PROPERTIES( FitsDataTest PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( teststackmemoryestimator teststackmemoryestimator.cpp )
+TARGET_LINK_LIBRARIES( teststackmemoryestimator ${TEST_LIBRARIES})
+ADD_TEST( NAME StackMemoryEstimatorTest COMMAND teststackmemoryestimator )
+SET_TESTS_PROPERTIES( StackMemoryEstimatorTest PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testfitsstack testfitsstack.cpp )
+TARGET_LINK_LIBRARIES( testfitsstack ${TEST_LIBRARIES})
+ADD_TEST( NAME FitsStackTest COMMAND testfitsstack )
+SET_TESTS_PROPERTIES( FitsStackTest PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testfitsdirwatcher testfitsdirwatcher.cpp )
+TARGET_LINK_LIBRARIES( testfitsdirwatcher ${TEST_LIBRARIES})
+ADD_TEST( NAME FitsDirWatcherTest COMMAND testfitsdirwatcher )
+SET_TESTS_PROPERTIES( FitsDirWatcherTest PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testsolverbenchmark testsolverbenchmark.cpp )
+TARGET_LINK_LIBRARIES( testsolverbenchmark ${TEST_LIBRARIES})
+ADD_TEST( NAME SolverBenchmarkTest COMMAND testsolverbenchmark )
+SET_TESTS_PROPERTIES( SolverBenchmarkTest PROPERTIES LABELS "benchmark")
 endif()
+
+ADD_EXECUTABLE( testblinklist testblinklist.cpp )
+TARGET_LINK_LIBRARIES( testblinklist ${TEST_LIBRARIES})
+ADD_TEST( NAME BlinkListTest COMMAND testblinklist )
+SET_TESTS_PROPERTIES( BlinkListTest PROPERTIES LABELS "stable")

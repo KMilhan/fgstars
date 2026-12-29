@@ -37,6 +37,7 @@ class KConfigDialog;
 class TestSchedulerUnit;
 class SolverUtils;
 class TestEkosSchedulerOps;
+class TestEkosSchedulerWeather;
 
 namespace Ekos
 {
@@ -553,6 +554,13 @@ class Scheduler : public QWidget, public Ui::Scheduler
         void refreshOpticalTrain();
 
         /**
+         * @brief fillOpticalTrainCombo Rebuild the optical train selection from the given train names,
+         * keeping the current selection if that train still exists, otherwise selecting "--".
+         * @param trainNames names of the available optical trains
+         */
+        void fillOpticalTrainCombo(const QStringList &trainNames);
+
+        /**
          * @brief checkJobInputComplete Check if all inputs are filled such that a new job could be added.
          */
         void checkJobInputComplete();
@@ -622,6 +630,7 @@ class Scheduler : public QWidget, public Ui::Scheduler
         void syncGreedyParams();
 
         friend TestEkosSchedulerOps;
+        friend TestEkosSchedulerWeather;
 
         QSharedPointer<SequenceEditor> m_SequenceEditor;
 

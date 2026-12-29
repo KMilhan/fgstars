@@ -27,6 +27,9 @@
 #include "opsfocusmechanics.h"
 #include "ui_cfz.h"
 #include "focusutils.h"
+#include "focusdiagnosis.h"
+
+#include <QPointer>
 
 class FocusProfilePlot;
 class FITSData;
@@ -44,6 +47,7 @@ class PolynomialFit;
 class AdaptiveFocus;
 class FocusAdvisor;
 class StellarSolverProfileEditor;
+class DiagnosisManager;
 
 /**
  * @class Focus
@@ -134,6 +138,30 @@ class Focus : public QWidget, public Ui::Focus
             return m_FocusView->lastFrame().hfr;
         }
 
+        // Read-only accessors for the active or last autofocus V-curve. Used by
+        // the MCP focus tools to expose the HFR sample series for in-session
+        // diagnosis. The vectors run in lock-step:
+        //   getFocusPositions()[i] = step position
+        //   getFocusHFRValues()[i] = measured HFR
+        //   getFocusWeights()[i]   = fit weight
+        //   getFocusOutliers()[i]  = true if excluded from the curve fit
+        const QVector<double> &getFocusPositions() const
+        {
+            return plot_position;
+        }
+        const QVector<double> &getFocusHFRValues() const
+        {
+            return plot_value;
+        }
+        const QVector<double> &getFocusWeights()   const
+        {
+            return plot_weight;
+        }
+        const QVector<bool>   &getFocusOutliers()  const
+        {
+            return plot_outlier;
+        }
+
         /** DBUS interface function.
              * Set CCD exposure value
              * @param value exposure value in seconds.
@@ -190,6 +218,14 @@ class Focus : public QWidget, public Ui::Focus
         /** @}*/
 
         /**
+         * @brief temperatureState Reading of the selected temperature source and its signed change
+         * since the last autofocus (or since the source was selected), as reported to EkosLive clients.
+         * @return JSON object with absoluteTemperature and signedDeltaTemperature, or an empty object
+         * if no temperature source is available.
+         */
+        QJsonObject temperatureState() const;
+
+        /**
              * @brief Add CCD to the list of available CCD.
              * @param newCCD pointer to CCD device.
              * @return True if added successfully, false if duplicate or failed to add.
@@ -208,6 +244,12 @@ class Focus : public QWidget, public Ui::Focus
              * @param focuser name of the focuser.
              */
         void reconnectFocuser(const QString &focuser);
+
+        /**
+             * @brief reconnectDriver Reconnect the camera driver after a timeout-driven restart.
+             * @param camera name of the camera.
+             */
+        void reconnectDriver(const QString &camera);
 
         /**
              * @brief addFilter Add filter to the list of available filters.
@@ -252,6 +294,20 @@ class Focus : public QWidget, public Ui::Focus
         // Settings
         QVariantMap getAllSettings() const;
         void setAllSettings(QVariantMap &settings);
+
+        /// Focus metadata of an optical train (see OpticalTrainSettings::getMetadata()): the Tilt Correction Advisory's
+        /// plate settings
+        static constexpr const char *TILT_METADATA = "tilt";
+        /// The in-focus HFR of recent successful runs
+        static constexpr const char *REFERENCE_METADATA = "reference";
+        /** The Tilt Correction Advisory's plate settings of an optical train, empty if none. */
+        QVariantMap tiltSettings(int train) const;
+        /** Keep the Tilt Correction Advisory's plate settings of an optical train in its Focus metadata. */
+        void setTiltSettings(int train, const QVariantMap &settings);
+        /** One entry of the Focus metadata of an optical train, invalid if none. */
+        QVariant trainMetadata(int train, const QString &name) const;
+        /** Save one entry of the Focus metadata of an optical train; an invalid value removes it. */
+        void setTrainMetadata(int train, const QString &name, const QVariant &value);
 
         const QString &opsDialogName() const
         {
@@ -324,8 +380,21 @@ class Focus : public QWidget, public Ui::Focus
 
         /**
          * @brief Move the focuser to the initial focus position.
+         *        If the focuser is still moving, this waits until the move has arrived.
          */
         void resetFocuser();
+
+        /**
+         * @brief Move the focuser to the initial focus position right away.
+         *        If it is already there, the reset is completed without a move.
+         */
+        void moveFocuserToInitialPosition();
+        /**
+         * @brief Complete the move back to the initial focus position after a failed autofocus: restart the
+         *        procedure or finish its abort, as set up by completeFocusProcedure().
+         * @return true if a restart or an abort was pending and has been processed
+         */
+        bool completeFocuserReset();
 
         /**
              * @brief checkStopFocus Perform checks before stopping the autofocus operation. Some checks are necessary for in-sequence focusing.
@@ -465,6 +534,16 @@ class Focus : public QWidget, public Ui::Focus
         {
             return opticalTrainCombo->currentText();
         }
+
+        /**
+         * @brief collectDiagnosisFacts What Focus knows now, for the autofocus failure diagnosis.
+         */
+        FocusFacts collectDiagnosisFacts() const;
+
+        /**
+         * @brief setDiagnosisManager Autofocus failures are reported to this manager. Set by FocusModule.
+         */
+        void setDiagnosisManager(DiagnosisManager *manager);
         void setOpticalTrain(const QString &value)
         {
             opticalTrainCombo->setCurrentText(value);
@@ -549,11 +628,12 @@ class Focus : public QWidget, public Ui::Focus
         void settingsUpdated(const QVariantMap &settings);
 
         // Signals for Analyze.
-        void autofocusStarting(double temperature, const QString &filter, AutofocusReason reason, const QString &reasonInfo);
+        void autofocusStarting(double temperature, const QString &filter, AutofocusReason reason, const QString &reasonInfo,
+                               const QString &trainname);
         void autofocusComplete(double temperature, const QString &filter, const QString &points, const bool useWeights,
-                               const QString &curve = "", const QString &title = "");
+                               const QString &curve, const QString &title, const QString &trainname);
         void autofocusAborted(const QString &filter, const QString &points, const bool useWeights,
-                              const AutofocusFailReason failCode, const QString &failCodeInfo);
+                              const AutofocusFailReason failCode, const QString &failCodeInfo, const QString &trainname);
 
         // Focus Advisor
         void newFocusAdvisorStage(int stage);
@@ -573,7 +653,8 @@ class Focus : public QWidget, public Ui::Focus
          * @param focuserMoved indicates whether totalTicks > minimum focuser movement
          */
         void adaptiveFocusComplete(const QString &filter, double temperature, double tempTicks, double altitude, double altTicks,
-                                   int prevPosError, int thisPosError, int totalTicks, int position, bool focuserMoved);
+                                   int prevPosError, int thisPosError, int totalTicks, int position, bool focuserMoved,
+                                   const QString &trainname);
 
         // HFR V curve plot events
         /**
@@ -655,6 +736,12 @@ class Focus : public QWidget, public Ui::Focus
          * @param focuser
          */
         void focuserTimedout(const QString &focuser);
+
+        /**
+         * @brief driverTimedout Signal emitted when camera driver times out and needs restart.
+         * @param deviceName name of the device that timed out.
+         */
+        void driverTimedout(const QString &deviceName);
 
     private:
 
@@ -1096,13 +1183,14 @@ class Focus : public QWidget, public Ui::Focus
          */
         CaptureHistory::FrameData calculateCurrentMeasureAndWeight();
 
-        /// Focuser device needed for focus operation
-        ISD::Focuser *m_Focuser { nullptr };
+        /// Focuser device needed for focus operation. The devices are owned by their INDI
+        /// device and can be deleted at any time (e.g. when INDI stops), so they are QPointers.
+        QPointer<ISD::Focuser> m_Focuser;
         int m_focuserId;
         /// CCD device needed for focus operation
-        ISD::Camera *m_Camera { nullptr };
+        QPointer<ISD::Camera> m_Camera;
         /// Optional device filter
-        ISD::FilterWheel *m_FilterWheel { nullptr };
+        QPointer<ISD::FilterWheel> m_FilterWheel;
         /// Optional temperature source element
         INumber *currentTemperatureSourceElement {nullptr};
 
@@ -1351,6 +1439,7 @@ class Focus : public QWidget, public Ui::Focus
         QTimer captureTimeout;
         uint8_t captureTimeoutCounter { 0 };
         uint8_t m_MissingCameraCounter { 0 };
+        uint8_t m_DeviceRestartCounter { 0 };
         uint8_t captureFailureCounter { 0 };
 
         // Gain Control
@@ -1377,6 +1466,10 @@ class Focus : public QWidget, public Ui::Focus
         std::unique_ptr<FocusAlgorithmInterface> linearFocuser;
         int focuserAdditionalMovement { 0 };
         bool focuserAdditionalMovementUpdateDir { true };
+        // An absolute move has been sent and has not arrived yet
+        bool m_AbsMoveInFlight { false };
+        // The move back to the initial position waits until the move in flight has arrived
+        bool m_ResetFocuserPending { false };
         int linearRequestedPosition { 0 };
 
         bool hasDeviation { false };
@@ -1455,8 +1548,88 @@ class Focus : public QWidget, public Ui::Focus
         QVector<double> m_scanMeasure;
         QString m_AFfilter = NULL_FILTER;
 
-        ISD::DustCap *m_DustCap { nullptr }; // New member for dustcap device
+        QPointer<ISD::DustCap> m_DustCap; // New member for dustcap device
         bool m_waitingForDustCapUnpark { false }; // Flag to indicate waiting for dustcap to unpark
+
+        /// Diagnosis
+
+        /**
+         * @brief noteFailReason Remember why an autofocus attempt failed. The last attempt after the retries ends
+         * with FOCUS_FAIL_FORCE_ABORT, which says nothing about the cause: the noted reason is reported instead.
+         */
+        void noteFailReason(AutofocusFailReason failCode, const QString &failCodeInfo);
+
+        /**
+         * @brief recordFailure Submit a diagnosis for an autofocus run that ended with this reason, unless it was an
+         * abort or a run that did not need to happen. Measures the failed frame first when it can explain the failure.
+         */
+        void recordFailure(AutofocusFailReason failCode, const QString &failCodeInfo);
+
+        /** Measure the stars of the failed frame in the background, then submit the diagnosis. */
+        void measureFailedFrame(AutofocusFailReason reason);
+
+        void submitDiagnosis(const FocusFacts &facts);
+
+        /**
+         * @brief checkLinearRun Check a finished Linear 1 Pass run against the reference: did it reach focus?
+         * Cheap: a straight line through the pass 1 points, once at the end of the run. Logs what it found.
+         * @param r2Failed the curve fit did not pass its R2 limit
+         */
+        FocusRunCheck checkLinearRun(bool r2Failed);
+
+        /** The pass 1 points of the Linear 1 Pass run, without the donut outliers. */
+        QList<FocusPoint> linearRunPoints() const;
+
+        /** The in-focus HFR reference for the current conditions, or -1 when there is none. */
+        double focusReference() const;
+
+        /**
+         * @brief observeFalseStars Log what the false star checks would decide, without acting on it.
+         * Only with verbose focus logging and Linear 1 Pass, so normal runs pay nothing.
+         */
+        bool observeFalseStars() const;
+
+        /** Remember where the stars of the current frame were and log them. Only when observeFalseStars(). */
+        void observeFrame();
+
+        /**
+         * @brief logObservation Log what the false star checks would decide on the finished run. Only when
+         * observeFalseStars().
+         * @param r2Failed the curve fit did not pass its R2 limit
+         */
+        void logObservation(bool r2Failed);
+
+        /// The frames of the current Linear 1 Pass run, kept only when observeFalseStars()
+        QList<FocusFrame> m_ObservedFrames;
+
+        /**
+         * @brief failIfNoMinimum Check a finished Linear 1 Pass run, and fail it as FOCUS_FAIL_NO_MINIMUM when it never
+         * reached focus. Not for Focus Advisor runs.
+         * @param r2Failed the curve fit did not pass its R2 limit, or failed
+         * @return true if the run failed
+         */
+        bool failIfNoMinimum(bool r2Failed);
+
+        /** Remember the in-focus HFR of this successful run as a reference for its optical train. */
+        void addFocusReference();
+
+        /** The in-focus HFR of the recent successful runs of the current optical train, from the user database. */
+        QList<FocusReference> loadFocusReferences() const;
+
+        /// The check of the last Linear 1 Pass run, for the diagnosis
+        std::optional<FocusRunCheck> m_LastRunCheck;
+
+        QPointer<DiagnosisManager> m_DiagnosisManager;
+        /// The reason of the last failed attempt of the current autofocus run, and its detail
+        AutofocusFailReason m_NotedFailReason { FOCUS_FAIL_NONE };
+        QString m_NotedFailInfo;
+        /// The reason reported for the last failed run, and its detail
+        AutofocusFailReason m_DiagnosisFailReason { FOCUS_FAIL_NONE };
+        QString m_DiagnosisFailInfo;
+        /// Why the current autofocus run started; stop() clears m_AutofocusReason before the failure is recorded
+        AutofocusReason m_DiagnosisAutofocusReason { AutofocusReason::FOCUS_NONE };
+        std::optional<ImageStats> m_FailedImageStats;
+        FocusFacts m_LastDiagnosisFacts;
 };
 
 }

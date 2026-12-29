@@ -17,6 +17,7 @@
 #include "skymap.h"
 #include "starobject.h"
 #include "skymapcomposite.h"
+#include "artificialhorizoncomponent.h"
 #include "skyobject.h"
 #include "starobject.h"
 #include "dialogs/finddialog.h"
@@ -24,12 +25,18 @@
 
 #include <ekos_align_debug.h>
 
+#include <QVariantMap>
+
+#include <algorithm>
+
 #define AL_FORMAT_VERSION 1.0
 
 #include <QFileDialog>
 
 // Qt version calming
 #include <qtendl.h>
+
+#include "haltonsequence.h"
 
 namespace Ekos
 {
@@ -67,8 +74,7 @@ MountModel::MountModel(Align *parent) : QDialog(parent)
     alignTable->verticalHeader()->setSectionsMovable(true);
     alignTable->verticalHeader()->setDragEnabled(true);
     alignTable->verticalHeader()->setDragDropMode(QAbstractItemView::InternalMove);
-    connect(alignTable->verticalHeader(), SIGNAL(sectionMoved(int, int, int)), this,
-            SLOT(moveAlignPoint(int, int, int)));
+    connect(alignTable->verticalHeader(), &QHeaderView::sectionMoved, this, &Ekos::MountModel::moveAlignPoint);
 
     loadAlignB->setIcon(
         QIcon::fromTheme("document-open"));
@@ -121,14 +127,6 @@ MountModel::MountModel(Align *parent) : QDialog(parent)
 
 MountModel::~MountModel()
 {
-    if (m_solverSettingsSaved)
-    {
-        // Restore persistent options only -- do not call setSolverAction() here
-        // because Align's child widgets (including the goto button group) may
-        // already be partially destroyed by the time this destructor runs.
-        Options::setAstrometryUsePosition(m_savedUsePosition);
-        Options::setAstrometryUseImageScale(m_savedUseScale);
-    }
 }
 
 void MountModel::generateAlignStarList()
@@ -445,7 +443,10 @@ bool MountModel::saveAlignmentPoints(const QString &path)
 
 void MountModel::swapAlignPoints(int firstPt, int secondPt)
 {
-    for (int i = 0; i < alignTable->columnCount(); i++)
+    // Swap RA, DE and the object name. The status in the last column stays in its row: it shows how far the run
+    // has come, and the run goes through the rows in order.
+    const int statusColumn = 3;
+    for (int i = 0; i < statusColumn; i++)
     {
         QTableWidgetItem *firstPtItem  = alignTable->takeItem(firstPt, i);
         QTableWidgetItem *secondPtItem = alignTable->takeItem(secondPt, i);
@@ -515,9 +516,89 @@ void MountModel::slotSortAlignmentPoints()
     // While a run is in progress, sort only the points not yet visited so that
     // completed rows are not disturbed and currentAlignmentPoint stays valid.
     int fromRow = m_IsRunning ? currentAlignmentPoint : 0;
-    sortTableRows(fromRow, telescopeCoord);
+    sortTableRows(fromRow, m_AlignInstance->telescopeCoordinates());
     if (previewShowing)
         updatePreviewAlignPoints();
+}
+
+QVector<MountModel::AlignmentPoint> MountModel::generateHaltonPoints(
+    int points,
+    double minAlt,
+    double maxAlt,
+    double maxAbsDec,
+    const dms &lst,
+    const dms &lat,
+    const ArtificialHorizon *horizon,
+    bool snap,
+    const std::function<const SkyObject*(double, double)> &lookupObject,
+    const std::function<void(SkyObject*)> &updateCoords
+)
+{
+    double sinMin = std::sin(minAlt * dms::DegToRad);
+    double sinMax = std::sin(maxAlt * dms::DegToRad);
+
+    QSet<const SkyObject *> usedObjects;
+    QVector<AlignmentPoint> newPoints;
+
+    const bool horizonActive = horizon && horizon->altitudeConstraintsExist();
+
+    // Iterate through the Halton sequence until we have enough points.
+    HaltonSequence haltonAz(2);
+    HaltonSequence haltonAlt(3);
+    constexpr int MAX_CANDIDATES = 50000;
+
+    while (newPoints.size() < points && haltonAz.index() <= MAX_CANDIDATES)
+    {
+        double az  = haltonAz.next() * 360.0;
+        double alt = std::asin(sinMin + haltonAlt.next() * (sinMax - sinMin)) / dms::DegToRad;
+
+        if (horizonActive && !horizon->isAltitudeOK(az, alt, nullptr))
+            continue;
+
+        SkyPoint sp;
+        sp.setAlt(alt);
+        sp.setAz(az);
+        sp.HorizontalToEquatorial(&lst, &lat);
+
+        double ra  = sp.ra().Hours();
+        double dec = sp.dec().Degrees();
+        if (std::abs(dec) > maxAbsDec)
+            continue;
+
+        QString ra_report, dec_report, name;
+
+        if (snap && lookupObject && updateCoords)
+        {
+            const SkyObject *obj = lookupObject(ra * 15.0, dec);
+            if (!obj)
+                continue;
+            if (usedObjects.contains(obj))
+                continue;
+
+            SkyObject *o = obj->clone();
+            updateCoords(o);
+
+            if (horizonActive && !horizon->isAltitudeOK(o->az().Degrees(), o->alt().Degrees(), nullptr))
+            {
+                delete o;
+                continue;
+            }
+
+            usedObjects.insert(obj);
+            getFormattedCoords(o->ra0().Hours(), o->dec0().Degrees(), ra_report, dec_report);
+            name = o->longname();
+            delete o;
+        }
+        else
+        {
+            getFormattedCoords(ra, dec, ra_report, dec_report);
+            name = i18n("Sky Point");
+        }
+
+        newPoints.append({ra_report, dec_report, name});
+    }
+
+    return newPoints;
 }
 
 void MountModel::slotWizardAlignmentPoints()
@@ -559,73 +640,43 @@ void MountModel::slotWizardAlignmentPoints()
             alignTypeBox->currentIndex() == OBJECT_ANY_STAR ||
             alignTypeBox->currentIndex() == OBJECT_ANY_OBJECT)
     {
-        // Generate points directly in AltAz space so every point is above the
-        // horizon by construction.  85 deg ceiling avoids the azimuth singularity
-        // near zenith.  Points whose declination exceeds +-80 deg after conversion
-        // are discarded (not clamped) so the stored (ra, dec) always corresponds
-        // to the generated AltAz position.
-        constexpr double maxAlt    = 85.0;
-        constexpr double maxAbsDec = 80.0;
-        double sinMin = std::sin(minAlt * dms::DegToRad);
-        double sinMax = std::sin(maxAlt * dms::DegToRad);
+        const bool useHorizon = artificialHorizonCheck->isChecked();
+        ArtificialHorizon const *horizon = nullptr;
+        if (useHorizon && data->skyComposite() && data->skyComposite()->artificialHorizon())
+        {
+            horizon = &data->skyComposite()->artificialHorizon()->getHorizon();
+        }
 
         const bool snap = alignTypeBox->currentIndex() != OBJECT_HALTON_SEQUENCE;
-        QSet<const SkyObject *> usedObjects;
-        struct Point
+
+        auto lookupObject = [this](double ra, double dec)
         {
-            QString ra, dec, name;
+            return getWizardAlignObject(ra, dec);
         };
-        QVector<Point> newPoints;
-
-        // Iterate through the Halton sequence until we have enough points.
-        // Use a generous upper bound to handle sparse catalogues at high latitudes.
-        const int maxCandidates = qMax(points * 10, 200);
-        for (int i = 1; i <= maxCandidates && newPoints.size() < points; i++)
+        auto updateCoords = [data](SkyObject * o)
         {
-            double az  = halton(i, 2) * 360.0;
-            double alt = std::asin(sinMin + halton(i, 3) * (sinMax - sinMin)) / dms::DegToRad;
+            o->updateCoords(data->updateNum(), true, data->geo()->lat(), data->lst(), false);
+        };
 
-            SkyPoint sp;
-            sp.setAlt(alt);
-            sp.setAz(az);
-            sp.HorizontalToEquatorial(data->lst(), data->geo()->lat());
-
-            double ra  = sp.ra().Hours();
-            double dec = sp.dec().Degrees();
-            if (std::abs(dec) > maxAbsDec)
-                continue;
-
-            QString ra_report, dec_report, name;
-
-            if (snap)
-            {
-                const SkyObject *obj = getWizardAlignObject(ra * 15.0, dec);
-                if (!obj)
-                    continue;
-                if (usedObjects.contains(obj))
-                    continue;
-                usedObjects.insert(obj);
-                SkyObject *o = obj->clone();
-                o->updateCoords(data->updateNum(), true, data->geo()->lat(), data->lst(), false);
-                getFormattedCoords(o->ra0().Hours(), o->dec0().Degrees(), ra_report, dec_report);
-                name = o->longname();
-                delete o;
-            }
-            else
-            {
-                getFormattedCoords(ra, dec, ra_report, dec_report);
-                name = i18n("Sky Point");
-            }
-
-            newPoints.append({ra_report, dec_report, name});
-        }
+        QVector<AlignmentPoint> newPoints = generateHaltonPoints(
+                                                points,
+                                                minAlt,
+                                                85.0,
+                                                80.0,
+                                                *data->lst(),
+                                                *data->geo()->lat(),
+                                                horizon,
+                                                snap,
+                                                lookupObject,
+                                                updateCoords
+                                            );
 
         if (newPoints.size() < points)
             Q_EMIT newLog(i18n("Warning: only %1 of %2 requested alignment points could be placed.",
                                newPoints.size(), points));
 
         // Determine start point for sorting: last existing row, or telescope if table is empty.
-        SkyPoint sortStart = telescopeCoord;
+        SkyPoint sortStart = m_AlignInstance->telescopeCoordinates();
         int lastExistingRow = alignTable->rowCount() - 1;
         if (lastExistingRow >= 0)
         {
@@ -851,34 +902,21 @@ void MountModel::calculateAZPointsForDEC(dms dec, dms alt, dms &AZEast, dms &AZW
     AZWest.setRadians(2.0 * dms::PI - AZRad);
 }
 
-double MountModel::halton(int index, int base)
-{
-    double result = 0;
-    double f      = 1.0 / base;
-    int i         = index;
-    while (i > 0)
-    {
-        result += f * (i % base);
-        i /= base;
-        f /= base;
-    }
-    return result;
-}
-
 const SkyObject *MountModel::getWizardAlignObject(double ra, double dec)
 {
     double maxSearch = 5.0;
+    SkyPoint searchPoint{dms(ra), dms(dec)};
     switch (alignTypeBox->currentIndex())
     {
         case OBJECT_ANY_OBJECT:
-            return KStarsData::Instance()->skyComposite()->objectNearest(new SkyPoint(dms(ra), dms(dec)), maxSearch);
+            return KStarsData::Instance()->skyComposite()->objectNearest(&searchPoint, maxSearch);
         case OBJECT_FIXED_DEC:
         case OBJECT_FIXED_GRID:
         case OBJECT_HALTON_SEQUENCE:
             return nullptr;
 
         case OBJECT_ANY_STAR:
-            return KStarsData::Instance()->skyComposite()->starNearest(new SkyPoint(dms(ra), dms(dec)), maxSearch);
+            return KStarsData::Instance()->skyComposite()->starNearest(&searchPoint, maxSearch);
     }
 
     //If they want named stars, then try to search for and return the closest Align Star to the requested location
@@ -903,7 +941,7 @@ const SkyObject *MountModel::getWizardAlignObject(double ra, double dec)
         }
     }
     if (index == -1)
-        return KStarsData::Instance()->skyComposite()->starNearest(new SkyPoint(dms(ra), dms(dec)), maxSearch);
+        return KStarsData::Instance()->skyComposite()->starNearest(&searchPoint, maxSearch);
     return alignStars.value(index);
 }
 
@@ -1006,17 +1044,21 @@ void MountModel::moveAlignPoint(int logicalIndex, int oldVisualIndex, int newVis
 {
     Q_UNUSED(logicalIndex)
 
-    for (int i = 0; i < alignTable->columnCount(); i++)
-    {
-        QTableWidgetItem *oldItem = alignTable->takeItem(oldVisualIndex, i);
-        QTableWidgetItem *newItem = alignTable->takeItem(newVisualIndex, i);
-
-        alignTable->setItem(newVisualIndex, i, oldItem);
-        alignTable->setItem(oldVisualIndex, i, newItem);
-    }
+    // The drag only moved the section in the header: put it back, so the rows stay in their logical order
     alignTable->verticalHeader()->blockSignals(true);
     alignTable->verticalHeader()->moveSection(newVisualIndex, oldVisualIndex);
     alignTable->verticalHeader()->blockSignals(false);
+
+    // The points already visited, and the one being solved, keep their places: the run carries on from
+    // currentAlignmentPoint, so a point moved before it would be skipped
+    const int firstMovableRow = m_IsRunning ? currentAlignmentPoint + 1 : currentAlignmentPoint;
+    if (std::min(oldVisualIndex, newVisualIndex) < firstMovableRow)
+    {
+        Q_EMIT newLog(i18n("Alignment points already visited, or being solved, cannot be moved."));
+        return;
+    }
+
+    swapAlignPoints(oldVisualIndex, newVisualIndex);
 
     if (previewShowing)
         updatePreviewAlignPoints();
@@ -1090,6 +1132,7 @@ void MountModel::resetAlignmentProcedure()
     m_IsRunning     = false;
     currentAlignmentPoint = 0;
     Q_EMIT aborted();
+    Q_EMIT progressUpdated({{"isRunning", false}, {"currentAlignmentPoint", 0}, {"points", getAlignmentPointsList()}});
 }
 
 bool MountModel::alignmentPointsAreBad()
@@ -1185,6 +1228,7 @@ void MountModel::startStopAlignmentProcedure()
             m_IsRunning = true;
             saveAndOverrideSolverSettings();
             Q_EMIT newLog(i18n("The Mount Model Tool is Starting."));
+            Q_EMIT progressUpdated({{"isRunning", true}, {"currentAlignmentPoint", currentAlignmentPoint}, {"points", getAlignmentPointsList()}});
             startAlignmentPoint();
         }
     }
@@ -1252,6 +1296,7 @@ void MountModel::finishAlignmentPoint(bool solverSucceeded)
 
         if (currentAlignmentPoint < alignTable->rowCount())
         {
+            Q_EMIT progressUpdated({{"isRunning", true}, {"currentAlignmentPoint", currentAlignmentPoint}, {"points", getAlignmentPointsList()}});
             startAlignmentPoint();
         }
         else
@@ -1262,19 +1307,18 @@ void MountModel::finishAlignmentPoint(bool solverSucceeded)
                 QIcon::fromTheme("media-playback-start"));
             Q_EMIT newLog(i18n("The Mount Model Tool is Finished."));
             currentAlignmentPoint = 0;
+            Q_EMIT progressUpdated({{"isRunning", false}, {"currentAlignmentPoint", 0}, {"points", getAlignmentPointsList()}});
         }
     }
 }
 
 void MountModel::saveAndOverrideSolverSettings()
 {
-    m_savedUsePosition = Options::astrometryUsePosition();
-    m_savedUseScale    = Options::astrometryUseImageScale();
     m_savedGotoMode    = static_cast<int>(m_AlignInstance->currentGOTOMode());
     m_solverSettingsSaved = true;
 
-    Options::setAstrometryUsePosition(false);
-    Options::setAstrometryUseImageScale(false);
+    // The position and scale hints are kept. Before a pointing model exists the mount position may be far off,
+    // but when a solve fails Align retries without the hints.
 
     // Only override the goto mode if it is not already GOTO_NOTHING (report-only run)
     if (m_AlignInstance->currentGOTOMode() != Align::GOTO_NOTHING)
@@ -1285,15 +1329,13 @@ void MountModel::saveAndOverrideSolverSettings()
     // first solve, which is wrong for an independent mount model run.
     m_AlignInstance->setTargetPositionAngle(std::numeric_limits<double>::quiet_NaN());
 
-    emit newLog(i18n("Mount model: forcing blind solve and sync for each alignment point."));
+    emit newLog(i18n("Mount model: syncing the mount for each alignment point."));
 }
 
 void MountModel::restoreSolverSettings()
 {
     if (!m_solverSettingsSaved)
         return;
-    Options::setAstrometryUsePosition(m_savedUsePosition);
-    Options::setAstrometryUseImageScale(m_savedUseScale);
     m_AlignInstance->setSolverAction(static_cast<int>(m_savedGotoMode));
     m_solverSettingsSaved = false;
 }
@@ -1313,6 +1355,86 @@ void MountModel::setAlignStatus(Ekos::AlignState state)
             break;
         default:
             break;
+    }
+}
+
+QVariantList MountModel::getAlignmentPointsList()
+{
+    QVariantList points;
+
+    for (int i = 0; i < alignTable->rowCount(); i++)
+    {
+        QTableWidgetItem *raCell      = alignTable->item(i, 0);
+        QTableWidgetItem *deCell      = alignTable->item(i, 1);
+        QTableWidgetItem *objNameCell = alignTable->item(i, 2);
+
+        if (!raCell || !deCell || !objNameCell)
+            continue;
+
+        QVariantMap point;
+        point["ra"]   = raCell->text();
+        point["dec"]  = deCell->text();
+        point["name"] = objNameCell->text();
+        points.append(point);
+    }
+
+    return points;
+}
+
+QVariantMap MountModel::getAllSettings()
+{
+    QVariantMap settings;
+
+    settings["points"] = getAlignmentPointsList();
+    settings["minAltitude"] = minAltBox->value();
+    settings["numPoints"] = alignPtNum->value();
+    settings["isRunning"] = m_IsRunning;
+    settings["currentAlignmentPoint"] = currentAlignmentPoint;
+
+    return settings;
+}
+
+void MountModel::setAllSettings(const QVariantMap &settings)
+{
+    if (settings.contains("minAltitude"))
+        minAltBox->setValue(settings["minAltitude"].toInt());
+    if (settings.contains("numPoints"))
+        alignPtNum->setValue(settings["numPoints"].toInt());
+
+    if (settings.contains("points"))
+    {
+        alignTable->setRowCount(0);
+
+        const QVariantList points = settings["points"].toList();
+        for (const auto &pointVar : points)
+        {
+            const QVariantMap point = pointVar.toMap();
+
+            int currentRow = alignTable->rowCount();
+            alignTable->insertRow(currentRow);
+
+            QTableWidgetItem *RAReport = new QTableWidgetItem();
+            RAReport->setText(point["ra"].toString());
+            RAReport->setTextAlignment(Qt::AlignHCenter);
+            alignTable->setItem(currentRow, 0, RAReport);
+
+            QTableWidgetItem *DECReport = new QTableWidgetItem();
+            DECReport->setText(point["dec"].toString());
+            DECReport->setTextAlignment(Qt::AlignHCenter);
+            alignTable->setItem(currentRow, 1, DECReport);
+
+            QTableWidgetItem *ObjNameReport = new QTableWidgetItem();
+            ObjNameReport->setText(point["name"].toString());
+            ObjNameReport->setTextAlignment(Qt::AlignHCenter);
+            alignTable->setItem(currentRow, 2, ObjNameReport);
+
+            QTableWidgetItem *disabledBox = new QTableWidgetItem();
+            disabledBox->setFlags(Qt::ItemIsSelectable);
+            alignTable->setItem(currentRow, 3, disabledBox);
+        }
+
+        if (previewShowing)
+            updatePreviewAlignPoints();
     }
 }
 }

@@ -11,6 +11,11 @@
 
 #include <QDialog>
 #include <QKeyEvent>
+#include <QList>
+#include <QPair>
+#include <QVector>
+
+#include <optional>
 
 class QTimer;
 class QComboBox;
@@ -43,6 +48,54 @@ class FindDialog : public QDialog
 {
         Q_OBJECT
     public:
+        /** @short Object type categories available in the FindDialog filter dropdown. */
+        enum FilterCategory
+        {
+            FilterAny = 0,
+            FilterStars,
+            FilterSolarSystem,
+            FilterOpenClusters,
+            FilterGlobularClusters,
+            FilterGaseousNebulae,
+            FilterPlanetaryNebulae,
+            FilterSupernovaRemnants,
+            FilterGalaxies,
+            FilterGalaxyClusters,
+            FilterDarkNebulae,
+            FilterAsterisms,
+            FilterQuasars,
+            FilterMultipleStars,
+            FilterRadioSources,
+            FilterComets,
+            FilterAsteroids,
+            FilterConstellations,
+            FilterSupernovae,
+            FilterSatellites,
+            FilterUnknownType
+        };
+
+        /** @short Shared descriptor for an object-type filter category in FindDialog and SkyObjectSearchAdapter. */
+        struct FilterCategoryEntry
+        {
+            FilterCategory category;
+            QString label;
+            QList<SkyObject::TYPE> types;
+            bool catalogBacked;
+        };
+
+        /** @return the ordered category list shared between FindDialog and SkyObjectSearchAdapter. */
+        static QList<FilterCategoryEntry> filterCategories();
+
+        /** @return the descriptor for @p category, or std::nullopt if unknown. */
+        static std::optional<FilterCategoryEntry> filterCategoryEntry(FilterCategory category);
+
+        /** @return loaded sky objects matching @p category across SkyMapComposite lists. */
+        static QVector<QPair<QString, const SkyObject *>> objectsForCategory(FilterCategory category);
+
+        /** @short Loads matching catalog objects from @p dbManager into CatalogsComponent for browsing/filtering. */
+        static void loadCatalogObjectsForTypes(CatalogsDB::DBManager &dbManager, const QList<SkyObject::TYPE> &types,
+                                               const QString &searchText = QString());
+
         static FindDialog *Instance();
 
         /**
@@ -153,6 +206,9 @@ class FindDialog : public QDialog
         /** @short Finishes the processing towards closing the dialog initiated by slotOk() or slotResolve() */
         void finishProcessing(SkyObject *selObj = nullptr, bool resolve = true);
 
+        /** @short @return the active FilterCategory from the FilterType combo box. */
+        FilterCategory currentFilterCategory() const;
+
         /** @short pre-filter the list of objects according to the selected object type. */
         void filterByType();
 
@@ -172,4 +228,6 @@ class FindDialog : public QDialog
 
         // DSO Database
         CatalogsDB::DBManager m_dbManager; // runs in this thread
+
+        friend class TestFindDialog;
 };

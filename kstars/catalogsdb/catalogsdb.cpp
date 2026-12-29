@@ -9,6 +9,7 @@
 #include <QSqlDriver>
 #include <QSqlRecord>
 #include <QMutexLocker>
+#include <QLocale>
 #include <QTemporaryDir>
 #include <qsqldatabase.h>
 #include "cachingdms.h"
@@ -174,10 +175,13 @@ DBManager::DBManager(const QString &filename) : m_db_file(filename)
     m_q_obj_by_trixel_null_mag = make_query(m_db, SqlStatements::dso_by_trixel_null_mag, false);
     m_q_obj_by_name       = make_query(m_db, SqlStatements::dso_by_name, true);
     m_q_obj_by_name_exact = make_query(m_db, SqlStatements::dso_by_name_exact, true);
+    m_q_obj_by_name_and_type =
+        make_query(m_db, SqlStatements::dso_by_name_and_type, true);
     m_q_obj_by_lim        = make_query(m_db, SqlStatements::dso_by_lim, true);
     m_q_obj_by_maglim     = make_query(m_db, SqlStatements::dso_by_maglim, true);
     m_q_obj_by_maglim_and_type =
         make_query(m_db, SqlStatements::dso_by_maglim_and_type, true);
+    m_q_obj_by_type = make_query(m_db, SqlStatements::dso_by_type, true);
     m_q_obj_by_oid = make_query(m_db, SqlStatements::dso_by_oid, true);
 };
 
@@ -539,6 +543,21 @@ CatalogObjectList DBManager::find_objects_by_name(const int catalog_id,
     return fetch_objects(query);
 }
 
+CatalogObjectList DBManager::find_objects_by_name_and_type(const QString &name,
+        SkyObject::TYPE type,
+        const int limit)
+{
+    QMutexLocker _{ &m_mutex };
+    if (limit == 0)
+        return CatalogObjectList();
+
+    m_q_obj_by_name_and_type.bindValue(":name", name);
+    m_q_obj_by_name_and_type.bindValue(":type", static_cast<int>(type));
+    m_q_obj_by_name_and_type.bindValue(":limit", limit);
+
+    return fetch_objects(m_q_obj_by_name_and_type);
+}
+
 std::pair<bool, CatalogObject> DBManager::read_first_object(QSqlQuery &query) const
 {
     if (!query.exec() || !query.first())
@@ -597,6 +616,18 @@ CatalogObjectList DBManager::get_objects(SkyObject::TYPE type, float maglim, int
     m_q_obj_by_maglim_and_type.bindValue(":maglim", maglim);
 
     return fetch_objects(m_q_obj_by_maglim_and_type);
+}
+
+CatalogObjectList DBManager::get_objects_by_type(SkyObject::TYPE type, int limit)
+{
+    QMutexLocker _{ &m_mutex };
+    if (limit == 0)
+        return CatalogObjectList();
+
+    m_q_obj_by_type.bindValue(":type", static_cast<int>(type));
+    m_q_obj_by_type.bindValue(":limit", limit);
+
+    return fetch_objects(m_q_obj_by_type);
 }
 
 CatalogObjectList DBManager::get_objects_in_catalog(SkyObject::TYPE type,
@@ -980,6 +1011,13 @@ int DBManager::find_suitable_catalog_id()
 
     return std::max(CatalogsDB::custom_cat_min_id,
                     (element == cats.cend() ? cats.back().id : element->id) + 1);
+}
+
+QString CatalogsDB::format_flux(const float flux)
+{
+    const int precision = (std::abs(flux) < 1.0f) ? 3 : 1;
+    return i18nc("integrated flux value", "%1 %2", QLocale().toString(flux, 'f', precision),
+                 flux_unit);
 }
 
 QString CatalogsDB::dso_db_path()

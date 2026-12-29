@@ -26,6 +26,7 @@
 #include "fitsviewer/fitsview.h"
 #include "indi/clientmanager.h"
 #include "indi/driverinfo.h"
+#include "ksmessagebox.h"
 #include "ksnotification.h"
 #include "kspaths.h"
 #include "kstars.h"
@@ -37,6 +38,8 @@
 
 #include <ekos_align_debug.h>
 
+#define ALIGN_CAPTURE_TIMEOUT_THRESHOLD 30000
+
 namespace Ekos
 {
 
@@ -44,6 +47,14 @@ using PAA = PolarAlignmentAssistant;
 
 bool Align::captureAndSolve(bool initialCall)
 {
+    if (initialCall)
+    {
+        m_FailReason = AlignFailReason::None;
+        m_Attempts.clear();
+        m_FailedImageStats.reset();
+        m_PahSolveFailed = false;
+    }
+
     // Set target to current telescope position, if no object is selected yet.
     if (m_TargetCoord.ra().degree() < 0) // see default constructor skypoint()
     {
@@ -52,7 +63,7 @@ bool Align::captureAndSolve(bool initialCall)
             appendLogText(i18n("Mount coordinates are invalid. Check mount connection and try again."));
             KSNotification::event(QLatin1String("AlignFailed"), i18n("Astrometry alignment failed"), KSNotification::Align,
                                   KSNotification::Alert);
-            return false;
+            return failCaptureAndSolve(AlignFailReason::NoMountCoords);
         }
 
         m_TargetCoord = m_TelescopeCoord;
@@ -61,7 +72,11 @@ bool Align::captureAndSolve(bool initialCall)
     }
 
     if (initialCall)
+    {
         m_DestinationCoord = m_TargetCoord;
+        resetBlindSolving();
+        resetBusyWait();
+    }
 
     qCDebug(KSTARS_EKOS_ALIGN) << "Capture&Solve - Target RA:" <<  m_TargetCoord.ra().toHMSString(true)
                                << " DE:" << m_TargetCoord.dec().toDMSString(true);
@@ -69,11 +84,12 @@ bool Align::captureAndSolve(bool initialCall)
                                << " DE:" << m_DestinationCoord.dec().toDMSString(true);
     m_RemoteAlignTimer.stop();
     m_CaptureTimer.stop();
+    m_CaptureRetryPending = false;
 
     if (m_Camera == nullptr)
     {
         appendLogText(i18n("Error: No camera detected."));
-        return false;
+        return failCaptureAndSolve(AlignFailReason::NoCamera);
     }
 
     if (m_Camera->isConnected() == false)
@@ -81,7 +97,7 @@ bool Align::captureAndSolve(bool initialCall)
         appendLogText(i18n("Error: lost connection to camera."));
         KSNotification::event(QLatin1String("AlignFailed"), i18n("Astrometry alignment failed"), KSNotification::Align,
                               KSNotification::Alert);
-        return false;
+        return failCaptureAndSolve(AlignFailReason::CameraDisconnected);
     }
 
     if (m_Camera->isBLOBEnabled() == false)
@@ -89,25 +105,44 @@ bool Align::captureAndSolve(bool initialCall)
         m_Camera->setBLOBEnabled(true);
     }
 
-    if (m_FocalLength == -1 || m_Aperture == -1)
+    // A value of 0 is as unusable as a missing value
+    if (m_FocalLength <= 0 || m_Aperture <= 0)
     {
-        KSNotification::error(
-            i18n("Telescope aperture and focal length are missing. Please check your optical train settings and try again."));
-        return false;
+        const QString message =
+            i18n("Telescope aperture and focal length are missing. Please check your optical train settings and try again.");
+        appendLogText(message);
+        KSNotification::error(message);
+        return failCaptureAndSolve(AlignFailReason::MissingOptics);
     }
 
-    if (m_CameraPixelWidth == -1 || m_CameraPixelHeight == -1)
+    if (m_CameraPixelWidth <= 0 || m_CameraPixelHeight <= 0)
     {
-        KSNotification::error(i18n("Camera pixel size is missing. Please check your driver settings and try again."));
-        return false;
+        const QString message = i18n("Camera pixel size is missing. Please check your driver settings and try again.");
+        appendLogText(message);
+        KSNotification::error(message);
+        return failCaptureAndSolve(AlignFailReason::MissingPixelSize);
     }
+
+    // A parked mount can neither sync nor slew. Check before capturing instead of failing after the solve.
+    if (m_Mount && m_Mount->isParked() && m_CurrentGotoMode != GOTO_NOTHING && matchPAHStage(PAA::PAH_IDLE))
+    {
+        appendLogText(i18n("Error: the mount is parked. Unpark the mount, or select Nothing as the solver action."));
+        return failCaptureAndSolve(AlignFailReason::MountParked);
+    }
+
+    // Without tracking the stars trail and the mount drifts from the solved position. Only a warning: Align does
+    // not switch tracking on by itself. The polar alignment does, before its first capture.
+    if (initialCall && !m_SolveFromFile && m_Mount && m_Mount->isConnected() && matchPAHStage(PAA::PAH_IDLE)
+            && m_Mount->status() == ISD::Mount::MOUNT_IDLE)
+        appendLogText(
+            i18n("Warning: the mount is not tracking. Stars trail in long exposures, and the mount drifts away from the solved position."));
 
     if (m_FilterWheel != nullptr)
     {
         if (m_FilterWheel->isConnected() == false)
         {
             appendLogText(i18n("Error: lost connection to filter wheel."));
-            return false;
+            return failCaptureAndSolve(AlignFailReason::FilterWheelDisconnected);
         }
 
         int targetPosition = alignFilter->currentIndex() + 1;
@@ -124,17 +159,28 @@ bool Align::captureAndSolve(bool initialCall)
     auto clientManager = m_Camera->getDriverInfo()->getClientManager();
     if (clientManager && clientManager->getBLOBMode(m_Camera->getDeviceName().toLatin1().constData(), "CCD1") == B_NEVER)
     {
-        if (KMessageBox::warningContinueCancel(
-                    nullptr, i18n("Image transfer is disabled for this camera. Would you like to enable it?")) ==
-                KMessageBox::Continue)
+        // Ask without blocking: a modal dialog would stall an unattended session. Align fails now and starts
+        // again if the user enables image transfer. Clients get the camera_enable_blob diagnosis item.
+        appendLogText(i18n("Error: image transfer is disabled for camera %1.", m_Camera->getDeviceName()));
+        connect(KSMessageBox::Instance(), &KSMessageBox::accepted, this, [this]()
         {
-            clientManager->setBLOBMode(B_ONLY, m_Camera->getDeviceName().toLatin1().constData(), "CCD1");
-            clientManager->setBLOBMode(B_ONLY, m_Camera->getDeviceName().toLatin1().constData(), "CCD2");
-        }
-        else
+            KSMessageBox::Instance()->disconnect(this);
+            if (!m_Camera)
+                return;
+            auto manager = m_Camera->getDriverInfo()->getClientManager();
+            if (manager)
+            {
+                manager->setBLOBMode(B_ONLY, m_Camera->getDeviceName().toLatin1().constData(), "CCD1");
+                manager->setBLOBMode(B_ONLY, m_Camera->getDeviceName().toLatin1().constData(), "CCD2");
+            }
+            captureAndSolve();
+        });
+        connect(KSMessageBox::Instance(), &KSMessageBox::rejected, this, [this]()
         {
-            return false;
-        }
+            KSMessageBox::Instance()->disconnect(this);
+        });
+        KSMessageBox::Instance()->questionYesNo(i18n("Image transfer is disabled for this camera. Would you like to enable it?"));
+        return failCaptureAndSolve(AlignFailReason::BlobDisabled);
     }
 
     // Check dustcap status before proceeding with capture
@@ -157,12 +203,13 @@ bool Align::captureAndSolve(bool initialCall)
 
     auto targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
 
+    // An autofocus run can take many minutes with long exposures
     if (m_FocusState >= FOCUS_PROGRESS)
     {
         appendLogText(i18n("Cannot capture while focus module is busy. Retrying in %1 seconds...",
                            CAPTURE_RETRY_DELAY / 1000));
-        m_CaptureTimer.start(CAPTURE_RETRY_DELAY);
-        return true;
+        return waitForBusyDevice(CAPTURE_RETRY_DELAY, MAXIMUM_FOCUS_WAIT, AlignFailReason::BusyTimeout,
+                                 i18n("Error: the focus module is still busy after %1 minutes.", MAXIMUM_FOCUS_WAIT / 60));
     }
 
     if (targetChip->isCapturing())
@@ -178,19 +225,21 @@ bool Align::captureAndSolve(bool initialCall)
         return true;
     }
 
+    // A slaved dome can take minutes to swing round, e.g. after a meridian flip
     if (m_Dome && m_Dome->isMoving())
     {
         qCWarning(KSTARS_EKOS_ALIGN) << "Cannot capture while dome is in motion. Retrying in" <<  CAPTURE_RETRY_DELAY / 1000 <<
                                         "seconds...";
-        m_CaptureTimer.start(CAPTURE_RETRY_DELAY);
-        return true;
+        return waitForBusyDevice(CAPTURE_RETRY_DELAY, Options::captureOperationsTimeout(), AlignFailReason::BusyTimeout,
+                                 i18n("Error: dome %1 is still moving after %2 seconds.", m_Dome->getDeviceName(),
+                                      Options::captureOperationsTimeout()));
     }
 
     // Let rotate the camera BEFORE taking a capture in [Capture & Solve]
     if (!m_SolveFromFile && m_Rotator && m_Rotator->absoluteAngleState() == IPS_BUSY)
     {
         int TimeOut = CAPTURE_ROTATOR_DELAY;
-        switch (m_CaptureTimeoutCounter)
+        switch (m_RotatorWaitCounter)
         {
             case 0:
             {
@@ -201,7 +250,6 @@ bool Align::captureAndSolve(bool initialCall)
                     m_estimateRotatorTimeFrame = true;
                     appendLogText(i18n("Cannot capture while rotator is busy: Time delay estimate started..."));
                 }
-                m_CaptureTimer.start(TimeOut);
                 break;
             }
             case 1:
@@ -211,19 +259,50 @@ bool Align::captureAndSolve(bool initialCall)
             }
             default:
             {
-                TimeOut *= m_CaptureTimeoutCounter;
+                TimeOut *= m_RotatorWaitCounter;
                 TimeOut = std::min(TimeOut, 60000);
                 m_estimateRotatorTimeFrame = false;
                 appendLogText(i18n("Cannot capture while rotator is busy: Retrying in %1 seconds...", TimeOut / 1000));
-                m_CaptureTimer.start(TimeOut);
             }
         }
-        return true;
+        if (m_RotatorWaitCounter < UINT8_MAX)
+            m_RotatorWaitCounter++;
+        return waitForBusyDevice(TimeOut, Options::captureOperationsTimeout(), AlignFailReason::RotatorTimeout,
+                                 i18n("Error: rotator %1 is still turning after %2 seconds.", m_Rotator->getDeviceName(),
+                                      Options::captureOperationsTimeout()));
     }
 
     m_AlignView->setBaseSize(alignWidget->size());
     m_AlignView->setProperty("suspended", (solverModeButtonGroup->checkedId() == SOLVER_LOCAL
                                            && alignDarkFrame->isChecked()));
+
+    // Optimization: If we have a valid PA from a previous solve and mount hasn't moved,
+    // rotate before capturing instead of capture→solve→rotate→capture→solve.
+    if (!m_SolveFromFile && std::isnan(m_TargetPositionAngle) == false && m_PreviousPAValid
+            && Options::astrometryUseRotator())
+    {
+        // Only for automatic rotator (not manual rotator) for safety
+        if (m_Rotator != nullptr && m_Rotator->isConnected())
+        {
+            double paDiffArcmin = std::abs(KSUtils::rangePA(currentRotatorPA - m_TargetPositionAngle)) * 60;
+
+            if (paDiffArcmin > Options::astrometryRotatorThreshold())
+            {
+                m_PreviousPAError = std::abs(KSUtils::rangePA(currentRotatorPA - m_TargetPositionAngle));
+                Q_EMIT newRotatorCommand(m_TargetPositionAngle);
+                appendLogText(i18n("Setting camera position angle to %1 degrees (using cached PA from previous solve)...",
+                                   m_TargetPositionAngle));
+                setState(ALIGN_ROTATING);
+                Q_EMIT newStatus(state);
+                m_RotatorTimer.start();
+                QTimer::singleShot(1000, this, &Align::checkRotatorTimeout);
+                // Mark PA as no longer valid (we're rotating, will re-validate after next solve)
+                m_PreviousPAValid = false;
+                m_RotateBeforeSolve = true;
+                return true;
+            }
+        }
+    }
 
     connect(m_Camera, &ISD::Camera::newImage, this, &Ekos::Align::processData);
     connect(m_Camera, &ISD::Camera::newExposureValue, this, &Ekos::Align::checkCameraExposureProgress);
@@ -244,7 +323,7 @@ bool Align::captureAndSolve(bool initialCall)
                 if (QString(activeCCD->text) != m_Camera->getDeviceName())
                 {
                     activeCCD->setText(m_Camera->getDeviceName().toLatin1().constData());
-                    m_RemoteParserDevice->getClientManager()->sendNewProperty(activeDevices);
+                    m_RemoteParserDevice->sendNewProperty(activeDevices);
                 }
             }
 
@@ -261,11 +340,15 @@ bool Align::captureAndSolve(bool initialCall)
         dir.remove(dirFile);
 
     prepareCapture(targetChip);
+    resetBusyWait();
 
+    double captureExposure = seqExpose;
     if (matchPAHStage(PAA::PAH_REFRESH))
-        targetChip->capture(m_PolarAlignmentAssistant->getPAHExposureDuration());
-    else
-        targetChip->capture(seqExpose);
+        captureExposure = m_PolarAlignmentAssistant->getPAHExposureDuration();
+    targetChip->capture(captureExposure);
+
+    // Start capture timeout: exposure + 30s threshold
+    m_CaptureTimer.start(captureExposure * 1000 + ALIGN_CAPTURE_TIMEOUT_THRESHOLD);
 
     solveB->setEnabled(false);
     loadSlewB->setEnabled(false);
@@ -345,8 +428,22 @@ void Align::processData(const QSharedPointer<FITSData> &data)
     if (chip.isValid() && chip.toInt() == ISD::CameraChip::GUIDE_CCD)
         return;
 
+    // Stop the capture timeout timer since we got the image. The camera works again, so earlier driver restarts no
+    // longer count toward giving up.
+    m_CaptureTimer.stop();
+    m_CaptureTimeoutCounter = 0;
+    m_DeviceRestartCounter = 0;
+
+    // disconnect() with a null sender is a safe Qt no-op, so these calls are safe
+    // even if m_Camera has been set to nullptr already.
     disconnect(m_Camera, &ISD::Camera::newImage, this, &Ekos::Align::processData);
     disconnect(m_Camera, &ISD::Camera::newExposureValue, this, &Ekos::Align::checkCameraExposureProgress);
+
+    // Guard against m_Camera being null: if the driver was removed/restarted the
+    // newImage signal may have been already queued when m_Camera was set to nullptr.
+    // getChip() on a null pointer would cause SIGSEGV at the primaryChip offset.
+    if (!m_Camera)
+        return;
 
     if (data)
     {
@@ -468,8 +565,6 @@ void Align::startSolving()
 
     if (solverModeButtonGroup->checkedId() == SOLVER_LOCAL)
     {
-        QString filenameToUse = "";
-
         if(Options::solverType() != SSolver::SOLVER_ASTAP
                 && Options::solverType() != SSolver::SOLVER_WATNEYASTROMETRY)
         {
@@ -502,45 +597,23 @@ void Align::startSolving()
         if (!m_ImageData)
             m_ImageData = m_AlignView->imageData();
 
-        SSolver::Parameters params;
-        try
-        {
-            params = m_StellarSolverProfiles.at(Options::solveOptionsProfile());
-        }
-        catch (std::out_of_range const &)
-        {
-            params = m_StellarSolverProfiles[0];
-        }
+        SSolver::Parameters params = selectedSolverProfile();
 
         params.partition = Options::stellarSolverPartition();
         params.threshold_bg_multiple = m_dynamicThreshold;
         if (m_dynamicThreshold == 1 && Options::astrometryDynamicThreshold())
             params.convFilterType = CONV_DEFAULT;
 
+        // External solvers need the image in a file, SolverUtils writes and removes it
         m_Solver.reset(new SolverUtils(params, Options::astrometryTimeout()));
 
-        const SSolver::SolverType type = static_cast<SSolver::SolverType>(Options::solverType());
-        if(type == SSolver::SOLVER_LOCALASTROMETRY || type == SSolver::SOLVER_ASTAP || type == SSolver::SOLVER_WATNEYASTROMETRY)
-        {
-            QString filename = QDir::tempPath() + QString("/solver%1.fits").arg(QUuid::createUuid().toString().remove(
-                                   QRegularExpression("[-{}]")));
-            m_AlignView->saveImage(filename);
-            filenameToUse = filename;
-        }
-
-        if(type == SSolver::SOLVER_ONLINEASTROMETRY )
-        {
-            QString filename = QDir::tempPath() + QString("/solver%1.fits").arg(QUuid::createUuid().toString().remove(
-                                   QRegularExpression("[-{}]")));
-            m_AlignView->saveImage(filename);
-            filenameToUse = filename;
-        }
-
+        m_CurrentBlindPass.clear();
         bool useImageScale = Options::astrometryUseImageScale();
         if (useBlindScale == BLIND_ENGAGNED)
         {
             useImageScale = false;
             useBlindScale = BLIND_USED;
+            m_CurrentBlindPass = QStringLiteral("scale");
             appendLogText(i18n("Solving with blind image scale..."));
         }
 
@@ -549,12 +622,23 @@ void Align::startSolving()
         {
             useImagePosition = false;
             useBlindPosition = BLIND_USED;
+            m_CurrentBlindPass = QStringLiteral("position");
             appendLogText(i18n("Solving with blind image position..."));
+        }
+
+        if (useBlindScaleAndPosition == BLIND_ENGAGNED)
+        {
+            useImageScale = false;
+            useImagePosition = false;
+            useBlindScaleAndPosition = BLIND_USED;
+            m_CurrentBlindPass = QStringLiteral("scale_position");
+            appendLogText(i18n("Solving with blind image scale and position..."));
         }
 
         if (useBlindDynamicThreshold == BLIND_ENGAGNED)
         {
             useBlindDynamicThreshold = BLIND_USED;
+            m_CurrentBlindPass = QStringLiteral("dynamic_threshold");
             appendLogText(i18n("Solving with blind dynamic threshold..."));
         }
 
@@ -567,7 +651,7 @@ void Align::startSolving()
             {
                 m_UsedScale = true;
                 m_ScaleUsed = solution.pixscale;
-                m_Solver->useScale(true, solution.pixscale * 0.8, solution.pixscale * 1.2);
+                m_Solver->useScale(true, solution.pixscale, solution.pixscale);
             }
             else
                 m_Solver->useScale(false, 0, 0);
@@ -603,10 +687,13 @@ void Align::startSolving()
                 m_ScaleUsed = Options::astrometryImageScaleLow();
 
                 SSolver::ScaleUnits units = static_cast<SSolver::ScaleUnits>(Options::astrometryImageScaleUnits());
-                m_Solver->useScale(true, Options::astrometryImageScaleLow() * 0.8, Options::astrometryImageScaleHigh() * 1.2, units);
+                m_Solver->useScale(true, Options::astrometryImageScaleLow(), Options::astrometryImageScaleHigh(), units);
             }
             else
                 m_Solver->useScale(false, 0, 0);
+
+            // Without the scale hint, search field widths around the calculated FOV instead of the profile limits
+            m_Solver->setExpectedFieldWidth(m_FOVWidth / 60.0);
 
             if(useImagePosition)
             {
@@ -621,10 +708,7 @@ void Align::startSolving()
 
         connect(m_Solver.get(), &SolverUtils::done, this, &Align::solverDone, Qt::UniqueConnection);
 
-        if (filenameToUse.isEmpty())
-            m_Solver->runSolver(m_ImageData);
-        else
-            m_Solver->runSolver(filenameToUse);
+        m_Solver->runSolver(m_ImageData);
     }
     else
     {
@@ -651,6 +735,28 @@ void Align::startSolving()
 void Align::solverDone(bool timedOut, bool success, const FITSImage::Solution &solution, double elapsedSeconds)
 {
     disconnect(m_Solver.get(), &SolverUtils::done, this, &Align::solverDone);
+
+    // Keep a record of each solver run for the failure diagnosis
+    AlignAttempt attempt;
+    attempt.timedOut = timedOut;
+    attempt.success = success && !timedOut;
+    attempt.elapsed = elapsedSeconds;
+    attempt.starsFound = m_Solver ? m_Solver->getNumStarsFound() : -1;
+    attempt.usedScale = m_UsedScale;
+    attempt.scaleLow = m_UsedScale ? Options::astrometryImageScaleLow() : 0;
+    attempt.scaleHigh = m_UsedScale ? Options::astrometryImageScaleHigh() : 0;
+    attempt.usedPosition = m_UsedPosition;
+    attempt.ra = m_RAUsed;
+    attempt.dec = m_DECUsed;
+    attempt.blindPass = m_CurrentBlindPass;
+    attempt.dynamicThreshold = m_dynamicThreshold;
+    attempt.profile = selectedSolverProfile().listName;
+    attempt.solverType = static_cast<int>(Options::solverType());
+    attempt.binning = alignBinning->currentIndex() + 1;
+    attempt.exposure = alignExposure->value();
+    attempt.gain = alignGain->isEnabled() ? alignGain->value() : -1;
+    m_Attempts.append(attempt);
+
     if (timedOut || !success)
     {
         if (elapsedSeconds > 0)
@@ -673,7 +779,10 @@ void Align::solverDone(bool timedOut, bool success, const FITSImage::Solution &s
             if (CHECK_PAH(processSolverFailure()))
                 return;
             else
+            {
+                m_PahSolveFailed = true;
                 setState(ALIGN_ABORTED);
+            }
         }
         solverFailed();
         return;
@@ -711,14 +820,6 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
     ISD::CameraChip *targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
     targetChip->getBinning(&binx, &biny);
 
-    if (Options::alignmentLogging())
-    {
-        QString parityString = eastToTheRight ? "neg" : "pos";
-        appendLogText(i18n("Solver RA (%1) DEC (%2) Orientation (%3) Pixel Scale (%4) Parity (%5)", QString::number(ra, 'f', 5),
-                           QString::number(dec, 'f', 5), QString::number(orientation, 'f', 5),
-                           QString::number(pixscale, 'f', 5), parityString));
-    }
-
     if (!m_SolveFromFile &&
             (isEqual(m_FOVWidth, 0) || m_EffectiveFOVPending || std::abs(pixscale - m_FOVPixelScale) > 0.005) &&
             pixscale > 0)
@@ -745,10 +846,25 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
     }
 
     double solverPA = KSUtils::rotationToPositionAngle(orientation);
+
+    if (Options::alignmentLogging())
+    {
+        QString parityString = eastToTheRight ? "neg" : "pos";
+        appendLogText(i18n("Solver RA (%1) DEC (%2) Orientation (%3) Pixel Scale (%4) Parity (%5) PA (%6)",
+                           QString::number(ra, 'f', 5),
+                           QString::number(dec, 'f', 5), QString::number(orientation, 'f', 5),
+                           QString::number(pixscale, 'f', 5), parityString,
+                           QString::number(solverPA, 'f', 5)));
+    }
+
     solverFOV->setCenter(m_AlignCoord);
     solverFOV->setPA(solverPA);
     solverFOV->setImageDisplay(Options::astrometrySolverOverlay());
     sensorFOV->setPA(solverPA);
+
+    // Mark that we have a valid PA from this solve that can be used for rotate-first optimization
+    m_PreviousPAValid = true;
+    m_PAValidPierSide = m_Mount ? m_Mount->pierSide() : ISD::Mount::PIER_UNKNOWN;
 
     PAOut->setText(QString::number(solverPA, 'f', 2));
 
@@ -791,6 +907,7 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
     m_CaptureErrorCounter = 0;
     m_SlewErrorCounter = 0;
     m_CaptureTimeoutCounter = 0;
+    resetBlindSolving();
 
     appendLogText(
         i18n("Solution coordinates: RA (%1) DEC (%2) Telescope Coordinates: RA (%3) DEC (%4) Target Coordinates: RA (%5) DEC (%6)",
@@ -830,6 +947,9 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
                 sRawAngle = absAngle[0].getValue();
                 double OffsetAngle = RotatorUtils::Instance()->calcOffsetAngle(sRawAngle, solverPA);
                 RotatorUtils::Instance()->updateOffset(OffsetAngle);
+                qCDebug(KSTARS_EKOS_ALIGN) << "Updated rotator offset from solver measurement:"
+                                           << "Raw Angle:" << sRawAngle << "Solver PA:" << solverPA
+                                           << "New Offset:" << OffsetAngle;
                 auto reverseStatus = "Unknown";
                 auto reverseProperty = m_Rotator->getSwitch("ROTATOR_REVERSE");
                 if (reverseProperty)
@@ -845,31 +965,77 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
                 if (std::isnan(m_TargetPositionAngle) == false && m_PreviousPAError >= 0)
                 {
                     double newPAError = std::abs(KSUtils::rangePA(solverPA - m_TargetPositionAngle));
+                    qCDebug(KSTARS_EKOS_ALIGN) << "Rotator direction check: Target PA:" << m_TargetPositionAngle
+                                               << "Solver PA:" << solverPA
+                                               << "Previous PA error:" << m_PreviousPAError
+                                               << "New PA error:" << newPAError
+                                               << "Raw angle:" << sRawAngle
+                                               << "Parity retried:" << m_RotatorParityRetried;
                     if (newPAError > m_PreviousPAError + 0.5)
                     {
+                        // First wrong-direction detection: try correcting via the software-only
+                        // per-train parity flag. We never touch the driver's ROTATOR_REVERSE
+                        // switch — that would depend on trusting this specific driver's
+                        // implementation of it.
+                        if (!m_RotatorParityRetried)
+                        {
+                            appendLogText(i18n("Rotator is moving in the wrong direction. "
+                                               "Automatically compensating rotator direction and retrying..."));
+                            qCDebug(KSTARS_EKOS_ALIGN) << "Rotator wrong direction detected."
+                                                       << "Previous PA error:" << m_PreviousPAError
+                                                       << "New PA error:" << newPAError
+                                                       << "Toggling software parity correction.";
+
+                            RotatorUtils::Instance()->trialToggleParity();
+                            // Recalibrate the offset for the newly-flipped model using the
+                            // measurement we already have. Without this, the retry would reuse
+                            // an offset fit under the old (wrong) model and very likely still
+                            // miss, making a correct parity flip look like a second failure.
+                            double correctedOffset = RotatorUtils::Instance()->calcOffsetAngle(sRawAngle, solverPA);
+                            RotatorUtils::Instance()->updateOffset(correctedOffset);
+
+                            m_RotatorParityRetried = true;
+                            m_PreviousPAError = -1;
+                            // Re-issue the rotation command with the corrected parity
+                            checkIfRotationRequired();
+                            return;
+                        }
+
+                        // Parity correction already attempted — abort
                         appendLogText(i18n("Rotator is moving in the wrong direction. "
                                            "The position angle error increased from %1° to %2° after rotation. "
-                                           "Please reverse the rotator direction and try again.",
+                                           "Auto-reverse was already tried. Please check rotator configuration.",
                                            QString::number(m_PreviousPAError, 'f', 2),
                                            QString::number(newPAError, 'f', 2)));
-                        qCDebug(KSTARS_EKOS_ALIGN) << "Rotator wrong direction detected."
+                        qCDebug(KSTARS_EKOS_ALIGN) << "Rotator wrong direction detected after auto-reverse."
                                                    << "Previous PA error:" << m_PreviousPAError
                                                    << "New PA error:" << newPAError;
+                        RotatorUtils::Instance()->revertParity();
                         m_TargetPositionAngle = std::numeric_limits<double>::quiet_NaN();
                         m_PreviousPAError = -1;
+                        m_RotatorParityRetried = false;
                         setState(ALIGN_FAILED);
                         emit newStatus(state);
                         solveB->setEnabled(true);
                         loadSlewB->setEnabled(true);
+                        recordFailure(AlignFailReason::RotatorWrongDirection);
                         return;
                     }
+                    // PA error did not increase — rotation was in the correct direction.
+                    // If this confirms a parity trial, persist it so this train never has to
+                    // rediscover its direction again.
+                    if (m_RotatorParityRetried)
+                        RotatorUtils::Instance()->commitParity();
+                    // Reset error tracking since the rotation succeeded.
+                    qCDebug(KSTARS_EKOS_ALIGN) << "PA error decreased or unchanged — resetting previous error tracker.";
                     m_PreviousPAError = -1;
+                    m_RotatorParityRetried = false;
                 }
 
-                Q_EMIT newSolverResults(solverPA, ra, dec, pixscale);
-                appendLogText(i18n("Camera position angle is %1 degrees.", RotatorUtils::Instance()->calcCameraAngle(sRawAngle, false)));
+                appendLogText(i18n("Camera position angle is %1 degrees.", solverPA));
             }
         }
+        Q_EMIT newSolverResults(solverPA, ra, dec, pixscale);
     }
 
     QJsonObject solution =
@@ -994,6 +1160,9 @@ void Align::solverFinished(double orientation, double ra, double dec, double pix
 
 void Align::solverFailed()
 {
+    // ALIGN_ABORTED here means the solve ended after stop(), or the polar alignment assistant gave up
+    const bool afterAbort = state == ALIGN_ABORTED && !m_PahSolveFailed;
+
     if (Options::saveFailedAlignImages())
     {
         QDir dir;
@@ -1060,6 +1229,17 @@ void Align::solverFailed()
             return;
         }
 
+        // Both the scale and the position may be wrong, e.g. a wrong focal length on a mount that lost its position
+        if (Options::astrometryUseImageScale() && Options::astrometryUsePosition()
+                && useBlindScaleAndPosition == BLIND_IDLE)
+        {
+            appendLogText(i18n("Solver failed. Retrying without scale and position constraints."));
+            useBlindScaleAndPosition = BLIND_ENGAGNED;
+            setAlignTableResult(ALIGN_RESULT_FAILED);
+            captureAndSolve(false);
+            return;
+        }
+
         appendLogText(i18n("Solver Failed."));
         if(!Options::alignmentLogging())
             appendLogText(
@@ -1081,7 +1261,7 @@ void Align::solverFailed()
     m_CaptureErrorCounter = 0;
     m_CaptureTimeoutCounter = 0;
     m_SlewErrorCounter = 0;
-    useBlindDynamicThreshold = BLIND_IDLE;
+    resetBlindSolving();
 
     setState(ALIGN_FAILED);
     Q_EMIT newStatus(state);
@@ -1089,6 +1269,37 @@ void Align::solverFailed()
     solverFOV->setProperty("visible", false);
 
     setAlignTableResult(ALIGN_RESULT_FAILED);
+
+    if (!afterAbort)
+    {
+        AlignFailReason reason = AlignFailReason::SolverFailed;
+        if (m_PahSolveFailed)
+            reason = AlignFailReason::PahSolverFailed;
+        else if (m_FOVWidth < 1 || m_FOVWidth > 60 * 180 || m_FOVHeight < 1 || m_FOVHeight > 60 * 180)
+            reason = AlignFailReason::FovOutOfBounds;
+        else if (!m_Attempts.isEmpty() && m_Attempts.last().timedOut)
+            reason = AlignFailReason::SolverTimeout;
+        m_PahSolveFailed = false;
+        recordFailure(reason);
+    }
+    m_PahSolveFailed = false;
+}
+
+SSolver::Parameters Align::selectedSolverProfile() const
+{
+    // The selected index may be stale, e.g. a removed profile, so fall back to the default profile
+    const uint index = Options::solveOptionsProfile();
+    if (index < static_cast<uint>(m_StellarSolverProfiles.size()))
+        return m_StellarSolverProfiles.at(index);
+    return m_StellarSolverProfiles.isEmpty() ? SSolver::Parameters() : m_StellarSolverProfiles.first();
+}
+
+void Align::resetBlindSolving()
+{
+    useBlindScale = BLIND_IDLE;
+    useBlindPosition = BLIND_IDLE;
+    useBlindScaleAndPosition = BLIND_IDLE;
+    useBlindDynamicThreshold = BLIND_IDLE;
 }
 
 uint8_t Align::getSolverDownsample(uint16_t binnedW)
@@ -1109,47 +1320,109 @@ uint8_t Align::getSolverDownsample(uint16_t binnedW)
     return downsample;
 }
 
+void Align::scheduleCaptureAndSolve(int delayMs)
+{
+    m_CaptureRetryPending = true;
+    m_CaptureTimer.start(delayMs);
+}
+
+bool Align::waitForBusyDevice(int delayMs, int maxWaitSeconds, AlignFailReason reason, const QString &error)
+{
+    if (!m_DeviceBusyTimer.isValid())
+        m_DeviceBusyTimer.start();
+    else if (m_DeviceBusyTimer.elapsed() >= maxWaitSeconds * 1000LL)
+    {
+        appendLogText(error);
+        return failCaptureAndSolve(reason);
+    }
+
+    scheduleCaptureAndSolve(delayMs);
+    return true;
+}
+
+void Align::resetBusyWait()
+{
+    m_DeviceBusyTimer.invalidate();
+    m_RotatorWaitCounter = 0;
+}
+
 void Align::processCaptureTimeout()
 {
-    if (m_CaptureTimeoutCounter++ > 3)
+    // The timer ran a delay (settling, or a wait for a busy device), not an exposure: capture now without counting
+    // a camera timeout. Counting it restarted the camera driver after four waits for a slewing dome.
+    if (m_CaptureRetryPending)
     {
-        appendLogText(i18n("Capture timed out."));
+        m_CaptureRetryPending = false;
+        captureAndSolve(false);
+        return;
+    }
+
+    m_CaptureTimeoutCounter++;
+
+    if (m_Camera == nullptr)
+        return;
+
+    if (m_DeviceRestartCounter >= 3)
+    {
+        m_CaptureTimeoutCounter = 0;
+        appendLogText(i18n("Exposure timeout. Aborting..."));
         m_CaptureTimer.stop();
-        abort();
+        // Reset after stop() so the diagnosis sees how many driver restarts were tried
+        stop(ALIGN_ABORTED, AlignFailReason::CaptureTimeout);
+        m_DeviceRestartCounter = 0;
+        return;
+    }
+
+    if (m_CaptureTimeoutCounter > 3)
+    {
+        appendLogText(i18n("Exposure timeout. Too many. Restarting driver."));
+        QString camera = m_Camera->getDeviceName();
+        m_CaptureTimer.stop();
+        Q_EMIT driverTimedout(camera);
+        QTimer::singleShot(5000, this, [guard = QPointer<Align>(this), camera]()
+        {
+            if (!guard)
+                return;
+            guard->m_DeviceRestartCounter++;
+            guard->reconnectDriver(camera);
+        });
+        return;
+    }
+
+    ISD::CameraChip *targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
+
+    // If the camera is still exposing, this is a genuine capture timeout.
+    // Abort the exposure and retry with the original capture timeout.
+    if (targetChip->isCapturing())
+    {
+        appendLogText(i18n("Exposure timeout. Restarting exposure..."));
+        targetChip->abortExposure();
+        m_CaptureTimer.start(alignExposure->value() * 1000 + ALIGN_CAPTURE_TIMEOUT_THRESHOLD);
     }
     else
     {
-        ISD::CameraChip *targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
-        if (targetChip->isCapturing())
-        {
-            appendLogText(i18n("Capturing still running, Retrying in %1 seconds...", m_CaptureTimer.interval() / 500));
-            targetChip->abortExposure();
-            m_CaptureTimer.start( m_CaptureTimer.interval() * 2);
-        }
-        else
-        {
-            setAlignTableResult(ALIGN_RESULT_FAILED);
-            if (m_resetCaptureTimeoutCounter)
-            {
-                m_resetCaptureTimeoutCounter = false;
-                m_CaptureTimeoutCounter = 0;
-            }
-            captureAndSolve(false);
-        }
+        // Camera is not capturing — restart the whole capture-and-solve cycle.
+        setAlignTableResult(ALIGN_RESULT_FAILED);
+        captureAndSolve(false);
+    }
+}
+
+void Align::reconnectDriver(const QString &camera)
+{
+    if (m_Camera && m_Camera->getDeviceName() == camera)
+    {
+        // Set state to IDLE so that checkCamera is processed
+        checkCamera();
+
+        // Reset the counters and restart capture & solve
+        m_CaptureTimeoutCounter = 0;
+        captureAndSolve(false);
     }
 }
 
 void Align::resetDynamicThreshold()
 {
-    SSolver::Parameters params;
-    try
-    {
-        params = m_StellarSolverProfiles.at(Options::solveOptionsProfile());
-    }
-    catch (std::out_of_range const &)
-    {
-        params = m_StellarSolverProfiles[0];
-    }
+    const SSolver::Parameters params = selectedSolverProfile();
     auto newThreshold = params.threshold_bg_multiple;
     if (newThreshold != m_dynamicThreshold)
     {

@@ -110,6 +110,10 @@ ctest --test-dir build/Tests -LE ui --output-on-failure
 
 # Run a capture user-journey test end-to-end:
 ./build/Tests/kstars_ui/test_ekos_capture_workflow testBlackboxTargetedRepeatCaptureJourney -v2
+
+# Scheduler weather tests with the INDI simulators: run one function per process
+# (CTest registers each function as its own test):
+./build/Tests/kstars_ui/test_ekos_scheduler_weather testWeatherSoftShutdownSimulator -v2
 ```
 
 Per-test VS Code launch configurations are available in `.vscode/launch.json`.
@@ -247,7 +251,9 @@ These are set automatically by `Tests/testhelpers.h` via the `KTest::setupTestEn
 | Variable | Purpose |
 |---|---|
 | `KSTARS_TEST_SOURCEDIR` | Path to the repository root; used to locate `kstars/data/` at runtime.  Set by CMake via `add_compile_definitions`. |
+| `KSTARS_TEST_BUILDDIR` | Path to the build tree; used to locate data files generated at build time (`kstars/data/citydb.sqlite`).  Set by CMake via `add_compile_definitions`. |
 | `KSTARS_TEST_DATADIR` | Override the KStars data directory independently of the source tree. |
+| `KSTARS_TEST_DEEPSTARS` | Path to the downloadable Tycho-2 `deepstars.dat`; `test_starcatalogs` then checks it for duplicate and ghost stars (skipped otherwise). |
 | `KSTARS_TEST_NO_NETWORK=1` | Block all outbound network connections (loopback is always allowed).  Useful in sandboxed environments. |
 | `KSTARS_TEST_ENABLE_NETWORK=1` | Explicitly allow outbound connections even when `KSTARS_TEST_NO_NETWORK` would otherwise be set by CI. |
 | `HOME` / `XDG_DATA_HOME` / `XDG_CONFIG_HOME` | Redirected to a per-test-run temp dir (`/tmp/kstars-tests-<pid>/`) so tests never touch the real user profile. |
@@ -314,7 +320,7 @@ the product-level acceptance path.
 | [`ekos/focus/`](ekos/focus/README.md) | `kstars/ekos/focus/` algorithms | ✅ | ✅ |
 | [`ekos/guide/`](ekos/guide/README.md) | `kstars/ekos/guide/internalguide/` | ✅ | ✅ |
 | [`ekos/mount/`](ekos/mount/README.md) | `kstars/ekos/mount/` meridian flip state | ✅ | ✅ |
-| [`ekos/observatory/`](ekos/observatory/README.md) | `kstars/ekos/observatory/` | 🔲 | ✅ |
+| [`ekos/observatory/`](ekos/observatory/README.md) | `kstars/ekos/observatory/` | ✅ | ✅ |
 | [`ekos/scheduler/`](ekos/scheduler/README.md) | `kstars/ekos/scheduler/` (unit) | ✅ | ✅ |
 | [`kstars_ui/`](kstars_ui/README.md) | Star Studio product acceptance plus legacy Ekos integration coverage | ✅ | ✅ |
 | [`kstars_lite_ui/`](kstars_lite_ui/README.md) | KStars Lite UI smoke tests | ⚠️ | ✅ |
@@ -337,7 +343,6 @@ Contributions are welcome — see the stub `README.md` in each directory marked
 | `KSParser` (binary data reader) | `datahandlers/ksparser.cpp` | Reading star catalogue binary files |
 | `RobustStatistics` | `kstars/auxiliary/robuststatistics.cpp` | Median, IQR, Q-estimator — used by focus and guide |
 | Sky components | `kstars/skycomponents/` | `ArtificialHorizonComponent`, `StarComponent` loading |
-| Observatory model | `kstars/ekos/observatory/` | Dome, weather model state machines |
 
 ### Medium-priority gaps (require display or more infrastructure)
 
@@ -383,7 +388,7 @@ Header-only helpers shared by all test binaries:
 | Symbol | Purpose |
 |---|---|
 | `KTest::setupTestEnvironment()` | Redirects `HOME`, `XDG_*`, `TMPDIR` to an isolated per-run temp tree; configures optional network blocking |
-| `KTest::installTestData()` | Symlinks or copies `kstars/data/` into isolated app-local data for legacy KStars tests and into shared `share/kstars` data for Star Studio tests |
+| `KTest::installTestData()` | Symlinks or copies `kstars/data/` and the generated `citydb.sqlite` from the build tree into isolated app-local data for legacy KStars tests and into shared `share/kstars` data for Star Studio tests |
 | `KTest::rootDir()` | Returns `/tmp/kstars-tests-<pid>/` |
 | `KTest::copyRecursively()` | Recursive directory copy used by `installTestData()` |
 | `KTEST_BEGIN()` | Macro: set KStars app name, enable test mode, clean XDG dirs, install app-local and shared data |

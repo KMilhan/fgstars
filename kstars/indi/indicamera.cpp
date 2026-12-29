@@ -256,7 +256,10 @@ void Camera::registerProperty(INDI::Property prop)
     else if (prop.isNameMatch("CCD_WEBSOCKET_SETTINGS"))
     {
         auto nvp = INDI::PropertyNumber(prop);
-        m_Media->setURL(QUrl(QString("ws://%1:%2").arg(m_Parent->getClientManager()->getHost()).arg(nvp[0].getValue())));
+        auto clientManager = m_Parent->getClientManager();
+        if (clientManager == nullptr)
+            return;
+        m_Media->setURL(QUrl(QString("ws://%1:%2").arg(clientManager->getHost()).arg(nvp[0].getValue())));
         m_Media->connectServer();
     }
     else if (prop.isNameMatch("CCD1"))
@@ -448,7 +451,10 @@ void Camera::processSwitch(INDI::Property prop)
                 }
             }
 
-            Q_EMIT updateVideoWindow(streamW, streamH, svp[0].getState() == ISS_ON);
+            // Only show/update the video window if we are NOT in guide streaming mode.
+            // Guide streaming routes frames through the guide pipeline, not StreamWG.
+            if (primaryChip->getCaptureMode() != FITS_GUIDE)
+                Q_EMIT updateVideoWindow(streamW, streamH, svp[0].getState() == ISS_ON);
         }
 
         m_isStreamEnabled = (svp[0].getState() == ISS_ON);
@@ -1018,12 +1024,12 @@ void Camera::updateUploadSettings(const QString &uploadDirectory, const QString 
             auto posixDirectory = uploadDirectory;
             // N.B. Need to convert any Windows directory separators / to Posix separators /
             posixDirectory.replace(QDir::separator(), "/");
-            dirT->setText(posixDirectory.toLatin1().constData());
+            dirT->setText(posixDirectory.toUtf8().constData());
         }
 
         auto prefixT = uploadSettingsTP.findWidgetByName("UPLOAD_PREFIX");
         if (prefixT)
-            prefixT->setText(uploadFile.toLatin1().constData());
+            prefixT->setText(uploadFile.toUtf8().constData());
 
         sendNewProperty(uploadSettingsTP);
     }
@@ -1173,6 +1179,30 @@ bool Camera::setStreamRecording(const QString &value)
     }
 
     m_StreamRecording = value;
+    sendNewProperty(svp);
+    return true;
+}
+
+bool Camera::setStreamDepth(int depth)
+{
+    INDI::PropertySwitch svp = getSwitch("STREAM_FULL_DEPTH");
+
+    if (!svp)
+        return false;
+
+    // depth 0 = 8-bit, 1 = 16-bit
+    auto target = (depth == 1) ? "FULL_DEPTH_16BIT" : "FULL_DEPTH_8BIT";
+
+    svp.reset();
+    for (size_t i = 0; i < svp.count(); i++)
+    {
+        if (svp[i].isNameMatch(target))
+        {
+            svp[i].setState(ISS_ON);
+            break;
+        }
+    }
+
     sendNewProperty(svp);
     return true;
 }
@@ -1427,6 +1457,17 @@ bool Camera::startFramesRecording(uint32_t frames)
     return true;
 }
 
+bool Camera::isRecording()
+{
+    INDI::PropertySwitch svp = getSwitch("RECORD_STREAM");
+
+    if (!svp || svp.getState() != IPS_BUSY)
+        return false;
+
+    auto recordSwitch = svp.findOnSwitch();
+    return recordSwitch != nullptr && !recordSwitch->isNameMatch("RECORD_OFF");
+}
+
 bool Camera::stopRecording()
 {
     INDI::PropertySwitch svp = getSwitch("RECORD_STREAM");
@@ -1654,12 +1695,20 @@ bool Camera::getOffsetMinMaxStep(double *min, double *max, double *step)
 
 bool Camera::isBLOBEnabled()
 {
-    return (m_Parent->getClientManager()->isBLOBEnabled(getDeviceName(), "CCD1"));
+    auto clientManager = m_Parent->getClientManager();
+    if (clientManager == nullptr)
+        return false;
+
+    return clientManager->isBLOBEnabled(getDeviceName(), "CCD1");
 }
 
 bool Camera::setBLOBEnabled(bool enable, const QString &prop)
 {
-    m_Parent->getClientManager()->setBLOBEnabled(enable, getDeviceName(), prop);
+    auto clientManager = m_Parent->getClientManager();
+    if (clientManager == nullptr)
+        return false;
+
+    clientManager->setBLOBEnabled(enable, getDeviceName(), prop);
 
     return true;
 }

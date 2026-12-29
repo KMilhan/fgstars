@@ -167,7 +167,7 @@ void Camera::processingFITSfinished(bool success)
 void Camera::captureRunning()
 {
     Q_EMIT captureStarting(activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble(),
-                           activeJob()->getCoreProperty(SequenceJob::SJ_Filter).toString());
+                           activeJob()->getCoreProperty(SequenceJob::SJ_Filter).toString(), opticalTrain());
     if (isActiveJobPreview())
         frameInfoLabel->setText("Expose (-/-):");
     else if (activeJob()->getFrameType() != FRAME_VIDEO)
@@ -194,12 +194,12 @@ void Camera::captureRunning()
         if (activeJob()->getFrameType() == FRAME_VIDEO)
             appendLogText(i18n("Capturing %1 x %2-second %3 video...",
                                activeJob()->getCoreProperty(SequenceJob::SJ_Count).toInt(),
-                               QString("%L1").arg(activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble(), 0, 'f', 3),
+                               exposureString(activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble()),
                                activeJob()->getCoreProperty(SequenceJob::SJ_Filter).toString()));
 
         else if (activeJob()->jobType() != SequenceJob::JOBTYPE_PREVIEW)
             appendLogText(i18n("Capturing %1-second %2 image...",
-                               QString("%L1").arg(activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble(), 0, 'f', 3),
+                               exposureString(activeJob()->getCoreProperty(SequenceJob::SJ_Exposure).toDouble()),
                                activeJob()->getCoreProperty(SequenceJob::SJ_Filter).toString()));
     }
 }
@@ -293,8 +293,11 @@ void Camera::updateStartButtons(bool start, bool pause)
 
 void Camera::setBusy(bool enable)
 {
-    previewB->setEnabled(!enable);
-    loopB->setEnabled(!enable);
+    // Preview and loop capture stay disabled for the Video frame type even once busy
+    // (e.g. slewing) clears, since they are not meaningful for video recording.
+    const bool isVideo = captureTypeS->currentText() == CAPTURE_TYPE_VIDEO;
+    previewB->setEnabled(!enable && !isVideo);
+    loopB->setEnabled(!enable && !isVideo);
     opticalTrainCombo->setEnabled(!enable);
     trainB->setEnabled(!enable);
 

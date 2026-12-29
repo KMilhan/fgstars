@@ -119,6 +119,16 @@
          </property>
         </widget>
        </item>
+       <item row="0" column="5">
+        <widget class="QCheckBox" name="abInsTiltPlate">
+         <property name="toolTip">
+          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Check if you have a tilt adjustment plate installed. Shows the Tilt Correction Advisory panel with suggested adjustments.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+         </property>
+         <property name="text">
+          <string>Tilt Plate</string>
+         </property>
+        </widget>
+       </item>
       </layout>
      </item>
      <item>
@@ -301,6 +311,13 @@
           </item>
          </layout>
         </item>
+        <item>
+         <widget class="Ekos::TiltCorrectionWidget" name="tiltCorrectionWidget">
+          <property name="title">
+           <string>Tilt Correction Advisory</string>
+          </property>
+         </widget>
+        </item>
        </layout>
       </widget>
       <widget class="QWidget" name="widget" native="true">
@@ -369,42 +386,42 @@ p, li { white-space: pre-wrap; }
             </property>
             <item>
              <property name="text">
-              <string>Qt</string>
+              <string>Qt Green</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Primary Colors</string>
+              <string>Qt Green Neon</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Digia</string>
+              <string>Mix Series</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Stone Moss</string>
+              <string>Orange Series</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Army Blue</string>
+              <string>Yellow Series</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Retro</string>
+              <string>Blue Series</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Ebony</string>
+              <string>Purple Series</string>
              </property>
             </item>
             <item>
              <property name="text">
-              <string>Isabelle</string>
+              <string>Grey Series</string>
              </property>
             </item>
            </widget>
@@ -561,6 +578,11 @@ p, li { white-space: pre-wrap; }
    <class>AbInsTableWidget</class>
    <extends>QTableWidget</extends>
    <header>ekos/focus/abinstablewidget.h</header>
+  </customwidget>
+  <customwidget>
+   <class>Ekos::TiltCorrectionWidget</class>
+   <extends>QGroupBox</extends>
+   <header>ekos/focus/tiltcorrectionwidget.h</header>
   </customwidget>
  </customwidgets>
  <tabstops>

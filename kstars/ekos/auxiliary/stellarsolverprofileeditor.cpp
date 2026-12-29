@@ -219,7 +219,7 @@ void StellarSolverProfileEditor::loadOptionsProfile()
     if(openOptionsProfileNum < optionsList.count() && openOptionsProfileNum > 0)
     {
         SSolver::Parameters editorOptions = getSettingsFromUI();
-        SSolver::Parameters currentProfile = optionsList.at(openOptionsProfileNum);
+        const SSolver::Parameters currentProfile = optionsList.at(openOptionsProfileNum);
         if(!(editorOptions == currentProfile) || editorOptions.description != currentProfile.description)
         {
             editorOptions.listName = currentProfile.listName;
@@ -394,7 +394,9 @@ void StellarSolverProfileEditor::loadProfiles(bool warn)
     }
     disconnectOptionsProfileComboBox();
     optionsProfile->clear();
-    if(QFile(savedOptionsProfiles).exists())
+    if (selectedProfileGroup == AlignProfiles)
+        optionsList = loadAlignOptionsProfiles();
+    else if(QFile(savedOptionsProfiles).exists())
         optionsList = StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles);
     else
         optionsList = getDefaultProfiles();
@@ -583,7 +585,7 @@ void StellarSolverProfileEditor::slotApply()
 
     if (index >= 0 && index < optionsList.count())
     {
-        SSolver::Parameters savedParams = optionsList.at(index);
+        const SSolver::Parameters savedParams = optionsList.at(index);
         if(!(currentParams == savedParams) || currentParams.description != savedParams.description)
         {
             currentParams.listName = savedParams.listName;

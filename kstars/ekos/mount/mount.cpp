@@ -1181,6 +1181,14 @@ bool Mount::resetModel()
     return false;
 }
 
+QVariantMap Mount::alignmentModel()
+{
+    if (m_Mount == nullptr || !m_Mount->hasAlignmentModelDocument())
+        return {};
+
+    return m_Mount->alignmentModelDocument().toVariant().toMap();
+}
+
 
 void Mount::setScopeStatus(ISD::Mount::Status status)
 {
@@ -1201,6 +1209,14 @@ void Mount::setTrackEnabled(bool enabled)
         trackOnB->click();
     else
         trackOffB->click();
+}
+
+bool Mount::setTracking(bool enabled)
+{
+    if (m_Mount == nullptr || m_Mount->isConnected() == false || m_Mount->canControlTrack() == false)
+        return false;
+
+    return m_Mount->setTrackEnabled(enabled);
 }
 
 int Mount::slewRate()
@@ -1271,6 +1287,14 @@ bool Mount::meridianFlipEnabled()
 double Mount::meridianFlipValue()
 {
     return meridianFlipOffsetDegrees->value();
+}
+
+int Mount::meridianFlipStatus() const
+{
+    if (mf_state.isNull())
+        return MeridianFlipState::MOUNT_FLIP_NONE;
+
+    return mf_state->getMeridianFlipMountState();
 }
 
 void Mount::stopTimers()
@@ -1480,12 +1504,15 @@ void Mount::setAllSettings(const QVariantMap &settings)
     // performing the changes.
     disconnectSyncSettings();
 
+    QSet<QString> comboKeys;
+
     for (auto &name : settings.keys())
     {
         // Combo
         auto comboBox = findChild<QComboBox*>(name);
         if (comboBox)
         {
+            comboKeys.insert(name);
             syncControl(settings, name, comboBox);
             continue;
         }
@@ -1523,16 +1550,31 @@ void Mount::setAllSettings(const QVariantMap &settings)
         }
     }
 
-    // Sync to options
+    // Sync to options. KSUtils::comboValueForGlobalSettings() stores the combo index
+    // for integer-backed kcfg entries and the displayed text for String/Double entries
+    // (e.g. timeSource/locationSource/focusBinning/guideBinning/alignISO), so a
+    // text-valued option is never overwritten with a bare index.
+    QVariantMap optionValues = settings;
+    for (auto &key : comboKeys)
+    {
+        auto cb = findChild<QComboBox*>(key);
+        // Skip combos that aren't populated yet (e.g. device-dependent combos
+        // before the device connects). currentIndex() would be -1 in that
+        // case, which must not overwrite the persisted option.
+        if (!cb || cb->count() == 0 || cb->currentIndex() < 0)
+        {
+            optionValues.remove(key);
+            continue;
+        }
+        optionValues[key] = KSUtils::comboValueForGlobalSettings(cb);
+    }
+    KSUtils::setGlobalSettings(optionValues);
+
+    // m_Settings and m_GlobalSettings keep the original string values
     for (auto &key : settings.keys())
     {
-        auto value = settings[key];
-        // Save immediately
-        Options::self()->setProperty(key.toLatin1(), value);
-        Options::self()->save();
-
-        m_Settings[key] = value;
-        m_GlobalSettings[key] = value;
+        m_Settings[key] = settings[key];
+        m_GlobalSettings[key] = settings[key];
     }
 
     Q_EMIT settingsUpdated(getAllSettings());

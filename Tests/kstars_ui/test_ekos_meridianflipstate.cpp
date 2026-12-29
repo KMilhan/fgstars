@@ -120,6 +120,170 @@ void TestEkosMeridianFlipState::testMeridianFlip_data()
 #endif
 }
 
+void TestEkosMeridianFlipState::testNoFlipWhileParking()
+{
+    // Property 7: with the target past the flip limit and the flip enabled, a meridian flip is planned
+    // if and only if the park status is not PARKED, PARKING or UNPARKING.
+    QFETCH(QList<ISD::ParkStatus>, parkStatuses);
+    QFETCH(bool, expectFlip);
+    QFETCH(QString, expectedText);
+    const int base_offset = 15;
+    // mount should be in tracking mode
+    QVERIFY(m_MountStatus == ISD::Mount::MOUNT_TRACKING);
+    // slew to a target 15 seconds before the meridian, expect SLEW --> TRACK
+    expectedMountStates.append(ISD::Mount::MOUNT_SLEWING);
+    expectedMountStates.append(ISD::Mount::MOUNT_TRACKING);
+    m_Mount->Slew(findMFTestTarget(base_offset, true));
+    QTRY_VERIFY_WITH_TIMEOUT(expectedMountStates.isEmpty(), 10000);
+    QVERIFY(m_currentPosition.pierSide == ISD::Mount::PIER_WEST);
+
+    // the target passes the flip limit: the flip is planned while the park status is still unknown
+    QTRY_VERIFY_WITH_TIMEOUT(m_stateMachine->getMeridianFlipMountState() == Ekos::MeridianFlipState::MOUNT_FLIP_PLANNED,
+                             15000);
+    QVERIFY2(m_currentPosition.ha.HoursHa() >= 0, QString("Current HA=%1").arg(m_currentPosition.ha.HoursHa()).toLatin1());
+
+    // a park starts: the park status update clears the planned flip (existing behaviour)
+    m_stateMachine->setMountParkStatus(ISD::PARK_PARKING);
+    QVERIFY(m_stateMachine->getMeridianFlipMountState() == Ekos::MeridianFlipState::MOUNT_FLIP_NONE);
+    // the park status updates that follow in this row
+    for (const ISD::ParkStatus status : parkStatuses)
+        m_stateMachine->setMountParkStatus(status);
+
+    // Check after the next coordinate update, as the mount's 1 s timer delivers it, and after more updates from
+    // the mount simulator (one per clock tick). The mount status stays MOUNT_TRACKING: the flip check sees the
+    // status of the previous update while the park status already reports the park (run A).
+    for (int round = 0; round < 2; round++)
+    {
+        const bool moreUpdates = (round > 0);
+        if (moreUpdates)
+        {
+            const double haBefore = m_currentPosition.ha.HoursHa();
+            QTest::qWait(1000);
+            QVERIFY(m_currentPosition.ha.HoursHa() > haBefore);
+        }
+        else
+            m_stateMachine->updateTelescopeCoord(m_currentPosition.position, m_currentPosition.pierSide, m_currentPosition.ha);
+
+        QVERIFY(m_MountStatus == ISD::Mount::MOUNT_TRACKING);
+        const Ekos::MeridianFlipState::MeridianFlipMountState state = m_stateMachine->getMeridianFlipMountState();
+        const QString when(moreUpdates ? "after more coordinate updates" : "after the next coordinate update");
+        const QString detail = QString("%1, %2 (state %3 %4)").arg(QString(QTest::currentDataTag()), when)
+                               .arg(static_cast<int>(state)).arg(Ekos::MeridianFlipState::meridianFlipStatusString(state));
+        if (expectFlip)
+            QVERIFY2(state == Ekos::MeridianFlipState::MOUNT_FLIP_PLANNED,
+                     QString("no flip planned with park status %1").arg(detail).toLatin1());
+        else
+            QVERIFY2(state == Ekos::MeridianFlipState::MOUNT_FLIP_NONE,
+                     QString("flip planned while the park status is %1").arg(detail).toLatin1());
+        QCOMPARE(m_stateMachine->getMeridianStatusText(), expectedText);
+    }
+}
+
+void TestEkosMeridianFlipState::testNoFlipWhileParking_data()
+{
+    // columns read by init()
+    QTest::addColumn<QString>("location");      /*!< geographical location? */
+    QTest::addColumn<bool>("enabled");          /*!< meridian flip enabled? */
+    QTest::addColumn<bool>("captureInterface"); /*!< capture interface present? */
+    QTest::addColumn<double>("offset");         /*!< meridian flip offset (in degrees) */
+    // park status updates after the park started (PARKING), in this order
+    QTest::addColumn<QList<ISD::ParkStatus>>("parkStatuses");
+    // flip planned with the last park status?
+    QTest::addColumn<bool>("expectFlip");
+    // meridian flip status text after the coordinate updates
+    QTest::addColumn<QString>("expectedText");
+
+    // With a capture interface a planned flip waits for Capture: it stays PLANNED and no flip slew starts.
+    const QString planned("Meridian flip planned...");
+    // still parking
+    const QList<ISD::ParkStatus> parking;
+    // parked, then the unpark starts
+    QList<ISD::ParkStatus> unparking;
+    unparking << ISD::PARK_PARKED << ISD::PARK_UNPARKING;
+    // the park has finished
+    QList<ISD::ParkStatus> parked;
+    parked << ISD::PARK_PARKED;
+    // parked and unparked again
+    QList<ISD::ParkStatus> unparked;
+    unparked << ISD::PARK_PARKED << ISD::PARK_UNPARKING << ISD::PARK_UNPARKED;
+    // the state machine keeps only the last park status: this is a mount that can't report one
+    QList<ISD::ParkStatus> unknown;
+    unknown << ISD::PARK_UNKNOWN;
+    // the driver refused the park (Alert), e.g. EQMod during a slew
+    QList<ISD::ParkStatus> error;
+    error << ISD::PARK_ERROR;
+
+    QTest::newRow("Parking") << "Greenwich" << true << true << 0.0 << parking << false
+                             << QString("Meridian flip inactive (parking)");
+    QTest::newRow("Unparking") << "Greenwich" << true << true << 0.0 << unparking << false
+                               << QString("Meridian flip inactive (unparking)");
+    QTest::newRow("Parked") << "Greenwich" << true << true << 0.0 << parked << false
+                            << QString("Meridian flip inactive (parked)");
+    QTest::newRow("Unparked") << "Greenwich" << true << true << 0.0 << unparked << true << planned;
+    QTest::newRow("Unknown") << "Greenwich" << true << true << 0.0 << unknown << true << planned;
+    QTest::newRow("Error") << "Greenwich" << true << true << 0.0 << error << true << planned;
+}
+
+void TestEkosMeridianFlipState::testNoFlipWhileNotTracking()
+{
+    // Regression test: a goto has just been sent to a target east of the meridian. The next position update
+    // still carries the old position past the meridian (e.g. an OnStep mount at its home position: HA 6h, no pier
+    // side) while the mount isn't reported as slewing yet. No flip may be planned from it; the flip ran right after
+    // the slew. A tracking mount past the flip limit still gets its flip planned.
+    QFETCH(int, mountStatus);
+    QFETCH(int, pierSide);
+    QFETCH(double, haHours);
+    QFETCH(bool, expectFlip);
+
+    // drive the state machine directly, without the mount simulator's own updates
+    disconnect(m_Mount, nullptr, m_stateMachine, nullptr);
+
+    // the new target, 4 hours east of the meridian, as set when the goto is sent
+    const dms lst = KStarsData::Instance()->geo()->GSTtoLST(KStarsData::Instance()->clock()->utc().gst());
+    SkyPoint target(range360(lst.Degrees() + 60.0) / 15.0, 57.5);
+    m_stateMachine->setTargetPosition(&target);
+    QVERIFY(m_stateMachine->initialPositionHA() < 0);
+
+    // the old position past the meridian
+    m_stateMachine->setMountStatus(static_cast<ISD::Mount::Status>(mountStatus));
+    const dms ha(haHours * 15.0);
+    SkyPoint position(range360(lst.Degrees() - ha.Degrees()) / 15.0, pierSide == ISD::Mount::PIER_UNKNOWN ? 90.0 : 57.5);
+    m_stateMachine->updateTelescopeCoord(position, static_cast<ISD::Mount::PierSide>(pierSide), ha);
+
+    const Ekos::MeridianFlipState::MeridianFlipMountState state = m_stateMachine->getMeridianFlipMountState();
+    if (expectFlip)
+        QVERIFY2(state != Ekos::MeridianFlipState::MOUNT_FLIP_NONE,
+                 QString("no flip planned for a tracking mount (state %1)")
+                 .arg(Ekos::MeridianFlipState::meridianFlipStatusString(state)).toLatin1());
+    else
+        QVERIFY2(state == Ekos::MeridianFlipState::MOUNT_FLIP_NONE,
+                 QString("flip planned for a mount that isn't tracking (state %1)")
+                 .arg(Ekos::MeridianFlipState::meridianFlipStatusString(state)).toLatin1());
+}
+
+void TestEkosMeridianFlipState::testNoFlipWhileNotTracking_data()
+{
+    // columns read by init()
+    QTest::addColumn<QString>("location");      /*!< geographical location? */
+    QTest::addColumn<bool>("enabled");          /*!< meridian flip enabled? */
+    QTest::addColumn<bool>("captureInterface"); /*!< capture interface present? */
+    QTest::addColumn<double>("offset");         /*!< meridian flip offset (in degrees) */
+    // mount status and position of the update
+    QTest::addColumn<int>("mountStatus");
+    QTest::addColumn<int>("pierSide");
+    QTest::addColumn<double>("haHours");
+    // flip planned?
+    QTest::addColumn<bool>("expectFlip");
+
+    const int idle = static_cast<int>(ISD::Mount::MOUNT_IDLE);
+    const int tracking = static_cast<int>(ISD::Mount::MOUNT_TRACKING);
+    const int unknown = static_cast<int>(ISD::Mount::PIER_UNKNOWN);
+    const int west = static_cast<int>(ISD::Mount::PIER_WEST);
+    QTest::newRow("IdleAtHomeUnknownPier") << "Greenwich" << true << true << 0.0 << idle << unknown << 6.0 << false;
+    QTest::newRow("IdlePastMeridianWest") << "Greenwich" << true << true << 0.0 << idle << west << 1.0 << false;
+    QTest::newRow("TrackingPastMeridianWest") << "Greenwich" << true << true << 0.0 << tracking << west << 1.0 << true;
+}
+
 void TestEkosMeridianFlipState::connectAdaptor()
 {
     m_Mount = new MountSimulator();

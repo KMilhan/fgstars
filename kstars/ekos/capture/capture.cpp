@@ -7,6 +7,7 @@
 #include "capture.h"
 #include "opsmiscsettings.h"
 #include "opsdslrsettings.h"
+#include "opsstreamtrackingsettings.h"
 #include <KConfigDialog>
 
 #include "cameraprocess.h"
@@ -111,7 +112,9 @@ void Capture::setupOptions()
     page = dialog->addPage(m_OpsDslrSettings, i18n("DSLR"));
     page->setIcon(QIcon::fromTheme("camera-photo"));
 
-
+    m_OpsStreamTrackingSettings = new OpsStreamTrackingSettings();
+    page = dialog->addPage(m_OpsStreamTrackingSettings, i18n("Stream Tracking"));
+    page->setIcon(QIcon::fromTheme("crosshairs"));
 }
 
 void Capture::clearAutoFocusHFR(const QString &trainname)
@@ -140,6 +143,27 @@ QSharedPointer<Camera> Capture::addCamera()
     connect(newCamera.get(), &Camera::newLocalPreview, this, &Capture::newLocalPreview);
     connect(newCamera.get(), &Camera::dslrInfoRequested, this, &Capture::dslrInfoRequested);
     connect(newCamera.get(), &Camera::trainChanged, this, &Capture::trainChanged);
+    connect(newCamera.get(), &Camera::trainChanged, this, [this]()
+    {
+        // Deliberately not capturing the QSharedPointer<Camera> here: doing
+        // so made this connection -- stored inside the Camera object's own
+        // connection list -- hold a strong reference back to itself, a cycle
+        // that outlives Qt's parent-child teardown of the tab widget and
+        // crashed in ~Camera()/~Focus() on shutdown. sender() is valid for
+        // the duration of this call regardless.
+        auto *cam = qobject_cast<Camera *>(sender());
+        if (!cam)
+            return;
+        const QString device = resolveCameraDevice(cam->opticalTrain());
+        if (!device.isEmpty())
+            emit cameraDeviceActive(device);
+    });
+    connect(newCamera.get(), &Camera::newStreamTrackingState, this, [this](const QString & state)
+    {
+        auto *cam = qobject_cast<Camera *>(sender());
+        if (cam)
+            emit newStreamTrackingState(state, cam->opticalTrain());
+    });
     connect(newCamera.get(), &Camera::settingsUpdated, this, &Capture::settingsUpdated);
     connect(newCamera.get(), &Camera::filterManagerUpdated, this, &Capture::filterManagerUpdated);
     connect(newCamera.get(), &Camera::newFilterStatus, this, &Capture::newFilterStatus);
@@ -181,8 +205,25 @@ QSharedPointer<Camera> Capture::addCamera()
     moduleState()->addCamera(newCamera);
     // update the tab text
     updateCamera(tabIndex, true);
+    {
+        const QString device = resolveCameraDevice(newCamera->opticalTrain());
+        if (!device.isEmpty())
+            emit cameraDeviceActive(device);
+    }
 
     return newCamera;
+}
+
+QString Capture::resolveCameraDevice(const QString &train) const
+{
+    if (train.isEmpty() || train == "--")
+        return QString();
+    auto camera = OpticalTrainManager::Instance()->getCamera(train);
+    // No train-name fallback here (unlike Analyze's own resolveCameraDevice(),
+    // used once real data already exists for the device): this is called as
+    // soon as a tab appears, often before its camera has connected, and the
+    // train name is not a device name.
+    return camera ? camera->getDeviceName() : QString();
 }
 
 const QString Capture::findUnusedOpticalTrain()
@@ -470,6 +511,9 @@ void Ekos::Capture::closeCameraTab(int tabIndex)
     moduleState()->removeCamera(tabIndex);
     // select the next one on the left
     cameraTabs->setCurrentIndex(std::max(0, tabIndex - 1));
+    // Deliberately no cameraDeviceActive() update here: closing a tab
+    // shouldn't make its earlier events disappear from listeners like
+    // Analyze that only ever add devices, never remove them.
 }
 
 void Capture::checkCloseCameraTab(int tabIndex)
@@ -575,7 +619,10 @@ void Capture::setMountStatus(ISD::Mount::Status newState)
         default:
             if (mainCameraState()->isBusy() == false)
             {
-                mainCamera()->previewB->setEnabled(true);
+                // Preview capture is not meaningful for the Video frame type
+                const bool isVideo = mainCamera()->captureTypeS->currentText() == CAPTURE_TYPE_VIDEO;
+                mainCamera()->previewB->setEnabled(!isVideo);
+                mainCamera()->loopB->setEnabled(!isVideo);
                 if (mainCameraDevices()->getActiveCamera())
                     mainCamera()->liveVideoB->setEnabled(mainCameraDevices()->getActiveCamera()->hasVideoStream());
                 mainCamera()->startB->setEnabled(true);
@@ -591,11 +638,22 @@ void Capture::setAlignResults(double solverPA, double ra, double de, double pixs
     Q_UNUSED(de)
     Q_UNUSED(pixscale)
 
-    //for now, let's sync the PA position to all rotators
+    // Informational only — update the UI (gauges, spinboxes) without commanding the rotator.
+    // Actual rotation commands come through commandRotator().
     for (auto cam : cameras())
     {
         if (cam->devices()->rotator() && cam->m_RotatorControlPanel)
             cam->m_RotatorControlPanel->refresh(solverPA);
+    }
+}
+
+void Capture::commandRotator(double targetPA)
+{
+    // Explicit rotation command from the Align module's checkIfRotationRequired.
+    for (auto cam : cameras())
+    {
+        if (cam->devices()->rotator() && cam->m_RotatorControlPanel)
+            cam->m_RotatorControlPanel->commandRotator(targetPA);
     }
 }
 
@@ -628,7 +686,9 @@ bool Capture::setCoolerControl(bool enable)
 
 void Capture::removeDevice(const QSharedPointer<ISD::GenericDevice> &device)
 {
-    process()->removeDevice(device);
+    // Each camera tab holds its own devices
+    for (auto &cam : cameras())
+        cam->process()->removeDevice(device);
 }
 
 QString Capture::getTargetName()

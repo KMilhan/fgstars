@@ -75,6 +75,7 @@ class ProfileEditor : public QDialog
     private:
         QIcon getIconForFamily(DeviceFamily family);
         QString getTooltip(const QSharedPointer<DriverInfo> &driver);
+        bool isDriverLocallyAvailable(const QSharedPointer<DriverInfo> &driver) const;
         void scanIP(const QString &ip);
         void clearAllRequests();
 
@@ -90,4 +91,5 @@ class ProfileEditor : public QDialog
 
         bool m_CancelScan { false };
         QString m_DriverSource { "system" };
+        QByteArray m_Scripts;
 };

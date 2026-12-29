@@ -1,3 +1,27 @@
+kstars-bleeding (6:3.8.7) jammy; urgency=medium
+
+  * 3.8.7 Upstream release.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Mon, 1 Feb 2027 08:30:00 +0300
+
+kstars-bleeding (6:3.8.6) jammy; urgency=medium
+
+  * 3.8.6 Upstream release.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Tue, 1 Dec 2026 08:30:00 +0300
+
+kstars-bleeding (6:3.8.5) jammy; urgency=medium
+
+  * 3.8.5 Upstream release.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Thu, 1 Oct 2026 08:30:00 +0300
+
+kstars-bleeding (6:3.8.4) jammy; urgency=medium
+
+  * 3.8.4 Upstream release.
+
+ -- Jasem Mutlaq <mutlaqja@ikarustech.com>  Sat, 1 Aug 2026 08:30:00 +0300
+
 kstars-bleeding (6:3.8.3) jammy; urgency=medium
 
   * 3.8.3 Upstream release.

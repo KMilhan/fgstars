@@ -134,8 +134,22 @@ class MockMount : public QObject
         Q_PROPERTY(ISD::Mount::Status status READ status NOTIFY newStatus)
         Q_PROPERTY(ISD::ParkStatus parkStatus READ parkStatus NOTIFY newParkStatus)
         Q_PROPERTY(bool canPark READ canPark)
+        Q_PROPERTY(int meridianFlipStatus READ meridianFlipStatus)
+        Q_PROPERTY(QList<double> equatorialCoords READ equatorialCoords)
     public:
         MockMount();
+        // The position {RA hours, DEC degrees}: the last slew target, unless set with setCoords()
+        QList<double> equatorialCoords() const
+        {
+            if (m_hasCoords)
+                return m_Coords;
+            return {lastRaHoursSlew, lastDecDegreesSlew};
+        }
+        void setCoords(double raHours, double decDegrees)
+        {
+            m_Coords = {raHours, decDegrees};
+            m_hasCoords = true;
+        }
 
         ISD::Mount::Status status() const
         {
@@ -145,10 +159,16 @@ class MockMount : public QObject
         {
             return m_ParkStatus;
         }
+        // MeridianFlipState::MeridianFlipMountState as int, 0 = MOUNT_FLIP_NONE
+        Q_INVOKABLE Q_SCRIPTABLE int meridianFlipStatus() const
+        {
+            return m_MeridianFlipStatus;
+        }
         Q_INVOKABLE Q_SCRIPTABLE bool slew(double RaHours, double DecDegrees)
         {
             fprintf(stderr, "%d @@@MockMount::slew(%f,%f)\n", __LINE__, RaHours, DecDegrees);
             setStatus(ISD::Mount::MOUNT_SLEWING);
+            slewCount++;
             lastRaHoursSlew = RaHours;
             lastDecDegreesSlew = DecDegrees;
             return true;
@@ -179,6 +199,19 @@ class MockMount : public QObject
             setParkStatus(ISD::PARK_UNPARKED);
             return true;
         }
+        // Without tracking control (canControlTrack false) it returns false and records nothing. Otherwise the call
+        // is appended to trackingCalls, and switching off turns MOUNT_TRACKING into MOUNT_IDLE unless
+        // trackingOffChangesStatus is false (a mount that keeps tracking).
+        Q_INVOKABLE Q_SCRIPTABLE bool setTracking(bool enabled)
+        {
+            fprintf(stderr, "%d @@@MockMount::setTracking(%d)\n", __LINE__, enabled);
+            if (!canControlTrack)
+                return false;
+            trackingCalls.append(enabled);
+            if (!enabled && trackingOffChangesStatus && m_Status == ISD::Mount::MOUNT_TRACKING)
+                setStatus(ISD::Mount::MOUNT_IDLE);
+            return true;
+        }
 
         void sendReady()
         {
@@ -194,9 +227,18 @@ class MockMount : public QObject
             m_ParkStatus = parkStatus;
             Q_EMIT newParkStatus(parkStatus);
         }
+        void setMeridianFlipStatus(int status)
+        {
+            m_MeridianFlipStatus = status;
+        }
 
+        int slewCount = 0;
         double lastRaHoursSlew = 0;
         double lastDecDegreesSlew = 0;
+        // setTracking() arguments, in call order
+        QList<bool> trackingCalls;
+        bool canControlTrack = true;
+        bool trackingOffChangesStatus = true;
         static const QString mockPath;
 
     Q_SIGNALS:
@@ -212,7 +254,10 @@ class MockMount : public QObject
         }
     private:
         ISD::Mount::Status m_Status = ISD::Mount::MOUNT_IDLE;
+        QList<double> m_Coords;
+        bool m_hasCoords { false };
         ISD::ParkStatus m_ParkStatus = ISD::PARK_UNPARKED;
+        int m_MeridianFlipStatus = 0;
 };
 
 // MockCapture returns status() of CAPTURE_CAPTURING, CAPTURE_ABORTED, CAPTURE_IDLE
@@ -249,14 +294,14 @@ class MockCapture : public QObject
             Q_UNUSED(targetName)
             fprintf(stderr, "%d @@@MockCapture::loadSequenceQueue(%s)\n", __LINE__, fileURL.toLatin1().data());
             m_fileURL = fileURL;
+            m_loadSequenceCount++;
             return true;
         }
         Q_SCRIPTABLE Q_NOREPLY void setCapturedFramesMap(const QString &signature, int count, QString train = "")
         {
-            Q_UNUSED(signature);
-            Q_UNUSED(count);
             Q_UNUSED(train);
             fprintf(stderr, "%d @@@MockCapture::setCapturedFramesMap(%s,%d)\n", __LINE__, signature.toLatin1().data(), count);
+            m_capturedFramesMap[signature] = count;
         }
         Q_SCRIPTABLE Ekos::CaptureState status()
         {
@@ -292,6 +337,10 @@ class MockCapture : public QObject
             Q_EMIT newStatus(m_Status);
         }
         QString m_fileURL;
+        // How often the scheduler loaded a sequence. Loading it again starts it over from the first row.
+        int m_loadSequenceCount { 0 };
+        // Frame counts the scheduler sent through setCapturedFramesMap(), keyed by signature.
+        QMap<QString, int> m_capturedFramesMap;
 
         static const QString mockPath;
 
@@ -446,6 +495,11 @@ class MockGuide : public QObject
         bool calAutoStar { false };
         bool autoStarEnabled { false };
 
+        // When set, guide() keeps calibrating and never reaches GUIDE_GUIDING,
+        // e.g. because the guide scope is obstructed.
+        bool calibrationStuck { false };
+        int guideCalls { 0 };
+
         static const QString mockPath;
 
     public Q_SLOTS:
@@ -453,7 +507,8 @@ class MockGuide : public QObject
         Q_SCRIPTABLE bool guide()
         {
             fprintf(stderr, "%d @@@MockGuide::guide()\n", __LINE__);
-            setStatus(Ekos::GUIDE_GUIDING);
+            guideCalls++;
+            setStatus(calibrationStuck ? Ekos::GUIDE_CALIBRATING : Ekos::GUIDE_GUIDING);
             return true;
         }
         Q_SCRIPTABLE bool abort()

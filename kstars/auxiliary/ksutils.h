@@ -48,7 +48,9 @@
 
 #include <cstddef>
 
+class QComboBox;
 class QFile;
+class QProcess;
 class QString;
 class QTextStream;
 class SkyPoint;
@@ -75,6 +77,15 @@ bool isHardwareLimited();
 
 // Check if we are running inside a flatpak
 bool isFlatpak();
+
+/** Start a process, wrapping with flatpak-spawn --host if running inside Flatpak.
+ *  This ensures external scripts and binaries that are not bundled in the Flatpak
+ *  sandbox can still be executed on the host system.
+ *  @param process The QProcess to use
+ *  @param program The program to execute
+ *  @param args Arguments to pass to the program
+ */
+void startProcess(QProcess &process, const QString &program, const QStringList &args = {});
 
 /** Attempt to open the data file named filename, using the QFile object "file".
  *First look in the standard KDE directories, then look in a local "data"
@@ -275,6 +286,7 @@ class Logging
         static std::thread s_loggingThread;
 
         static void processLogEntries();
+        static void startLoggingThread();
 
         static void Disabled(QtMsgType type, const QMessageLogContext & context,
                              const QString & msg);
@@ -291,11 +303,15 @@ class Logging
 QString getDefaultPath(const QString &option);
 
 #ifdef Q_OS_MACOS
-void copyResourcesFolderFromAppBundle(QString folder);
+void copyResourcesFolderFromAppBundle(QString folder, const QStringList &excludeFiles = {});
 bool setupMacKStarsIfNeeded(); //The boolean returns true if the data folders are good to go.
+// Makes sure the bundled D-Bus session bus is running and DBUS_SESSION_BUS_ADDRESS points to it. Must be called
+// before anything connects to the session bus. Returns false if the bus could not be started; logPath then holds
+// the path of the dbus-daemon log.
+bool setupMacDBus(QString *logPath = nullptr);
 bool configureAstrometry();
 bool replaceIndexFileNotYetSet();
-bool copyRecursively(QString sourceFolder, QString destFolder);
+bool copyRecursively(QString sourceFolder, QString destFolder, const QStringList &excludeFiles = {});
 #endif
 
 // Astrometry Related functions
@@ -317,7 +333,7 @@ class JPLParser
     public:
         JPLParser(const QString & path);
 
-        const QJsonArray   & data() const
+        const QJsonArray    & data() const
         {
             return m_data;
         }
@@ -349,6 +365,19 @@ class MPCParser
 {
     public:
         MPCParser(const QString & path);
+
+        /**
+         * @brief isValid Check data as downloaded, before it replaces a file that is in use.
+         * @param data Content of a gzip-compressed MPC file.
+         * @return True if there is at least one object in it.
+         */
+        static bool isValid(const QByteArray & data);
+
+        /** @return True if no object could be read from the file. */
+        bool isEmpty() const
+        {
+            return m_data.isEmpty();
+        }
 
         template < typename Lambda >
         void for_each(const Lambda & fct)
@@ -392,6 +421,22 @@ bool RAWToJPEG(const QString &rawImage, const QString &output, QString &errorMes
 double getAvailableRAM();
 
 void setGlobalSettings(const QVariantMap &settings);
+
+/**
+ * @brief comboValueForGlobalSettings Compute the value that a QComboBox should store in
+ *        the global (KConfigXT) settings mirror.
+ *
+ *        The kcfg entry matching the combo's objectName decides the value: integer-backed
+ *        entries (Int/UInt/enum/Bool) store the combo index, while every other entry
+ *        (String/Double/...) stores the displayed text. This is required because entries
+ *        such as timeSource/locationSource/focusBinning/guideBinning are Strings whose
+ *        persisted value is the displayed text, so writing currentIndex() would corrupt
+ *        the option to a bare digit.
+ *
+ * @param combo the combo box to read (may be nullptr).
+ * @return the value to store, or an invalid QVariant when the combo is null/unpopulated.
+ */
+QVariant comboValueForGlobalSettings(const QComboBox *combo);
 
 /**
  * @brief sanitize Remove all illegal characters and spaces that can be problematic in file paths across all OSes.

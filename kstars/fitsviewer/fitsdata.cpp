@@ -13,6 +13,16 @@
 #include "fitsgradientdetector.h"
 #include "fitscentroiddetector.h"
 #include "fitssepdetector.h"
+#include "pipeline/cropoperation.h"
+#include "pipeline/autostretch.h"
+#include "pipeline/curveoperation.h"
+#include "pipeline/saturationoperation.h"
+#include "pipeline/contrastoperation.h"
+#include "pipeline/denoiseoperation.h"
+#include "pipeline/bgeoperation.h"
+#include "pipeline/photometriccalibration.h"
+#include "pipeline/photometriccatalog.h"
+#include "pipeline/stackmemoryestimator.h"
 
 #include "fpack.h"
 
@@ -21,9 +31,13 @@
 #include "kspaths.h"
 #include "Options.h"
 #include "skymapcomposite.h"
+#include "skycomponents/starcomponent.h"
+#include "skyobjects/starobject.h"
+#include "skyobjects/catalogobject.h"
 #include "skycomponents/constellationboundarylines.h"
 #include "auxiliary/ksnotification.h"
 #include "auxiliary/robuststatistics.h"
+#include "auxiliary/cdsmirrors.h"
 
 #include <KFormat>
 #include <QApplication>
@@ -48,6 +62,10 @@
 
 #include <cfloat>
 #include <cmath>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+#include <zlib.h>
 
 #include <fits_debug.h>
 
@@ -336,7 +354,35 @@ QFuture<bool> FITSData::loadFromFile(const QString &inFilename)
         {
             QByteArray compressed = file.readAll();
             file.close();
-            QByteArray decompressed = qUncompress(compressed);
+
+            // Standard gzip inflate (RFC 1952); windowBits = 15 + 16 enables gzip header support
+            QByteArray decompressed;
+            z_stream zs{};
+            if (inflateInit2(&zs, 15 + 16) == Z_OK)
+            {
+                zs.next_in  = reinterpret_cast<Bytef *>(compressed.data());
+                zs.avail_in = static_cast<uInt>(compressed.size());
+                const int chunkSize = qMax(compressed.size() * 4, 4 * 1024 * 1024);
+                decompressed.resize(chunkSize);
+                uLong totalOut = 0;
+                int ret;
+                do
+                {
+                    zs.next_out  = reinterpret_cast<Bytef *>(decompressed.data() + totalOut);
+                    zs.avail_out = static_cast<uInt>(decompressed.size() - static_cast<int>(totalOut));
+                    ret = inflate(&zs, Z_NO_FLUSH);
+                    totalOut = zs.total_out;
+                    if (ret == Z_OK && zs.avail_out == 0)
+                        decompressed.resize(decompressed.size() + chunkSize);
+                }
+                while (ret == Z_OK);
+                inflateEnd(&zs);
+                if (ret == Z_STREAM_END)
+                    decompressed.resize(static_cast<int>(zs.total_out));
+                else
+                    decompressed.clear();
+            }
+
             if (!decompressed.isEmpty())
             {
                 m_Extension = baseExt;
@@ -361,20 +407,86 @@ QFuture<bool> FITSData::loadFromFile(const QString &inFilename)
 }
 
 #if !defined (KSTARS_LITE)
-bool FITSData::loadStack(const QStringList &inDir, const LiveStackData &params)
+// Pick numInMem for a caller that left it unset. One sub's header is enough to go on:
+// every sub in a run comes off the same camera at the same binning.
+int FITSData::autoSizeStackBatch(const QString &sampleSub, int fileCount)
+{
+    const int files = std::max(1, fileCount);
+    StackMemoryEstimator::FrameGeometry geometry;
+    if (!StackMemoryEstimator::peekFrameGeometry(sampleSub, geometry))
+    {
+        const int fallback = std::min(5, files);
+        qCDebug(KSTARS_FITS) << QString("Auto-sized stack batch: numInMem=%1 (could not read %2)").arg(fallback).arg(sampleSub);
+        return fallback;
+    }
+
+    StackMemoryEstimator::EngineConfig config;
+    config.method = m_LiveStackData.stackingMethod;
+    config.masterDark = std::any_of(m_DarkChannelMap.cbegin(), m_DarkChannelMap.cend(), [](const QString & path)
+    {
+        return !path.isEmpty();
+    });
+    config.masterFlat = std::any_of(m_FlatChannelMap.cbegin(), m_FlatChannelMap.cend(), [](const QString & path)
+    {
+        return !path.isEmpty();
+    });
+    config.linearNormalization = m_LiveStackData.normalization == StackNormalization::LINEAR;
+
+    // Channel stacks that haven't done their initial stack yet still have their engine
+    // state to allocate; the others already hold it, so it's already out of free memory.
+    int pendingStacks = 0;
+    for (const auto &stack : m_Stacks)
+        if (stack && !stack->getInitialStackDone())
+            pendingStacks++;
+
+    const double frameBytes = StackMemoryEstimator::frameBytes(geometry, m_LiveStackData.downscale);
+    const double availBytes = KSUtils::getAvailableRAM();
+    int batch = StackMemoryEstimator::fitBatch(frameBytes, config.method,
+                StackMemoryEstimator::engineFrames(config) * pendingStacks, files, availBytes);
+
+    // The first batch sets SIGMA/WINDSOR's clip bounds for every later one, so it isn't
+    // shrunk below what rejection needs. The pipeline's pre-flight has already made
+    // sure that much fits (see Message's postprocess_stack handler).
+    if (m_CurrentStack && !m_CurrentStack->getInitialStackDone())
+        batch = std::max(batch, StackMemoryEstimator::minFirstBatch(config.method, files));
+
+    qCDebug(KSTARS_FITS) << QString("Auto-sized stack batch: numInMem=%1 (%2 MB/frame, %3 MB free, %4 file(s))")
+                         .arg(batch).arg(frameBytes / 1e6, 0, 'f', 1).arg(availBytes / 1e6, 0, 'f', 0).arg(files);
+    return batch;
+}
+
+bool FITSData::loadStack(const QStringList &inDir, const StackData &params)
 {
     m_LiveStackData = params;
-    m_StackSavedFrameCount = 0;  // Reset frame counter for new stacking session
+    m_LiveStackData.batchMode = m_StackBatchMode;
+    m_StackNumInMemAuto = params.numInMem <= 0;
+    m_StackBatchCount = m_StackFirstBatchSize = 0;
+    // Number saved stacked frames after any already in the output directory: a stack that
+    // is stopped and started again the same night writes to the same directory, and starting
+    // at 0 again would overwrite the frames the client has already received.
+    m_StackSavedFrameCount = 0;
+    if (!params.outputDirectory.isEmpty())
+    {
+        static const QRegularExpression savedFrame(QStringLiteral("^stacked_frame_(\\d+)\\.fits$"));
+        const QStringList saved = QDir(params.outputDirectory).entryList({QStringLiteral("stacked_frame_*.fits")},
+                                  QDir::Files);
+        for (const QString &name : saved)
+        {
+            const auto match = savedFrame.match(name);
+            if (match.hasMatch())
+                m_StackSavedFrameCount = std::max(m_StackSavedFrameCount, match.captured(1).toInt() + 1);
+        }
+    }
     if (!initStackChannels(inDir, params.masterDark, params.masterFlat))
         return true;
 
     // Setup stack objects - 1 per base channel
     m_Stacks.clear();
-    QVector<LiveStackChannel> baseChannels = getBaseChannels();
+    QVector<StackChannel> baseChannels = getBaseChannels();
 
-    for (LiveStackChannel base : baseChannels)
+    for (StackChannel base : baseChannels)
     {
-        QSharedPointer<FITSStack> stack = QSharedPointer<FITSStack>::create(this, base, params);
+        QSharedPointer<FITSStack> stack = QSharedPointer<FITSStack>::create(this, base, m_LiveStackData);
 
         connect(stack.get(), &FITSStack::updateStackMon, this, &FITSData::updateStackMon);
         m_Stacks.insert(base, stack);
@@ -397,8 +509,13 @@ bool FITSData::loadStack(const QStringList &inDir, const LiveStackData &params)
     m_StackDirWatcher.reset(new FITSDirWatcher(nullptr));
     connect(m_StackDirWatcher.get(), &FITSDirWatcher::newFilesDetected, this, &FITSData::newStackSubs);
 
+    m_StackDirWatcher->setIgnoreFilesBefore(m_LiveStackData.ignoreFilesBefore);
     m_StackDirWatcher->watchDirs(getUniqueStackDirs());
     QVector<LiveStackFile> subs = m_StackDirWatcher->getCurrentFiles();
+    // A batch stacks what is there now. The watcher stays (its file list is the progress
+    // total) but new files are ignored.
+    if (m_StackBatchMode)
+        disconnect(m_StackDirWatcher.get(), &FITSDirWatcher::newFilesDetected, this, &FITSData::newStackSubs);
 
     // Make sure the future watchers aren't still active
     m_StackWatcher.waitForFinished();
@@ -422,22 +539,34 @@ bool FITSData::loadStack(const QStringList &inDir, const LiveStackData &params)
             Q_EMIT alignMasterChosen(subs[0].file);
         }
     }
+    qCDebug(KSTARS_FITS) << QString("Align master: %1").arg(m_AlignMasterChosen ? m_LiveStackData.alignMaster :
+                         QStringLiteral("none chosen yet"));
 
     if (subs.size() > 0)
     {
+        // Auto-size the in-memory working set unless the caller pinned a count
+        // (numInMem <= 0 means "let KStars decide"). The engine holds `numInMem` subs
+        // resident at once, each decoded to CV_32F — on a large sensor that is
+        // hundreds of MB per sub. When everything fits it is every file, so the full
+        // initial stack (rather than the slower incremental path) is used.
+        if (m_StackNumInMemAuto)
+            m_LiveStackData.numInMem = autoSizeStackBatch(subs[0].file, static_cast<int>(subs.size()));
+        m_StackFirstBatchSize = std::min(m_LiveStackData.numInMem, static_cast<int>(subs.size()));
+        m_StackBatchCount = 1;
+
         // We have some existing subs in the directory to process
         int subsToProcess = m_LiveStackData.numInMem;
-        LiveStackChannel prevChannel;
-        QVector<LiveStackChannel> channels;
+        StackChannel prevChannel;
+        QVector<StackChannel> channels;
         getChannelInfoforSub(subs[0].file, prevChannel, channels);
         for (int i = 0; i < subs.size(); i++)
         {
             // Process the first subsToProcess and put the rest on a Q for processing later unless the subs are for ,
             // different channels in which case don't stack them together
-            LiveStackChannel thisChannel;
+            StackChannel thisChannel;
             getChannelInfoforSub(subs[i].file, thisChannel, channels);
 
-            if (thisChannel == LiveStackChannel::NONE)
+            if (thisChannel == StackChannel::NONE)
                 qCDebug(KSTARS_FITS) << QString("%1 ignoring %2").arg(__FUNCTION__).arg(subs[i].file);
             else
             {
@@ -456,6 +585,19 @@ bool FITSData::loadStack(const QStringList &inDir, const LiveStackData &params)
             }
         }
     }
+
+    // An empty folder at start (live watching has nothing yet) has no sub to size
+    // from — fall back to a conservative fixed batch rather than leaving the auto
+    // sentinel (0) in place, which would make incrementalStack() dequeue nothing.
+    if (m_LiveStackData.numInMem <= 0)
+        m_LiveStackData.numInMem = 5;
+
+    // The per-channel FITSStack objects were constructed before the folder was
+    // inspected, so they still hold the caller's original StackData — push the
+    // resolved numInMem (auto-sized above, or the fallback) into each of them so
+    // FITSStack's own initial-stack trigger sees it.
+    for (auto &stack : m_Stacks)
+        stack->setStackData(m_LiveStackData);
 
     // Initialize the Stack Monitor
     Q_EMIT initStackMon(QDateTime::currentDateTime(), subs);
@@ -495,39 +637,39 @@ bool FITSData::initStackChannels(const QStringList &dirs, const QVector<QString>
     if (n == 1)
     {
         // Mono stack
-        insertChannel(LiveStackChannel::SINGLE, dirs[0]);
-        m_DarkChannelMap.insert(LiveStackChannel::SINGLE, darks.value(0, ""));
-        m_FlatChannelMap.insert(LiveStackChannel::SINGLE, flats.value(0, ""));
-        m_DarksLoadedMap.insert(LiveStackChannel::SINGLE, false);
-        m_FlatsLoadedMap.insert(LiveStackChannel::SINGLE, false);
+        insertChannel(StackChannel::SINGLE, dirs[0]);
+        m_DarkChannelMap.insert(StackChannel::SINGLE, darks.value(0, ""));
+        m_FlatChannelMap.insert(StackChannel::SINGLE, flats.value(0, ""));
+        m_DarksLoadedMap.insert(StackChannel::SINGLE, false);
+        m_FlatsLoadedMap.insert(StackChannel::SINGLE, false);
         return true;
     }
     else if (n >= 3)
     {
         // Colour stack
-        insertChannel(LiveStackChannel::RED, dirs[0]);
-        insertChannel(LiveStackChannel::GREEN, dirs[1]);
-        insertChannel(LiveStackChannel::BLUE, dirs[2]);
-        m_DarkChannelMap.insert(LiveStackChannel::RED, darks.value(0, ""));
-        m_DarkChannelMap.insert(LiveStackChannel::GREEN, darks.value(1, ""));
-        m_DarkChannelMap.insert(LiveStackChannel::BLUE, darks.value(2, ""));
-        m_FlatChannelMap.insert(LiveStackChannel::RED, flats.value(0, ""));
-        m_FlatChannelMap.insert(LiveStackChannel::GREEN, flats.value(1, ""));
-        m_FlatChannelMap.insert(LiveStackChannel::BLUE, flats.value(2, ""));
-        m_DarksLoadedMap.insert(LiveStackChannel::RED, false);
-        m_DarksLoadedMap.insert(LiveStackChannel::GREEN, false);
-        m_DarksLoadedMap.insert(LiveStackChannel::BLUE, false);
-        m_FlatsLoadedMap.insert(LiveStackChannel::RED, false);
-        m_FlatsLoadedMap.insert(LiveStackChannel::GREEN, false);
-        m_FlatsLoadedMap.insert(LiveStackChannel::BLUE, false);
+        insertChannel(StackChannel::RED, dirs[0]);
+        insertChannel(StackChannel::GREEN, dirs[1]);
+        insertChannel(StackChannel::BLUE, dirs[2]);
+        m_DarkChannelMap.insert(StackChannel::RED, darks.value(0, ""));
+        m_DarkChannelMap.insert(StackChannel::GREEN, darks.value(1, ""));
+        m_DarkChannelMap.insert(StackChannel::BLUE, darks.value(2, ""));
+        m_FlatChannelMap.insert(StackChannel::RED, flats.value(0, ""));
+        m_FlatChannelMap.insert(StackChannel::GREEN, flats.value(1, ""));
+        m_FlatChannelMap.insert(StackChannel::BLUE, flats.value(2, ""));
+        m_DarksLoadedMap.insert(StackChannel::RED, false);
+        m_DarksLoadedMap.insert(StackChannel::GREEN, false);
+        m_DarksLoadedMap.insert(StackChannel::BLUE, false);
+        m_FlatsLoadedMap.insert(StackChannel::RED, false);
+        m_FlatsLoadedMap.insert(StackChannel::GREEN, false);
+        m_FlatsLoadedMap.insert(StackChannel::BLUE, false);
 
         if (n == 4)
         {
-            insertChannel(LiveStackChannel::LUM, dirs[3]);
-            m_DarkChannelMap.insert(LiveStackChannel::LUM, darks.value(3, ""));
-            m_FlatChannelMap.insert(LiveStackChannel::LUM, flats.value(3, ""));
-            m_DarksLoadedMap.insert(LiveStackChannel::LUM, false);
-            m_FlatsLoadedMap.insert(LiveStackChannel::LUM, false);
+            insertChannel(StackChannel::LUM, dirs[3]);
+            m_DarkChannelMap.insert(StackChannel::LUM, darks.value(3, ""));
+            m_FlatChannelMap.insert(StackChannel::LUM, flats.value(3, ""));
+            m_DarksLoadedMap.insert(StackChannel::LUM, false);
+            m_FlatsLoadedMap.insert(StackChannel::LUM, false);
         }
         return true;
     }
@@ -538,24 +680,32 @@ bool FITSData::initStackChannels(const QStringList &dirs, const QVector<QString>
     }
 }
 
-void FITSData::insertChannel(const LiveStackChannel &c, const QString dir)
+void FITSData::insertChannel(const StackChannel &c, const QString dir)
 {
-    LiveStackChannel base = c;
+    // Normalize to the same form QFileInfo::absolutePath() returns (absolute, no
+    // trailing slash) — getChannelInfoforSub() compares a sub's containing directory
+    // against this stored string with a plain ==, so any mismatch (e.g. a trailing
+    // slash from a GUI-entered/browsed path, which QFileInfo::absolutePath() never
+    // includes) makes every sub in that directory silently classify as
+    // StackChannel::NONE and get dropped, with zero subs ever reaching the stack.
+    const QString normalizedDir = QDir(dir).absolutePath();
+
+    StackChannel base = c;
     for (int i = 0; i < m_StackChannelDirs.size(); i++)
     {
         // Check to see if the directory is a dup of another channel
-        if (dir == m_StackChannelDirs[i].dir)
+        if (normalizedDir == m_StackChannelDirs[i].dir)
         {
             base = m_StackChannelDirs[i].channel;
             break;
         }
     }
-    m_StackChannelDirs.push_back( { c, dir, base} );
+    m_StackChannelDirs.push_back( { c, normalizedDir, base} );
 }
 
-QVector<LiveStackChannel> FITSData::getBaseChannels()
+QVector<StackChannel> FITSData::getBaseChannels()
 {
-    QVector<LiveStackChannel> channels;
+    QVector<StackChannel> channels;
     for (const auto &c : m_StackChannelDirs)
     {
         if (c.channel == c.baseChannel)
@@ -564,14 +714,14 @@ QVector<LiveStackChannel> FITSData::getBaseChannels()
     return channels;
 }
 
-LiveStackChannel FITSData::getBaseChannelForChannel(LiveStackChannel channel)
+StackChannel FITSData::getBaseChannelForChannel(StackChannel channel)
 {
     for (const auto &c : m_StackChannelDirs)
     {
         if (c.channel == channel)
             return c.baseChannel;
     }
-    return LiveStackChannel::NONE;
+    return StackChannel::NONE;
 }
 
 QVector<QString> FITSData::getUniqueStackDirs()
@@ -585,9 +735,9 @@ QVector<QString> FITSData::getUniqueStackDirs()
     return dirs;
 }
 
-void FITSData::getChannelInfoforSub(const QString &sub, LiveStackChannel &base, QVector<LiveStackChannel> &channels)
+void FITSData::getChannelInfoforSub(const QString &sub, StackChannel &base, QVector<StackChannel> &channels)
 {
-    base = LiveStackChannel::NONE;
+    base = StackChannel::NONE;
     channels.clear();
 
     // Get the directory the sub is in
@@ -605,18 +755,18 @@ void FITSData::getChannelInfoforSub(const QString &sub, LiveStackChannel &base, 
                 channels.push_back(d.channel);
         }
     }
-    if (base == LiveStackChannel::NONE)
+    if (base == StackChannel::NONE)
         qCDebug(KSTARS_FITS) << QString("No known base channel for sub %1 in %2").arg(sub).arg(__FUNCTION__);
 }
 
-LiveStackChannel FITSData::channelForStack(const QSharedPointer<FITSStack> &stack) const
+StackChannel FITSData::channelForStack(const QSharedPointer<FITSStack> &stack) const
 {
     for (auto it = m_Stacks.constBegin(); it != m_Stacks.constEnd(); ++it)
     {
         if (it.value() == stack)
             return it.key();
     }
-    return LiveStackChannel::NONE;
+    return StackChannel::NONE;
 }
 
 
@@ -682,14 +832,14 @@ void FITSData::newStackSubs(QDateTime timestamp, const QVector<LiveStackFile> &n
         LiveStackFile lsf = newFiles[i];
         getChannelInfoforSub(lsf.file, lsf.baseChannel, lsf.channels);
 
-        if (lsf.baseChannel == LiveStackChannel::NONE)
+        if (lsf.baseChannel == StackChannel::NONE)
         {
             qCDebug(KSTARS_FITS) << QString("Live Stacker: ignoring %1 - unknown channel").arg(lsf.file);
             continue;
         }
 
         qCDebug(KSTARS_FITS) << QString("Live Stacker: Newfile %1 ID=%2 Base Channel=%3 Dependent Channels: %4")
-                             .arg(lsf.file).arg(lsf.ID).arg(LiveStackChannelNames.value(lsf.baseChannel))
+                             .arg(lsf.file).arg(lsf.ID).arg(StackChannelNames.value(lsf.baseChannel))
                              .arg(vectorChannelToString(lsf.channels));
         m_StackQ.enqueue(lsf);
         lsfs.push_back(lsf);
@@ -715,30 +865,39 @@ void FITSData::incrementalStack()
     }
 
     if (m_StackQ.isEmpty())
-        // Nothing to do
-        return;
+        return; // nothing to do
 
     // If processing of other subs is still in progress we must wait for it to complete
     bool hasUnprocessedSubs = !m_StackSubs.empty() && m_StackSubPos < m_StackSubs.size();
     if (m_CurrentStack->getStackInProgress() || hasUnprocessedSubs)
         return;
 
+    // Re-size each batch for what is free now rather than what was free before the
+    // first sub was decoded — by now each channel stack holds its engine state.
+    if (m_StackNumInMemAuto)
+    {
+        m_LiveStackData.numInMem = autoSizeStackBatch(m_StackQ.constFirst().file, static_cast<int>(m_StackQ.size()));
+        for (auto &stack : m_Stacks)
+            stack->setStackData(m_LiveStackData);
+    }
+    m_StackBatchCount++;
+
     int subsToProcess = m_LiveStackData.numInMem;
     m_StackSubs.clear();
     m_StackSubPos = -1;
-    LiveStackChannel currentChannel = channelForStack(m_CurrentStack);
-    QVector<LiveStackChannel> channels;
+    StackChannel currentChannel = channelForStack(m_CurrentStack);
+    QVector<StackChannel> channels;
     for (int i = 0; i < subsToProcess; i++)
     {
         // Process upto subsToProcess subs
-        LiveStackChannel nextChannel = m_StackQ.constFirst().baseChannel;
+        StackChannel nextChannel = m_StackQ.constFirst().baseChannel;
         if(i == 0 && nextChannel != currentChannel)
         {
             m_CurrentStack = m_Stacks.value(nextChannel);
             if (!m_CurrentStack)
             {
                 qCDebug(KSTARS_FITS) << QString("incrementalStack: no stack for channel %1 - discarding sub")
-                                     .arg(LiveStackChannelNames.value(nextChannel));
+                                     .arg(StackChannelNames.value(nextChannel));
                 m_StackQ.dequeue(); // discard the offending sub
                 m_StackSubs.clear();
                 return;
@@ -761,6 +920,7 @@ void FITSData::incrementalStack()
         return;
     }
 
+    qCDebug(KSTARS_FITS) << QString("Processing a batch of %1 sub(s)").arg(m_StackSubs.size());
     m_CurrentStack->setStackInProgress(true);
     Q_EMIT stackInProgress();
     nextStackAction();
@@ -785,23 +945,23 @@ bool FITSData::prepareStackBuffer()
         // What kind of stack is this?
         bool hasSingle = std::any_of(m_StackChannelDirs.begin(), m_StackChannelDirs.end(), [](const StackChannelDir & scd)
         {
-            return scd.channel == LiveStackChannel::SINGLE;
+            return scd.channel == StackChannel::SINGLE;
         });
         bool hasRGB = std::any_of(m_StackChannelDirs.begin(), m_StackChannelDirs.end(), [](const StackChannelDir & scd)
         {
-            return scd.channel == LiveStackChannel::RED;
+            return scd.channel == StackChannel::RED;
         }) &&
         std::any_of(m_StackChannelDirs.begin(), m_StackChannelDirs.end(), [](const StackChannelDir & scd)
         {
-            return scd.channel == LiveStackChannel::GREEN;
+            return scd.channel == StackChannel::GREEN;
         }) &&
         std::any_of(m_StackChannelDirs.begin(), m_StackChannelDirs.end(), [](const StackChannelDir & scd)
         {
-            return scd.channel == LiveStackChannel::BLUE;
+            return scd.channel == StackChannel::BLUE;
         });
         bool hasLum = std::any_of(m_StackChannelDirs.begin(), m_StackChannelDirs.end(), [](const StackChannelDir & scd)
         {
-            return scd.channel == LiveStackChannel::LUM;
+            return scd.channel == StackChannel::LUM;
         });
 
         cv::Mat finalImage;
@@ -809,7 +969,7 @@ bool FITSData::prepareStackBuffer()
         if (hasSingle)
         {
             // Single channel
-            auto singleStack = m_Stacks.value(LiveStackChannel::SINGLE);
+            auto singleStack = m_Stacks.value(StackChannel::SINGLE);
             if (singleStack.isNull())
                 return false;
 
@@ -817,9 +977,9 @@ bool FITSData::prepareStackBuffer()
         }
         else if (hasRGB)
         {
-            LiveStackChannel red = getBaseChannelForChannel(LiveStackChannel::RED);
-            LiveStackChannel green = getBaseChannelForChannel(LiveStackChannel::GREEN);
-            LiveStackChannel blue = getBaseChannelForChannel(LiveStackChannel::BLUE);
+            StackChannel red = getBaseChannelForChannel(StackChannel::RED);
+            StackChannel green = getBaseChannelForChannel(StackChannel::GREEN);
+            StackChannel blue = getBaseChannelForChannel(StackChannel::BLUE);
 
             // RGB - if we have all stacks
             cv::Mat r = m_Stacks.value(red)->getStackImage();
@@ -856,7 +1016,7 @@ bool FITSData::prepareStackBuffer()
             // If we have a lum then process it next
             if (hasLum)
             {
-                LiveStackChannel lum = getBaseChannelForChannel(LiveStackChannel::LUM);
+                StackChannel lum = getBaseChannelForChannel(StackChannel::LUM);
                 cv::Mat l = m_Stacks.value(lum)->getStackImage();
                 if (l.empty())
                     hasLum = false;
@@ -883,6 +1043,18 @@ bool FITSData::prepareStackBuffer()
         }
 
         m_StackSNR = m_LiveStackData.calcSNR ? calcStackSNR(finalImage) : 0.0;
+        m_StackedImageMat = finalImage;
+        m_Statistics.width = static_cast<uint16_t>(finalImage.cols);
+        m_Statistics.height = static_cast<uint16_t>(finalImage.rows);
+        m_Statistics.channels = finalImage.channels();
+
+        // Populate m_WCSHandle from the stack's own solved WCS (if plate-solved) so
+        // convertMatToFITS() below writes real WCS keywords into the saved buffer, and
+        // so a caller with two independently-stacked sessions (e.g. postprocess_blend_
+        // channels combining separate per-filter stacks) can register one against the
+        // other via getWCSHandle() instead of assuming they already share a pixel grid.
+        if (hasSingle)
+            stackSetupWCS();
 
         if (!convertMatToFITS(finalImage))
         {
@@ -1048,7 +1220,7 @@ bool FITSData::convertMatToFITS(const cv::Mat &inImage)
 
         // Write FITS keywords
         QString target  = m_LiveStackMetadata.targetName;
-        QString method  = LiveStackStackingMethodNames.value(m_LiveStackData.stackingMethod);
+        QString method  = StackingMethodNames.value(m_LiveStackData.stackingMethod);
         int numStacked  = m_LiveStackMetadata.subCount;
         double expTime  = m_LiveStackMetadata.exposureTime;
         double exposure = m_LiveStackMetadata.totalIntegration;
@@ -1060,6 +1232,39 @@ bool FITSData::convertMatToFITS(const cv::Mat &inImage)
         fits_write_key(fptr, TINT,    "STACKCNT", &numStacked, (char *)"Number of stacked frames", &status);
         fits_write_key(fptr, TDOUBLE, "EXPTIME",  &expTime, (char *)"Individual sub-exposure (s)", &status);
         fits_write_key(fptr, TDOUBLE, "EXPOSURE", &exposure, (char *)"Total integration time (s)", &status);
+
+        // Without this, the saved buffer has no WCS at all — stackSetupWCS() (called
+        // per-sub during a plate-solved live-stack session) already builds m_WCSHandle
+        // for in-memory/display use, but nothing previously carried it into the actual
+        // saved file, so a fresh load of that file (e.g. a batch post-processing job
+        // reading it back later) would find no WCS to work with — crop's WCS adjustment
+        // and any future photometric-calibration catalog cross-match both need this.
+        if (m_WCSHandle != nullptr)
+        {
+            fits_write_key(fptr, TDOUBLE, "EQUINOX", &m_WCSHandle->equinox, (char *)"Equinox", &status);
+            fits_write_key(fptr, TSTRING, "RADECSYS", (void *)m_WCSHandle->radesys, (char *)"Coordinate system", &status);
+            fits_write_key(fptr, TSTRING, "CTYPE1", (void *)m_WCSHandle->ctype[0], (char *)"WCS type of the X axis", &status);
+            fits_write_key(fptr, TSTRING, "CTYPE2", (void *)m_WCSHandle->ctype[1], (char *)"WCS type of the Y axis", &status);
+            fits_write_key(fptr, TDOUBLE, "CRVAL1", &m_WCSHandle->crval[0], (char *)"WCS reference X coordinate", &status);
+            fits_write_key(fptr, TDOUBLE, "CRVAL2", &m_WCSHandle->crval[1], (char *)"WCS reference Y coordinate", &status);
+            fits_write_key(fptr, TDOUBLE, "CRPIX1", &m_WCSHandle->crpix[0], (char *)"WCS reference X pixel", &status);
+            fits_write_key(fptr, TDOUBLE, "CRPIX2", &m_WCSHandle->crpix[1], (char *)"WCS reference Y pixel", &status);
+            // Persist the scale/rotation as a CD matrix rather than CDELTia+CROTAi. m_WCSHandle
+            // is a wcsset()-normalized copy of the align master's WCS, so its CDELTia is unity
+            // and its CROTAi zero with the real transformation held in PCi_ja — writing those
+            // members verbatim saved a 1 deg/px, unrotated WCS, and reloading such a file (as
+            // postprocess_load_master and postprocess_blend_channels do) found no usable
+            // solution at all. wcsEffectiveCD() collapses both conventions into the one form
+            // that always carries it.
+            double cd[4];
+            if (wcsEffectiveCD(m_WCSHandle, cd))
+            {
+                fits_write_key(fptr, TDOUBLE, "CD1_1", &cd[0], (char *)"WCS transformation matrix", &status);
+                fits_write_key(fptr, TDOUBLE, "CD1_2", &cd[1], (char *)"WCS transformation matrix", &status);
+                fits_write_key(fptr, TDOUBLE, "CD2_1", &cd[2], (char *)"WCS transformation matrix", &status);
+                fits_write_key(fptr, TDOUBLE, "CD2_2", &cd[3], (char *)"WCS transformation matrix", &status);
+            }
+        }
 
         if (channels == 3)
         {
@@ -1170,14 +1375,149 @@ double FITSData::calcStackSNR(const cv::Mat &inImage)
     }
 }
 
+bool FITSData::detectStarTrailing(const cv::Mat &image, double &medianElongation, int &numSources)
+{
+    medianElongation = -1.0;
+    numSources = 0;
+    if (image.empty())
+        return false;
+
+    try
+    {
+        // Collapse to a single bright-source plane. Average across channels rather
+        // than per-pixel max — max mixes each channel's own demosaic-interpolation
+        // shape at every pixel, which can distort a source's true outline; a plain
+        // average tracks the real (debayered) star/trail shape more faithfully.
+        cv::Mat gray;
+        if (image.channels() > 1)
+        {
+            std::vector<cv::Mat> channels;
+            cv::split(image, channels);
+            gray = channels[0].clone();
+            for (size_t i = 1; i < channels.size(); i++)
+                gray += channels[i];
+            gray /= static_cast<double>(channels.size());
+        }
+        else
+            gray = image;
+
+        // Threshold well above the noise floor to isolate stars/trails from sky
+        // background and faint nebulosity. mean+5*stddev is coarse but fast (a single
+        // pass) - this is a quality gate, not photometry.
+        cv::Scalar meanVal, stddevVal;
+        cv::meanStdDev(gray, meanVal, stddevVal);
+        const double threshold = meanVal[0] + 5.0 * stddevVal[0];
+        if (stddevVal[0] <= 0.0)
+            return false;
+
+        cv::Mat mask;
+        cv::threshold(gray, mask, threshold, 255, cv::THRESH_BINARY);
+        mask.convertTo(mask, CV_8U);
+
+        // Bridge small gaps within a single trail so it forms one contour instead of
+        // fragmenting into several, which would otherwise underestimate its elongation.
+        cv::dilate(mask, mask, cv::Mat(), cv::Point(-1, -1), 1);
+
+        std::vector<std::vector<cv::Point>> contours;
+        cv::findContours(mask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE);
+
+        std::vector<double> elongations;
+        for (const auto &contour : contours)
+        {
+            // fitEllipse needs >= 5 points; skip single/few-pixel hot-pixel-sized
+            // blobs. No upper bound here: a genuine tracking-failure trail produces
+            // a long, high-perimeter contour, which is exactly what this function
+            // needs to see to measure its elongation. A large but round contour
+            // (saturated core, bright nebula knot) still measures near-zero
+            // elongation and can't skew the median upward, so it's harmless to
+            // include rather than discard.
+            if (contour.size() < 5)
+                continue;
+            const cv::RotatedRect ellipse = cv::fitEllipse(contour);
+            const double major = std::max(ellipse.size.width, ellipse.size.height);
+            const double minor = std::min(ellipse.size.width, ellipse.size.height);
+            if (major <= 0.0)
+                continue;
+            elongations.push_back(1.0 - (minor / major));
+        }
+
+        numSources = static_cast<int>(elongations.size());
+        // Require a handful of sources before trusting the median - a sparse field
+        // (e.g. near the galactic pole, or a small ROI) shouldn't produce a false
+        // reject/accept off one or two ellipse fits.
+        if (numSources < 5)
+            return false;
+
+        std::nth_element(elongations.begin(), elongations.begin() + elongations.size() / 2, elongations.end());
+        medianElongation = elongations[elongations.size() / 2];
+        return true;
+    }
+    catch (const cv::Exception &ex)
+    {
+        qCDebug(KSTARS_FITS) << QString("OpenCV exception %1 in %2").arg(ex.what()).arg(__FUNCTION__);
+        return false;
+    }
+}
+
 // User signalled to redo post processing options with the passed in parameters
-void FITSData::redoPostProcessStack(const LiveStackPPData &ppParams)
+void FITSData::redoPostProcessStack(const StackPPData &ppParams, const FITSStack::PostProcessProgressCallback &onProgress,
+                                    const FITSStack::PostProcessCancelCallback &isCancelled)
 {
     // Update the new parameters
     m_LiveStackData.postProcessing = ppParams;
 
-    if (m_Stacks.isEmpty())
+    // Stacks whose linear stack was released (an evicted, since reloaded session) have
+    // nothing to recompute from either — post-process the current image, as for an
+    // adopted one.
+    const bool haveLinearStack = std::any_of(m_Stacks.cbegin(), m_Stacks.cend(), [](const QSharedPointer<FITSStack> &stack)
+    {
+        return stack && stack->hasLinearStack();
+    });
+    if (!haveLinearStack)
+    {
+        // No per-channel FITSStack sessions to redo — true for any "adopted" image
+        // (postprocess_blend_channels' output, or anything else built via
+        // setStackedImage() rather than a real directory stack). This used to just
+        // return here with zero indication anything was skipped: every
+        // postprocess_redo_postprocess call against a blended session silently did
+        // nothing at all, regardless of the parameters passed, while still
+        // acknowledging the command normally — confirmed via a real HOO composite
+        // where changing gradientAmt from 0.0 to 0.9 produced byte-identical output.
+        // Run postProcessImage() directly against the current image instead.
+        if (m_StackedImageMat.empty())
+        {
+            Q_EMIT stackFailed("No stacked image to post-process — start or blend a session first");
+            return;
+        }
+
+        auto future = QtConcurrent::run([this, ppParams, onProgress, isCancelled]() -> bool
+        {
+            StackData params;
+            params.postProcessing = ppParams;
+            FITSStack throwaway(this, StackChannel::SINGLE, params);
+            cv::Mat result = throwaway.postProcessImage(m_StackedImageMat, onProgress, isCancelled);
+            if (result.empty())
+                return false;
+            m_StackedImageMat = result;
+            return convertMatToFITS(m_StackedImageMat);
+        });
+
+        m_StackRedosInFlight++;
+        auto *watcher = new QFutureWatcher<bool>(this);
+        connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, isCancelled]()
+        {
+            watcher->deleteLater();
+            m_StackRedosInFlight--;
+            if (isCancelled && isCancelled())
+                Q_EMIT stackReady(true);
+            else if (watcher->future().result())
+                Q_EMIT stackReady();
+            else
+                Q_EMIT stackFailed("Post-processing failed to produce a usable image");
+        });
+        watcher->setFuture(future);
         return;
+    }
 
     // Collect futures for each stack reprocess
     QVector<QFuture<void>> futures;
@@ -1186,28 +1526,690 @@ void FITSData::redoPostProcessStack(const LiveStackPPData &ppParams)
         if (stack)
         {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-            futures << QtConcurrent::run(&FITSStack::redoPostProcessStack, stack.get(), ppParams);
+            futures << QtConcurrent::run(&FITSStack::redoPostProcessStack, stack.get(), ppParams, onProgress, isCancelled);
 #else
-            futures << QtConcurrent::run(stack.get(), &FITSStack::redoPostProcessStack, ppParams);
+            futures << QtConcurrent::run(stack.get(), &FITSStack::redoPostProcessStack, ppParams, onProgress, isCancelled);
 #endif
         }
     }
 
     // Create a combined future that waits for all others to complete
+    m_StackRedosInFlight++;
     QFuture<void> combined = QtConcurrent::run([futures]() mutable
     {
         for (auto &f : futures)
             f.waitForFinished();
     });
 
-    // Watch the combined future and process the final image when all stacks complete
+    // Watch the combined future and process the final image when all stacks complete.
+    // A stop request (isCancelled() true by the time every channel's redo has finished
+    // reacting to it) skips the combine/buffer-prep step entirely — each channel's own
+    // postProcessImage() already left m_StackedImageFinal as it was pre-redo (see
+    // FITSStack::redoPostProcessStack()), so there's nothing new to merge, and
+    // reporting "ready" here would be misleading.
     auto *watcher = new QFutureWatcher<void>(this);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher]()
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, isCancelled]()
     {
-        prepareStackBufferAsync();
         watcher->deleteLater();
+        m_StackRedosInFlight--;
+        if (isCancelled && isCancelled())
+            Q_EMIT stackReady(true);
+        else
+            prepareStackBufferAsync();
     });
     watcher->setFuture(combined);
+}
+
+bool FITSData::cropStack(const QRect &roi, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to crop — stack it first");
+        return false;
+    }
+
+    snapshotForUndo();
+    if (!CropOperation::apply(m_StackedImageMat, roi, m_WCSHandle, error))
+        return false;
+
+    m_StackStatistics.stats.width = m_StackedImageMat.cols;
+    m_StackStatistics.stats.height = m_StackedImageMat.rows;
+    // Also keep the general Statistic struct in sync
+    m_Statistics.width = static_cast<uint16_t>(m_StackedImageMat.cols);
+    m_Statistics.height = static_cast<uint16_t>(m_StackedImageMat.rows);
+
+    if (m_WCSHandle != nullptr)
+    {
+        // Keep the header records consistent with the adjusted WCS, same as
+        // stackSetupWCS() does after building it in the first place.
+        updateRecordValue("CRPIX1", m_WCSHandle->crpix[0], "CRPIX1");
+        updateRecordValue("CRPIX2", m_WCSHandle->crpix[1], "CRPIX2");
+    }
+
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the cropped image");
+        return false;
+    }
+
+    return true;
+}
+
+bool FITSData::applyAutoStretch(double targetBackground, double shadowsClipping, QString &error, bool linked,
+                                bool neutralizeBackground)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to stretch — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!AutoStretch::apply(m_StackedImageMat, error, targetBackground, shadowsClipping, linked, neutralizeBackground))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the stretched image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyCurve(const QVector<QPointF> &controlPoints, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to apply a curve to — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!CurveOperation::apply(m_StackedImageMat, controlPoints, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the curved image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyCurvePerChannel(const QVector<QVector<QPointF>> &channelPoints, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to apply curves to — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!CurveOperation::applyPerChannel(m_StackedImageMat, channelPoints, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the curved image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyStretch(const StretchRequest &params, float &appliedInputMin, float &appliedInputMax,
+                            QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to stretch — stack it first");
+        return false;
+    }
+
+    const bool haveSharedCurve = !params.points.isEmpty();
+    const bool haveChannelCurves = !params.channelPoints.isEmpty();
+    if (haveSharedCurve && haveChannelCurves)
+    {
+        error = QStringLiteral("applyStretch takes either a shared curve or per-channel curves, not both");
+        return false;
+    }
+    const bool haveCurve = haveSharedCurve || haveChannelCurves;
+
+    // Resolve the curve's input range *before* mutating anything, so an unusable request
+    // fails with the image untouched rather than half-processed. See StretchRequest for
+    // the resolution order; deriving from the image is only meaningful (and only needed)
+    // when the autostretch above isn't about to normalize it.
+    float inputMin = params.inputMin;
+    float inputMax = params.inputMax;
+    if (!params.haveInputRange)
+    {
+        if (params.autoStretch)
+        {
+            // AutoStretch::apply() normalizes to [0,1] by definition.
+            inputMin = 0.0f;
+            inputMax = 1.0f;
+        }
+        else
+        {
+            CurveOperation::deriveInputRange(m_StackedImageMat, inputMin, inputMax);
+        }
+    }
+    if (haveCurve && !(inputMax > inputMin))
+    {
+        error = QStringLiteral("Stretch curve needs a non-empty input range");
+        return false;
+    }
+
+    // One snapshot for the whole fused operation — this is the point of fusing, and it's
+    // also why a curve-stage failure has to roll the autostretch back rather than simply
+    // not applying (see below).
+    snapshotForUndo();
+
+    if (params.autoStretch)
+    {
+        if (!AutoStretch::apply(m_StackedImageMat, error, params.targetBackground, params.shadowsClipping,
+                                params.linked, params.neutralizeBackground))
+        {
+            // AutoStretch::apply() only fails on its up-front empty/depth checks, so
+            // nothing was written — drop the snapshot rather than leaving a failed
+            // operation looking undoable.
+            m_UndoStackedImageMat.release();
+            return false;
+        }
+    }
+
+    if (haveCurve)
+    {
+        const bool curveOk = haveSharedCurve
+                             ? CurveOperation::apply(m_StackedImageMat, params.points, inputMin, inputMax, error)
+                             : CurveOperation::applyPerChannel(m_StackedImageMat, params.channelPoints, inputMin,
+                                 inputMax, error);
+        if (!curveOk)
+        {
+            // All-or-nothing. The autostretch already rewrote the buffer, and the single
+            // undo snapshot can't express "stretched but not curved" — which is exactly
+            // the state a two-command caller would be left in. Restore and drop the
+            // snapshot so a rejected curve leaves the session exactly as it was.
+            m_StackedImageMat = m_UndoStackedImageMat.clone();
+            m_UndoStackedImageMat.release();
+            return false;
+        }
+    }
+
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the stretched image");
+        return false;
+    }
+
+    appliedInputMin = inputMin;
+    appliedInputMax = inputMax;
+    return true;
+}
+
+bool FITSData::saveStackedImage(const QString &path, QString &error)
+{
+    if (isStackedImageEmpty())
+    {
+        error = QStringLiteral("No stacked image to save — stack it first");
+        return false;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+    {
+        error = QString("Failed to open %1 for writing: %2").arg(path).arg(file.errorString());
+        return false;
+    }
+
+    if (file.write(*m_StackedBuffer) != m_StackedBuffer->size())
+    {
+        error = QString("Failed to write %1: %2").arg(path).arg(file.errorString());
+        return false;
+    }
+
+    return true;
+}
+
+bool FITSData::isStackingActive() const
+{
+    const bool unprocessedSubs = !m_StackSubs.empty() && m_StackSubPos < m_StackSubs.size();
+    return !m_StackQ.isEmpty() || unprocessedSubs || (m_CurrentStack && m_CurrentStack->getStackInProgress())
+           || m_StackPrepareFuture.isRunning() || m_StackRedosInFlight > 0;
+}
+
+// Hand freed heap back to the OS. glibc keeps freed chunks in its per-thread arenas,
+// and stacking frees a lot from many worker threads, so without this the process
+// keeps a large share of what it just released.
+static void returnFreedMemoryToOS()
+{
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
+}
+
+double FITSData::residentStackBytes() const
+{
+    auto matBytes = [](const cv::Mat & mat)
+    {
+        // elemSize() asserts on an empty matrix in builds without NDEBUG
+        return mat.empty() ? 0.0 : static_cast<double>(mat.total()) * mat.elemSize();
+    };
+    double bytes = matBytes(m_StackedImageMat) + matBytes(m_UndoStackedImageMat);
+    if (m_StackedBuffer)
+        bytes += m_StackedBuffer->size();
+    for (const auto &stack : m_Stacks)
+        if (stack)
+            bytes += stack->linearStackBytes();
+    return bytes;
+}
+
+void FITSData::releaseStackBatchState()
+{
+    for (auto &stack : m_Stacks)
+        if (stack)
+            stack->releaseBatchState();
+    delete[] m_StackImageBuffer;
+    m_StackImageBuffer = nullptr;
+    m_StackImageBufferSize = 0;
+    returnFreedMemoryToOS();
+}
+
+void FITSData::evictStackedImage()
+{
+    releaseStackedImage();
+    for (auto &stack : m_Stacks)
+        if (stack)
+            stack->releaseLinearStack();
+    delete[] m_StackImageBuffer;
+    m_StackImageBuffer = nullptr;
+    m_StackImageBufferSize = 0;
+    returnFreedMemoryToOS();
+}
+
+void FITSData::releaseStackedImage()
+{
+    // Release order matters only for clarity: the Mat is the authoritative copy,
+    // the FITS buffer and the undo snapshot are derivatives that are rebuilt/
+    // re-taken on demand. Doing this drops a full image-sized allocation per held
+    // buffer — see the header comment for why a caller would want to.
+    m_StackedImageMat.release();
+    if (m_StackedBuffer)
+        m_StackedBuffer->clear();
+    m_UndoStackedImageMat.release();
+}
+
+void FITSData::snapshotForUndo()
+{
+    m_UndoStackedImageMat = m_StackedImageMat.clone();
+    if (m_WCSHandle != nullptr)
+    {
+        m_UndoCrpix1 = m_WCSHandle->crpix[0];
+        m_UndoCrpix2 = m_WCSHandle->crpix[1];
+    }
+}
+
+bool FITSData::undoLastOperation(QString &error)
+{
+    if (m_UndoStackedImageMat.empty())
+    {
+        error = QStringLiteral("Nothing to undo");
+        return false;
+    }
+
+    m_StackedImageMat = m_UndoStackedImageMat;
+    m_UndoStackedImageMat.release(); // single-level — consume it, don't leave it undoable again
+    m_StackStatistics.stats.width = m_StackedImageMat.cols;
+    m_StackStatistics.stats.height = m_StackedImageMat.rows;
+    // See cropStack() — keep the general Statistic struct (width()/height(),
+    // buildPreviewMetadata()'s "resolution") in sync too, e.g. undoing a crop.
+    m_Statistics.width = static_cast<uint16_t>(m_StackedImageMat.cols);
+    m_Statistics.height = static_cast<uint16_t>(m_StackedImageMat.rows);
+
+    if (m_WCSHandle != nullptr)
+    {
+        // Restore the reference pixel cropStack() may have adjusted — same header
+        // records it updates after a crop, kept consistent here too.
+        m_WCSHandle->crpix[0] = m_UndoCrpix1;
+        m_WCSHandle->crpix[1] = m_UndoCrpix2;
+        updateRecordValue("CRPIX1", m_WCSHandle->crpix[0], "CRPIX1");
+        updateRecordValue("CRPIX2", m_WCSHandle->crpix[1], "CRPIX2");
+    }
+
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the restored image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::setStackedImage(const cv::Mat &image, QString &error, const struct wcsprm *sourceWcs)
+{
+    if (image.empty())
+    {
+        error = QStringLiteral("Cannot adopt an empty image");
+        return false;
+    }
+    if (image.depth() != CV_32F || (image.channels() != 1 && image.channels() != 3))
+    {
+        error = QStringLiteral("setStackedImage expects a CV_32F image with 1 or 3 channels");
+        return false;
+    }
+
+    m_StackedImageMat = image;
+    m_StackStatistics.stats.width = image.cols;
+    m_StackStatistics.stats.height = image.rows;
+    m_Statistics.width = static_cast<uint16_t>(image.cols);
+    m_Statistics.height = static_cast<uint16_t>(image.rows);
+    m_Statistics.channels = image.channels();
+
+    if (m_WCSHandle != nullptr)
+    {
+        wcsvfree(&m_nwcs, &m_WCSHandle);
+        m_nwcs = 0;
+        m_WCSHandle = nullptr;
+    }
+
+    // Deep-copy the caller's WCS (e.g. ChannelBlendOperation::blendRGB()'s outRefWcs)
+    // the same way stackSetupWCS() does for a real stack, so a blend result gets a WCS
+    // of its own rather than aliasing a pointer some other session's FITSData owns and
+    // may free independently.
+    if (sourceWcs != nullptr)
+    {
+        m_WCSHandle = new struct wcsprm;
+        m_WCSHandle->flag = -1; // Allocate space
+        int status = 0;
+        if ((status = wcssub(1, sourceWcs, 0x0, 0x0, m_WCSHandle)) != 0)
+        {
+            qCDebug(KSTARS_FITS) << QString("setStackedImage wcssub error %1 %2").arg(status).arg(wcs_errmsg[status]);
+            delete m_WCSHandle;
+            m_WCSHandle = nullptr;
+        }
+        else if ((status = wcsset(m_WCSHandle)) != 0)
+        {
+            qCDebug(KSTARS_FITS) << QString("setStackedImage wcsset error %1 %2").arg(status).arg(wcs_errmsg[status]);
+            wcsvfree(&m_nwcs, &m_WCSHandle);
+            m_nwcs = 0;
+            m_WCSHandle = nullptr;
+        }
+    }
+
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to encode the adopted image");
+        return false;
+    }
+
+    if (m_WCSHandle != nullptr)
+    {
+        // Keep the header records consistent with the adopted WCS, same as
+        // stackSetupWCS() does after building it in the first place.
+        updateRecordValue("EQUINOX", m_WCSHandle->equinox, "EQUINOX");
+        updateRecordValue("CRVAL1", m_WCSHandle->crval[0], "CRVAL1");
+        updateRecordValue("CRVAL2", m_WCSHandle->crval[1], "CRVAL2");
+        updateRecordValue("RADECSYS", QString(m_WCSHandle->radesys), "RADECSYS");
+        updateRecordValue("CTYPE1", QString(m_WCSHandle->ctype[0]), "CTYPE1");
+        updateRecordValue("CTYPE2", QString(m_WCSHandle->ctype[1]), "CTYPE2");
+        updateRecordValue("CRPIX1", m_WCSHandle->crpix[0], "CRPIX1");
+        updateRecordValue("CRPIX2", m_WCSHandle->crpix[1], "CRPIX2");
+        updateWCSMatrixRecords();
+    }
+
+    return true;
+}
+
+bool FITSData::applySaturation(double amt, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to adjust saturation on — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!SaturationOperation::apply(m_StackedImageMat, amt, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the saturation-adjusted image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyContrast(double amt, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to adjust contrast on — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!ContrastOperation::apply(m_StackedImageMat, amt, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the contrast-adjusted image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyDenoise(double amt, DenoiseMethod method, double chromaAmt, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to denoise — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!DenoiseOperation::apply(m_StackedImageMat, amt, method, chromaAmt, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the denoised image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyBGE(double strength, QString &error)
+{
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to process — stack it first");
+        return false;
+    }
+    snapshotForUndo();
+    if (!BGEOperation::apply(m_StackedImageMat, strength, error))
+        return false;
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the background-extracted image");
+        return false;
+    }
+    return true;
+}
+
+bool FITSData::applyPhotometricCalibration(double strength, double maxCatalogMagnitude, double matchRadiusArcsec,
+        QString &error, int &starsDetected, int &starsMatched)
+{
+    starsDetected = 0;
+    starsMatched = 0;
+
+    if (m_StackedImageMat.empty())
+    {
+        error = QStringLiteral("No stacked image to color-calibrate — stack it first");
+        return false;
+    }
+    if (m_StackedImageMat.channels() != 3)
+    {
+        error = QStringLiteral("Photometric color calibration requires an RGB image");
+        return false;
+    }
+    if (m_WCSHandle == nullptr)
+    {
+        error = QStringLiteral("No WCS available — this image must come from a plate-solved stack, or a blend "
+                               "whose inputs were plate-solved");
+        return false;
+    }
+
+    auto *starComponent = KStarsData::Instance()->skyComposite()->starComponent();
+    if (!starComponent)
+    {
+        error = QStringLiteral("Star catalog is not available");
+        return false;
+    }
+
+    // Located like any other KStars data file — see StarComponent::addDeepStarCatalogIfExists()'s
+    // identical use of KSPaths::locate() for deepstars.dat. KStars' own bundled
+    // catalog frequently has no usable B-V for non-named stars (see
+    // PhotometricCatalog's class comment), so this file is required, not an optional
+    // caller-supplied extra: without it, most detected stars would only ever get the
+    // "no usable photometry" neutral-gray fallback below, not a real correction.
+    const QString photometricCatalogPath = KSPaths::locate(QStandardPaths::AppLocalDataLocation,
+                                           QStringLiteral("photometriccatalog.bin"));
+    if (photometricCatalogPath.isEmpty())
+    {
+        error = QStringLiteral("Photometric catalog not found — download the Tycho2 Photometric Catalog first "
+                               "(expected at ~/.local/share/kstars/photometriccatalog.bin)");
+        return false;
+    }
+
+    QString catalogError;
+    if (!PhotometricCatalog::load(photometricCatalogPath, catalogError))
+    {
+        error = catalogError;
+        return false;
+    }
+
+    QString detectError;
+    const auto detected = PhotometricCalibrationOperation::detectStars(m_StackedImageMat, detectError);
+    starsDetected = static_cast<int>(detected.size());
+    if (detected.empty())
+    {
+        if (!detectError.isEmpty())
+        {
+            error = detectError;
+            return false;
+        }
+        return true; // no star-like blobs found — nothing to do
+    }
+
+    // Same DATE-OBS-or-now epoch as the field-star annotation code above (see
+    // objectsInImage()) — starsInAperture() filters by apparent (not J2000) RA/Dec, so
+    // an epoch is needed either way.
+    KSNumbers *num = nullptr;
+    QVariant date;
+    if (getRecordValue("DATE-OBS", date))
+    {
+        QString tsString(date.toString());
+        tsString = tsString.remove('\'').trimmed();
+        tsString += "Z";
+        QDateTime ts = QDateTime::fromString(tsString, Qt::ISODate);
+        if (ts.isValid())
+            num = new KSNumbers(KStarsDateTime(ts).djd());
+    }
+    if (num == nullptr)
+        num = new KSNumbers(KStarsData::Instance()->ut().djd());
+
+    const double matchRadiusDeg = matchRadiusArcsec / 3600.0;
+    std::vector<PhotometricCalibrationOperation::StarMatch> matches;
+    int catalogMatchCount = 0;
+
+    for (const auto &star : detected)
+    {
+        SkyPoint skyPoint;
+        if (!pixelToWCS(QPointF(star.pixel.x, star.pixel.y), skyPoint))
+            continue;
+        // pixelToWCS() only sets RA0/Dec0 (J2000); starsInAperture() filters by
+        // angular distance using the apparent RA/Dec, so that must be derived too.
+        skyPoint.updateCoordsNow(num);
+
+        QList<StarObject *> candidates;
+        starComponent->starsInAperture(candidates, skyPoint, matchRadiusDeg, static_cast<float>(maxCatalogMagnitude));
+
+        StarObject *best = nullptr;
+        double bestSeparationDeg = matchRadiusDeg;
+        for (auto *candidate : candidates)
+        {
+            const double separation = skyPoint.angularDistanceTo(candidate).Degrees();
+            if (separation <= bestSeparationDeg)
+            {
+                bestSeparationDeg = separation;
+                best = candidate;
+            }
+        }
+
+        // sentinel for "undefined" — see StarObject::getBVIndex()
+        const float bv = best ? best->getBVIndex() : 99.9f;
+
+        float targetR, targetG, targetB;
+        if (bv < 90.0f)
+        {
+            PhotometricCalibrationOperation::colorFromBVIndex(bv, targetR, targetG, targetB);
+            catalogMatchCount++;
+        }
+        else
+        {
+            // KStars' own catalog either found nothing here, or found a match with no
+            // usable photometry (a real, observed gap on installs carrying only the
+            // stock unnamedstars.dat/deepstars.dat files) — fall back to the
+            // supplementary (RA, Dec, V, B-V) catalog, keyed on the same J2000
+            // RA0/Dec0 pixelToWCS() already computed.
+            bool gotColor = false;
+            if (PhotometricCatalog::isLoaded())
+            {
+                float supplementalV, supplementalBv;
+                if (PhotometricCatalog::findNearest(skyPoint.ra0().Degrees(), skyPoint.dec0().Degrees(),
+                                                    matchRadiusDeg, supplementalV, supplementalBv))
+                {
+                    PhotometricCalibrationOperation::colorFromBVIndex(supplementalBv, targetR, targetG, targetB);
+                    gotColor = true;
+                    catalogMatchCount++;
+                }
+            }
+            if (!gotColor)
+            {
+                // No real photometry available at all for this detected star (no
+                // catalog covers it, or none of the ones consulted have a color for
+                // it). A real field packs far more visible stars than any catalog
+                // lookup can realistically resolve one-by-one, so most detected stars
+                // land here — leaving them untouched would mean they keep whatever
+                // chroma bias the channel-combine/denoise/saturation pipeline gave
+                // them (confirmed on real data: a systematic ~2% green deficit versus
+                // R/B, reading as a magenta/reddish cast across nearly every star).
+                // Pulling them toward neutral gray instead is strictly better than
+                // that known bias, even without knowing this particular star's real
+                // color.
+                targetR = targetG = targetB = 1.0f / 3.0f;
+            }
+        }
+
+        PhotometricCalibrationOperation::StarMatch match;
+        match.pixel = star.pixel;
+        match.radiusPx = star.radiusPx;
+        match.targetR = targetR;
+        match.targetG = targetG;
+        match.targetB = targetB;
+        matches.push_back(match);
+    }
+
+    delete num;
+    starsMatched = static_cast<int>(matches.size());
+
+    qCInfo(KSTARS_FITS) << QString("Photometric calibration: %1 star(s) detected, %2 corrected "
+                                   "(%3 via real catalog color, %4 via neutral fallback)")
+                        .arg(detected.size()).arg(matches.size()).arg(catalogMatchCount)
+                        .arg(matches.size() - catalogMatchCount);
+
+    if (matches.empty())
+        return true; // nothing matched — not an error, just nothing to correct
+
+    snapshotForUndo();
+    if (!PhotometricCalibrationOperation::apply(m_StackedImageMat, matches, strength, error))
+        return false;
+
+    if (!convertMatToFITS(m_StackedImageMat))
+    {
+        error = QStringLiteral("Failed to re-encode the color-calibrated image");
+        return false;
+    }
+
+    return true;
 }
 
 bool FITSData::processNextSub(LiveStackFile &sub)
@@ -1230,15 +2232,18 @@ bool FITSData::processNextSub(LiveStackFile &sub)
             qCDebug(KSTARS_FITS) << QString("Unable to load sub %1").arg(sub.file);
         else
         {
-            bool plateSolving = (m_LiveStackData.alignMethod == LiveStackAlignMethod::PLATE_SOLVE);
+            bool plateSolving = (m_LiveStackData.alignMethod == StackAlignMethod::PLATE_SOLVE);
             if (plateSolving && m_StackSubIndex <= 0)
             {
                 // 1st time solving, or solving had a problem so use WCS from sub header.
                 // stackLoadWCS() only provides an optional position hint for the plate solver;
                 // its failure (e.g. fresh sub with no WCS in header) must NOT prevent addSub().
                 if (stackLoadWCS())
+                    // Scale from the effective CD matrix, not CDELTia — for the CDi_ja header
+                    // a solved sub carries, CDELTia is wcsset()'s unity fill-in and would hand
+                    // the solver a 3600"/px hint that matches no index file at all.
                     setStackSubSolution(m_StackWCSHandle->crval[0], m_StackWCSHandle->crval[1],
-                                        std::fabs(m_StackWCSHandle->cdelt[0]) * 3600.0, -1, -1);
+                                        wcsPixelScale(m_StackWCSHandle) * 3600.0, -1, -1);
                 else
                 {
                     // Fall back to the simpler RA/DEC/SCALE keywords that Ekos capture writes
@@ -1400,7 +2405,7 @@ void FITSData::stackFITSLoaded()
         return;
     }
 
-    bool plateSolving = (m_LiveStackData.alignMethod == LiveStackAlignMethod::PLATE_SOLVE);
+    bool plateSolving = (m_LiveStackData.alignMethod == StackAlignMethod::PLATE_SOLVE);
     auto currentChannel = channelForStack(m_CurrentStack);
     switch (action)
     {
@@ -1422,7 +2427,7 @@ void FITSData::stackFITSLoaded()
                 QString target;
                 if (getRecordValue("OBJECT", value, true))
                     target = value.toString();
-                double exposure;
+                double exposure = 0;
                 if (getRecordValue("EXPTIME", value, true))
                     exposure = value.toDouble();
                 initLiveStackMetadata(target, exposure);
@@ -1568,6 +2573,8 @@ void FITSData::updateLiveStackMetadata()
 // Update plate solving status
 void FITSData::solverDone(const bool timedOut, const bool success, const double hfr, const int numStars)
 {
+    qCDebug(KSTARS_FITS) << QString("Solve done: timedOut=%1 success=%2 hfr=%3 numStars=%4 subPos=%5")
+                         .arg(timedOut).arg(success).arg(hfr).arg(numStars).arg(m_StackSubPos);
     bool ok = success && !timedOut;
 
     // This plate solving result could be on a sub to be stacked, or the align master, or the sub could
@@ -1594,6 +2601,21 @@ void FITSData::solverDone(const bool timedOut, const bool success, const double 
     }
     else if (ok && alignMaster && !m_AlignMasterProcessed)
     {
+        // Re-validate m_StackWCSHandle right here rather than trusting `ok` alone — it's
+        // a single member reused across every sub's stackLoadWCS() call in this channel's
+        // session, so if another sub's solve-completion callback runs (e.g. via a queued
+        // connection) between when THIS sub's WCS was validated and when this handler
+        // actually executes, it could already have been overwritten. Same sanity check
+        // stackLoadWCS() itself already applies (see its own comment) — reused here as a
+        // last-resort guard against baking a stale/bogus WCS (e.g. a wcslib-default
+        // 1 deg/px scale) into this channel's stack.
+        if (!wcsHasPlateSolution(m_StackWCSHandle))
+        {
+            qCWarning(KSTARS_FITS) << "Align master WCS is stale or invalid at consumption time — "
+                                      "skipping, next successfully-solved sub can still become align master.";
+            return;
+        }
+
         // This is the Align Master so load the WCS info into all fitsstacks
         m_AlignMasterProcessed = true;
 
@@ -1634,7 +2656,7 @@ void FITSData::solverDone(const bool timedOut, const bool success, const double 
         QString target;
         if (getRecordValue("OBJECT", value, true))
             target = value.toString();
-        double exposure;
+        double exposure = 0;
         if (getRecordValue("EXPTIME", value, true))
             exposure = value.toDouble();
         initLiveStackMetadata(target, exposure);
@@ -1772,7 +2794,27 @@ void FITSData::stackProcessDone()
         qCDebug(KSTARS_FITS) << "Stacking operation failed";
 
     updateLiveStackMetadata();
+
+    // A batch only needs its result once the last batch is in: combining and encoding
+    // after every batch would cost time and memory for an image nobody sees.
+    if (m_StackBatchMode && !m_StackQ.isEmpty())
+    {
+        incrementalStack();
+        return;
+    }
+
     prepareStackBufferAsync();
+
+    // If more subs were already queued when this batch was kicked off (a batch
+    // post-processing folder with more files than numInMem, or several new
+    // live-capture subs landing between watcher polls), the only thing that
+    // would otherwise drain m_StackQ is a *live* filesystem-watch event noticing
+    // a genuinely new file arrive — which never fires for files that already
+    // existed before watching began. Continue explicitly instead of silently
+    // stalling forever with subs still queued (incrementalStack() is a no-op
+    // when the queue is already empty, which is the normal live-capture case,
+    // so this doesn't change existing behavior there).
+    incrementalStack();
 }
 
 // Setup the call to prepareStackBuffer and run in background
@@ -1794,12 +2836,23 @@ void FITSData::prepareStackBufferAsync()
 #endif
 
     // Watch for completion
-    auto *watcher = new QFutureWatcher<void>(this);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher]()
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher]()
     {
         watcher->deleteLater();
-        qCDebug(KSTARS_FITS) << "Stack buffer ready. Emitting stackReady().";
-        Q_EMIT stackReady();
+        if (watcher->future().result())
+        {
+            if (m_StackBatchMode && !isStackingActive())
+                releaseStackBatchState();
+            qCDebug(KSTARS_FITS) << "Stack buffer ready. Emitting stackReady().";
+            Q_EMIT stackReady();
+        }
+        else
+        {
+            qCDebug(KSTARS_FITS) << "prepareStackBuffer() produced no usable result — emitting stackFailed().";
+            Q_EMIT stackFailed("Stacking produced no usable result — every sub may have failed "
+                               "calibration/alignment/plate-solving, or the combine came back empty");
+        }
     });
     watcher->setFuture(m_StackPrepareFuture);
 }
@@ -1860,11 +2913,7 @@ void FITSData::stackSetupWCS()
     updateRecordValue("CRPIX1", m_WCSHandle->crpix[0], "CRPIX1");
     updateRecordValue("CRPIX2", m_WCSHandle->crpix[1], "CRPIX2");
 
-    updateRecordValue("CDELT1", m_WCSHandle->cdelt[0], "CDELT1");
-    updateRecordValue("CDELT2", m_WCSHandle->cdelt[1], "CDELT2");
-
-    updateRecordValue("CROTA1", m_WCSHandle->crota[0], "CROTA1");
-    updateRecordValue("CROTA2", m_WCSHandle->crota[1], "CROTA2");
+    updateWCSMatrixRecords();
 
     m_ObjectsSearched = false;
     m_CatObjectsSearched = false;
@@ -2135,6 +3184,14 @@ bool FITSData::loadFITSImage(const QByteArray &buffer, const bool isCompressed)
             m_Statistics.channels = 1;
     }
 
+    // Statistic keeps per-channel values in fixed 3-element arrays, so a cube
+    // with more planes than that can only be handled as a mono image.
+    if (naxes[2] > 3)
+    {
+        qCWarning(KSTARS_FITS) << "FITS cube with" << naxes[2] << "planes, using the first plane only.";
+        m_Statistics.channels = 1;
+    }
+
     m_ImageBufferSize = m_Statistics.samples_per_channel * m_Statistics.channels * m_Statistics.bytesPerPixel;
     m_ImageBuffer = new uint8_t[m_ImageBufferSize];
     if (m_ImageBuffer == nullptr)
@@ -2172,7 +3229,29 @@ bool FITSData::loadFITSImage(const QByteArray &buffer, const bool isCompressed)
 
     // Only check for debayed IF the original naxes[2] is 1
     // which is for single channels.
-    if (naxes[2] == 1 && m_Statistics.channels == 1 && Options::autoDebayer() && checkDebayerFITS())
+    const bool mosaic = naxes[2] == 1 && m_Statistics.channels == 1 && Options::autoDebayer();
+
+    // A frame just captured into memory is only debayered for display: the camera saves the raw data.
+    // Keep that from costing more memory than it is worth, see BayerUtils::previewDebayerMode().
+    PreviewDebayer previewMode = PreviewDebayer::Full;
+    m_SuperpixelPreview = false;
+    if (mosaic && !buffer.isEmpty() && (m_Mode == FITS_NORMAL || m_Mode == FITS_CALIBRATE))
+    {
+        QVariant frameType;
+        if (!getRecordValue("FRAME", frameType))
+            getRecordValue("IMAGETYP", frameType);
+        const double fullDebayerBytes = 2.0 * m_Statistics.samples_per_channel * 3 * m_Statistics.bytesPerPixel;
+        const double availableBytes = KSUtils::getAvailableRAM();
+        previewMode = BayerUtils::previewDebayerMode(frameType.toString(), fullDebayerBytes, availableBytes);
+
+        if (previewMode == PreviewDebayer::None && !frameType.toString().contains("dark", Qt::CaseInsensitive)
+                && !frameType.toString().contains("bias", Qt::CaseInsensitive))
+            qCWarning(KSTARS_FITS) << "Not enough memory to debayer the preview, showing the raw frame. Required:"
+                                   << KFormat().formatByteSize(fullDebayerBytes) << "Available:"
+                                   << KFormat().formatByteSize(availableBytes);
+    }
+
+    if (mosaic && previewMode != PreviewDebayer::None && checkDebayerFITS())
     {
         // Save bayer image on disk in case we need to save it later since debayer destorys this data
         if (m_isTemporary && m_TemporaryDataFile.open())
@@ -2182,17 +3261,18 @@ bool FITSData::loadFITSImage(const QByteArray &buffer, const bool isCompressed)
             m_Filename = m_TemporaryDataFile.fileName();
         }
 
-        if (debayer())
+        if (previewMode == PreviewDebayer::Superpixel ? debayerSuperpixel() : debayer())
             calculateStats(false, false);
     }
     else
         calculateStats(false, false);
 
-    if (m_Mode == FITS_NORMAL || m_Mode == FITS_ALIGN)
+    // A superpixel preview is half the size of the frame described by its WCS header
+    if ((m_Mode == FITS_NORMAL || m_Mode == FITS_ALIGN) && !m_SuperpixelPreview)
         loadWCS();
 #if !defined (KSTARS_LITE)
     else if (m_Mode == FITS_LIVESTACKING &&
-             m_LiveStackData.alignMethod == LiveStackAlignMethod::PLATE_SOLVE)
+             m_LiveStackData.alignMethod == StackAlignMethod::PLATE_SOLVE)
         stackSetupWCS();
 #endif // !KSTARS_LITE
 
@@ -2304,6 +3384,15 @@ bool FITSData::stackLoadFITSImage(QString filename, const bool isCompressed)
     {
         qCDebug(KSTARS_FITS) << QString("Image %1 has invalid dimensions %2x%3")
                              .arg(filename).arg(naxes[0]).arg(naxes[1]);
+        return false;
+    }
+
+    // Stacking handles mono and RGB subs only, like stackLoadXISFImage(). The per-channel statistics
+    // are kept in fixed 3-element arrays, so a cube with more planes would overrun them.
+    if (naxes[2] != 1 && naxes[2] != 3)
+    {
+        qCDebug(KSTARS_FITS) << QString("Image %1 has %2 planes, it is neither mono nor color. Ignoring...")
+                             .arg(filename).arg(naxes[2]);
         return false;
     }
 
@@ -2442,7 +3531,7 @@ bool FITSData::stackLoadXISFImage(QString filename)
     try
     {
         LibXISF::XISFReader xisfReader;
-        xisfReader.open(filename.toLocal8Bit().data());
+        xisfReader.open(filename.toStdString());
 
         if (xisfReader.imagesCount() == 0)
         {
@@ -2634,16 +3723,6 @@ bool FITSData::stackLoadWCS()
         return false;
     }
 
-    // FIXME: Call above goes through EVEN if no WCS is present, so we're adding this to return for now.
-    if (m_StackWCSHandle->crpix[0] == 0)
-    {
-        wcsvfree(&m_Stacknwcs, &m_StackWCSHandle);
-        m_StackWCSHandle = nullptr;
-        m_Stacknwcs = 0;
-        qCDebug(KSTARS_FITS) << QString("No world coordinate systems found (check)");
-        return false;
-    }
-
     cdfix(m_StackWCSHandle);
     if ((status = wcsset(m_StackWCSHandle)) != 0)
     {
@@ -2653,6 +3732,21 @@ bool FITSData::stackLoadWCS()
         qCDebug(KSTARS_FITS) << QString("wcsset error %1").arg(wcs_errmsg[status]);
         return false;
     }
+
+    // FIXME: wcspih() above goes through EVEN if no WCS is present, so we're adding this to
+    // return for now. A raw, never-plate-solved sub must be rejected here or wcslib's
+    // fill-in 3600"/pixel scale gets fed to the plate solver, guaranteeing every solve fails.
+    // Checked only after wcsset(), which is what turns a CDi_ja header - what every solved
+    // sub actually carries - into a matrix wcsHasPlateSolution() can read; checking before it
+    // rejected every genuinely solved sub, since CDELTia is still at its 1.0 default then.
+    if (!wcsHasPlateSolution(m_StackWCSHandle))
+    {
+        wcsvfree(&m_Stacknwcs, &m_StackWCSHandle);
+        m_StackWCSHandle = nullptr;
+        m_Stacknwcs = 0;
+        qCDebug(KSTARS_FITS) << QString("No world coordinate systems found (check)");
+        return false;
+    }
     return true;
 }
 
@@ -2660,19 +3754,27 @@ bool FITSData::stackLoadWCS()
 // Indi should set these up normally but if stacking subs from elsewhere these may be omitted
 void FITSData::stackCreateWCSParams()
 {
-    const QSet<QString> wcsKeys = { "CTYPE1", "CTYPE2", "CRVAL1", "CRVAL2", "CRPIX1", "CRPIX2", "CDELT1", "CDELT2" };
+    // The pixel scale/rotation half of a WCS may be expressed either as CDELT1/CDELT2 (+ an
+    // optional PC matrix) or as a CD matrix (CD1_1/CD1_2/CD2_1/CD2_2) - both are valid FITS WCS
+    // conventions and wcslib's cdfix() (called from stackLoadWCS()) normalizes either into the
+    // same internal form, so a CD matrix must count as satisfying this requirement too. Treating
+    // it as missing just because CDELT1/CDELT2 aren't present would synthesize a placeholder WCS
+    // on top of what's already a perfectly good, previously-solved one.
+    const QSet<QString> requiredKeys = { "CTYPE1", "CTYPE2", "CRVAL1", "CRVAL2", "CRPIX1", "CRPIX2" };
+    const QSet<QString> cdMatrixKeys = { "CD1_1", "CD1_2", "CD2_1", "CD2_2" };
 
-    int keys = 0;
+    QSet<QString> found;
     for (auto &fitsKeyword : m_StackHeaderRecords)
     {
-        if (wcsKeys.contains(fitsKeyword.key))
-        {
-            if (++keys >= wcsKeys.size())
-                break;
-        }
+        if (requiredKeys.contains(fitsKeyword.key) || cdMatrixKeys.contains(fitsKeyword.key)
+                || fitsKeyword.key == "CDELT1" || fitsKeyword.key == "CDELT2")
+            found.insert(fitsKeyword.key);
     }
 
-    if (keys < wcsKeys.size())
+    const bool hasCore = found.contains(requiredKeys);
+    const bool hasScale = (found.contains("CDELT1") && found.contains("CDELT2")) || found.contains(cdMatrixKeys);
+
+    if (!hasCore || !hasScale)
         setupWCSParams(true);
 }
 #endif // !KSTARS_LITE
@@ -2688,7 +3790,7 @@ bool FITSData::loadXISFImage(const QByteArray &buffer)
         LibXISF::XISFReader xisfReader;
         if (buffer.isEmpty())
         {
-            xisfReader.open(m_Filename.toLocal8Bit().data());
+            xisfReader.open(m_Filename.toStdString());
         }
         else
         {
@@ -2736,6 +3838,14 @@ bool FITSData::loadXISFImage(const QByteArray &buffer)
         m_Statistics.height = image.height();
         m_Statistics.samples_per_channel = m_Statistics.width * m_Statistics.height;
         m_Statistics.channels = image.channelCount();
+        // Statistic keeps per-channel values in fixed 3-element arrays, so an image
+        // with more channels than that can only be handled as a mono image.
+        if (image.channelCount() > 3)
+        {
+            qCWarning(KSTARS_FITS) << "XISF image with" << image.channelCount()
+                                   << "channels, using the first channel only.";
+            m_Statistics.channels = 1;
+        }
         m_Statistics.size = buffer.size();
         roiCenter.setX(m_Statistics.width / 2);
         roiCenter.setY(m_Statistics.height / 2);
@@ -2753,7 +3863,10 @@ bool FITSData::loadXISFImage(const QByteArray &buffer)
 
         setupWCSParams();
 
-        m_ImageBufferSize = image.imageDataSize();
+        // Only keep the channels in use, so the buffer matches the image geometry again when it is saved
+        const size_t usedSize = static_cast<size_t>(m_Statistics.samples_per_channel) * m_Statistics.channels *
+                                m_Statistics.bytesPerPixel;
+        m_ImageBufferSize = std::min<size_t>(image.imageDataSize(), usedSize);
         m_ImageBuffer = new uint8_t[m_ImageBufferSize];
         std::memcpy(m_ImageBuffer, image.imageData(), m_ImageBufferSize);
 
@@ -2835,7 +3948,7 @@ bool FITSData::saveXISFImage(const QString &newFilename)
 
         if (scaleRequired)
         {
-            // The convention that PixInsight follows is that float data is normalised 0 - 1.0
+            // The convention for XISF float data is that it's normalised 0 - 1.0
             // Normalization on the XISF copy, not the stack buffer
             float* xisfPixels = reinterpret_cast<float*>(image.imageData());
 
@@ -2857,7 +3970,7 @@ bool FITSData::saveXISFImage(const QString &newFilename)
                 xisfPixels[i] /= scaleFactor;
         }
         xisfWriter.writeImage(image);
-        xisfWriter.save(newFilename.toLocal8Bit().data());
+        xisfWriter.save(newFilename.toStdString());
         m_Filename = newFilename;
     }
     catch (LibXISF::Error &err)
@@ -3354,14 +4467,21 @@ bool FITSData::saveImage(const QString &newFilename)
     for (int i = 10; i < m_HeaderRecords.count(); i++)
     {
         QString key = m_HeaderRecords[i].key;
-        const char *comment = m_HeaderRecords[i].comment.toLatin1().constBegin();
+        // Keep the Latin-1 bytes alive while fits_write_key() reads the comment
+        const QByteArray commentBytes = m_HeaderRecords[i].comment.toLatin1();
+        const char *comment = commentBytes.constData();
         QVariant value = m_HeaderRecords[i].value;
 
-        // Handle common WCS numeric keywords explicitly to ensure they are saved correctly
+        // Handle common WCS numeric keywords explicitly to ensure they are saved correctly -
+        // records are held as strings, so a keyword missing from this list is written as a
+        // string-valued one that no WCS parser will accept. The CDi_ja matrix belongs here
+        // too: it is what updateWCSMatrixRecords() writes the scale/rotation as.
         if (key == "CRPIX1" || key == "CRPIX2" ||
                 key == "CRVAL1" || key == "CRVAL2" ||
                 key == "CDELT1" || key == "CDELT2" ||
-                key == "CROTA1" || key == "CROTA2")
+                key == "CROTA1" || key == "CROTA2" ||
+                key == "CD1_1" || key == "CD1_2" ||
+                key == "CD2_1" || key == "CD2_2")
         {
             double number = value.toDouble();
             fits_write_key(fptr, TDOUBLE, key.toLatin1().constData(), &number, comment, &status);
@@ -3927,28 +5047,37 @@ template <typename T>
 void FITSData::calculateMedian(bool roi)
 {
     auto * buffer = reinterpret_cast<T *>(roi ? m_ImageRoiBuffer : m_ImageBuffer);
+    const uint32_t samplesPerChannel = roi ? m_ROIStatistics.samples_per_channel : m_Statistics.samples_per_channel;
+    if (buffer == nullptr || samplesPerChannel == 0)
+        return;
+
+    // Each channel's median is estimated from at most about maxMedianSize evenly spaced pixels. The step is odd:
+    // with an even step across an even width, every sample of a raw colour mosaic would fall on the same column
+    // parity, i.e. on only two of the four photosites of its 2x2 pattern.
     const uint32_t maxMedianSize = 500000;
-    uint32_t medianSize = roi ? m_ROIStatistics.samples_per_channel : m_Statistics.samples_per_channel;
-    uint8_t downsample = 1;
-    if (medianSize > maxMedianSize)
-    {
-        downsample = (static_cast<double>(medianSize) / maxMedianSize) + 0.999;
-        medianSize /= downsample;
-    }
-    // Ideally samples would be declared like this...
-    // std::vector<T> samples;
-    // Unfortunately this doesn't compile on Mac - see the comments in robuststatistics.cpp for more details
-    // So for now declare samples like this...
-    std::vector<int32_t> samples;
-    samples.reserve(medianSize);
+    uint32_t step = static_cast<uint32_t>((static_cast<uint64_t>(samplesPerChannel) + maxMedianSize - 1) / maxMedianSize);
+    if (step % 2 == 0)
+        step++;
+
+    // Samples are kept as double: exact for every integer pixel type, and not truncating float data.
+    std::vector<double> samples;
+    samples.reserve(samplesPerChannel / step + 1);
 
     for (uint8_t n = 0; n < m_Statistics.channels; n++)
     {
-        auto *oneChannel = buffer + n * (roi ? m_ROIStatistics.samples_per_channel : m_Statistics.samples_per_channel);
-        for (uint32_t upto = 0; upto < (roi ? m_ROIStatistics.samples_per_channel : m_Statistics.samples_per_channel);
-                upto += downsample)
+        samples.clear();
+        const T *oneChannel = buffer + static_cast<size_t>(n) * samplesPerChannel;
+        for (uint64_t upto = 0; upto < samplesPerChannel; upto += step)
             samples.push_back(oneChannel[upto]);
-        auto median = Mathematics::RobustStatistics::ComputeLocation(Mathematics::RobustStatistics::LOCATION_MEDIAN, samples);
+
+        // Median by selection rather than a full sort; for an even count it is the mean of the two middle values,
+        // as in RobustStatistics/GSL's median of sorted data.
+        const size_t middle = samples.size() / 2;
+        std::nth_element(samples.begin(), samples.begin() + middle, samples.end());
+        double median = samples[middle];
+        if (samples.size() % 2 == 0)
+            median = (median + *std::max_element(samples.begin(), samples.begin() + middle)) / 2.0;
+
         roi ? m_ROIStatistics.median[n] = median : m_Statistics.median[n] = median;
     }
 }
@@ -3958,7 +5087,7 @@ QPair<T, T> FITSData::getParitionMinMax(uint32_t start, uint32_t stride, bool ro
 {
     auto * buffer = reinterpret_cast<T *>(roi ? m_ImageRoiBuffer : m_ImageBuffer);
     T min = std::numeric_limits<T>::max();
-    T max = std::numeric_limits<T>::min();
+    T max = std::numeric_limits<T>::lowest();
 
     uint32_t end = start + stride;
 
@@ -3978,15 +5107,15 @@ QPair<T, T> FITSData::getParitionMinMax(uint32_t start, uint32_t stride, bool ro
 template <typename T>
 void FITSData::calculateMinMax(bool roi)
 {
-    T min = std::numeric_limits<T>::max();
-    T max = std::numeric_limits<T>::min();
-
-
     // Create N threads
     const uint8_t nThreads = 16;
 
     for (int n = 0; n < m_Statistics.channels; n++)
     {
+        // Each channel starts afresh, so it does not inherit the extremes of the previous ones
+        T min = std::numeric_limits<T>::max();
+        T max = std::numeric_limits<T>::lowest();
+
         uint32_t cStart = n * (roi ? m_ROIStatistics.samples_per_channel : m_Statistics.samples_per_channel);
 
         // Calculate how many elements we process per thread
@@ -4048,10 +5177,10 @@ struct SumData
     SumData() : sum(0), squaredSum(0), numSamples(0) {}
 };
 
-template <typename T>
+template < typename T >
 SumData getSumAndSquaredSum(uint32_t start, uint32_t stride, uint8_t *buff)
 {
-    auto * buffer = reinterpret_cast<T *>(buff);
+    auto * buffer = reinterpret_cast < T * > (buff);
     const uint32_t end = start + stride;
     double sum = 0;
     double squaredSum = 0;
@@ -4065,7 +5194,7 @@ SumData getSumAndSquaredSum(uint32_t start, uint32_t stride, uint8_t *buff)
     return SumData(sum, squaredSum, numSamples);
 }
 
-template <typename T>
+template < typename T >
 void FITSData::calculateStdDev(bool roi )
 {
     // Create N threads
@@ -4086,13 +5215,13 @@ void FITSData::calculateStdDev(bool roi )
         uint32_t tStart = cStart;
 
         // List of futures
-        QList<QFuture<SumData>> futures;
+        QList < QFuture < SumData>> futures;
 
         for (int i = 0; i < nThreads; i++)
         {
             // Run threads
             uint8_t *buff = roi ? m_ImageRoiBuffer : m_ImageBuffer;
-            futures.append(QtConcurrent::run(&getSumAndSquaredSum<T>, tStart,
+            futures.append(QtConcurrent::run(&getSumAndSquaredSum < T >, tStart,
                                              (i == (nThreads - 1)) ? fStride : tStride, buff));
             tStart += tStride;
         }
@@ -4124,9 +5253,9 @@ void FITSData::calculateStdDev(bool roi )
     }
 }
 
-QVector<double> FITSData::createGaussianKernel(int size, double sigma)
+QVector < double > FITSData::createGaussianKernel(int size, double sigma)
 {
-    QVector<double> kernel(size * size);
+    QVector < double > kernel(size * size);
     kernel.fill(0.0, size * size);
 
     double kernelSum = 0.0;
@@ -4154,10 +5283,10 @@ QVector<double> FITSData::createGaussianKernel(int size, double sigma)
     return kernel;
 }
 
-template <typename T>
-void FITSData::convolutionFilter(const QVector<double> &kernel, int kernelSize)
+template < typename T >
+void FITSData::convolutionFilter(const QVector < double > &kernel, int kernelSize)
 {
-    T * imagePtr = reinterpret_cast<T *>(m_ImageBuffer);
+    T * imagePtr = reinterpret_cast < T * > (m_ImageBuffer);
 
     // Create variable for pixel data for each kernel
     T gt = 0;
@@ -4199,7 +5328,7 @@ void FITSData::convolutionFilter(const QVector<double> &kernel, int kernelSize)
     }
 }
 
-template <typename T>
+template < typename T >
 void FITSData::gaussianBlur(int kernelSize, double sigma)
 {
     // Size must be an odd number!
@@ -4214,8 +5343,8 @@ void FITSData::gaussianBlur(int kernelSize, double sigma)
         kernelSize = 1;
     }
 
-    QVector<double> gaussianKernel = createGaussianKernel(kernelSize, sigma);
-    convolutionFilter<T>(gaussianKernel, kernelSize);
+    QVector < double > gaussianKernel = createGaussianKernel(kernelSize, sigma);
+    convolutionFilter < T > (gaussianKernel, kernelSize);
 }
 
 void FITSData::setMinMax(double newMin, double newMax, uint8_t channel)
@@ -4237,52 +5366,69 @@ bool FITSData::parseHeader(const bool stack)
     }
 
     stack ? m_StackHeaderRecords.clear() : m_HeaderRecords.clear();
-    QString recordList = QString(header);
-
     for (int i = 0; i < nkeys; i++)
     {
+        char card[FLEN_CARD];
+        memcpy(card, header + i * 80, 80);
+        card[80] = '\0';
+
+        char keyname[FLEN_KEYWORD] = {0};
+        char value[FLEN_VALUE] = {0};
+        char comment[FLEN_COMMENT] = {0};
+        int length = 0;
+        int statusKey = 0;
+        int statusVal = 0;
+
+        fits_get_keyname(card, keyname, &length, &statusKey);
+        fits_parse_value(card, value, comment, &statusVal);
+
         Record oneRecord;
-        // Quotes cause issues for simplified below so we're removing them.
-        QString record = recordList.mid(i * 80, 80).remove("'");
-        QStringList properties = record.split(QRegularExpression("[=/]"));
-        // If it is only a comment
-        if (properties.size() == 1)
+        oneRecord.key = QString::fromLatin1(keyname).trimmed();
+        oneRecord.comment = QString::fromLatin1(comment).trimmed();
+
+        if (statusVal != 0)
         {
-            oneRecord.key = properties[0].mid(0, 7);
-            oneRecord.comment = properties[0].mid(8).simplified();
+            // Fallback for non-standard commentary cards
+            QString rawCard = QString::fromLatin1(card, 80);
+            if (rawCard.length() > 8)
+                oneRecord.comment = rawCard.mid(8).trimmed();
         }
         else
         {
-            oneRecord.key = properties[0].simplified();
-            oneRecord.value = properties[1].simplified();
-            if (properties.size() > 2)
-                oneRecord.comment = properties[2].simplified();
-
-            // Try to guess the value.
-            // Test for integer & double. If neither, then leave it as "string".
-            bool ok = false;
-
-            // Is it Integer?
-            oneRecord.value.toInt(&ok);
-            if (ok)
+            QString valStr = QString::fromLatin1(value).trimmed();
+            if (valStr.startsWith('\'') && valStr.endsWith('\'') && valStr.length() >= 2)
             {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-                oneRecord.value.convert(QMetaType(QMetaType::Int));
-#else
-                oneRecord.value.convert(QMetaType::Int);
-#endif
+                valStr = valStr.mid(1, valStr.length() - 2).trimmed();
+                valStr.replace("''", "'");
+                oneRecord.value = valStr;
             }
-            else
+            else if (!valStr.isEmpty())
             {
-                // Is it double?
-                oneRecord.value.toDouble(&ok);
+                oneRecord.value = valStr;
+                bool ok = false;
+
+                // Is it Integer?
+                oneRecord.value.toInt(&ok);
                 if (ok)
                 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-                    oneRecord.value.convert(QMetaType(QMetaType::Double));
+                    oneRecord.value.convert(QMetaType(QMetaType::Int));
 #else
-                    oneRecord.value.convert(QMetaType::Double);
+                    oneRecord.value.convert(QMetaType::Int);
 #endif
+                }
+                else
+                {
+                    // Is it double?
+                    oneRecord.value.toDouble(&ok);
+                    if (ok)
+                    {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                        oneRecord.value.convert(QMetaType(QMetaType::Double));
+#else
+                        oneRecord.value.convert(QMetaType::Double);
+#endif
+                    }
                 }
             }
         }
@@ -4344,7 +5490,7 @@ bool FITSData::parseSolution(FITSImage::Solution &solution, const bool stack) co
     // Reset all
     solution.fieldWidth = solution.fieldHeight = solution.pixscale = solution.ra = solution.dec = -1;
     solution.raError = solution.decError = solution.orientation = 0.0;
-    solution.parity == FITSImage::NEGATIVE;
+    solution.parity = FITSImage::NEGATIVE;
 
     // RA
     if (getRecordValue("OBJCTRA", value, stack))
@@ -4447,7 +5593,7 @@ bool FITSData::parseSolution(FITSImage::Solution &solution, const bool stack) co
     return (coordOK || scaleOK);
 }
 
-QFuture<bool> FITSData::findStars(StarAlgorithm algorithm, const QRect &trackingBox)
+QFuture < bool > FITSData::findStars(StarAlgorithm algorithm, const QRect &trackingBox)
 {
     if (m_StarFindFuture.isRunning())
         m_StarFindFuture.waitForFinished();
@@ -4470,7 +5616,7 @@ QFuture<bool> FITSData::findStars(StarAlgorithm algorithm, const QRect &tracking
                     //Just finds stars in the center 25% of the image.
                     const int w = getStatistics().width;
                     const int h = getStatistics().height;
-                    QRect middle(static_cast<int>(w * 0.25), static_cast<int>(h * 0.25), w / 2, h / 2);
+                    QRect middle(static_cast < int > (w * 0.25), static_cast < int > (h * 0.25), w / 2, h / 2);
                     m_StarFindFuture = m_StarDetector->findSources(middle);
                     return m_StarFindFuture;
                 }
@@ -4528,7 +5674,7 @@ QFuture<bool> FITSData::findStars(StarAlgorithm algorithm, const QRect &tracking
     }
 }
 
-int FITSData::filterStars(QSharedPointer<ImageMask> mask)
+int FITSData::filterStars(QSharedPointer < ImageMask > mask)
 {
     if (mask.isNull() == false)
     {
@@ -4587,7 +5733,7 @@ double FITSData::getHFR(HFRType type)
         if (starCenters.empty())
             return -1;
 
-        m_SelectedHFRStar = *starCenters[static_cast<int>(starCenters.size() * 0.05)];
+        m_SelectedHFRStar = *starCenters[static_cast < int > (starCenters.size() * 0.05)];
         cacheHFR = m_SelectedHFRStar.HFR;
         cacheHFRType = type;
         return cacheHFR;
@@ -4615,7 +5761,7 @@ double FITSData::getHFR(HFRType type)
     if (removeSaturatedStars && numSaturated > 0)
         qCDebug(KSTARS_FITS) << "Removing " << numSaturated << " stars from HFR calculation";
 
-    std::vector<double> HFRs;
+    std::vector < double > HFRs;
 
     for (auto center : starCenters)
     {
@@ -4659,7 +5805,7 @@ double FITSData::getHFR(int x, int y, double scale)
 
     for (int i = 0; i < starCenters.count(); i++)
     {
-        const int maxDist = std::max(2, static_cast<int>(0.5 + 2 * starCenters[i]->width / scale));
+        const int maxDist = std::max(2, static_cast < int > (0.5 + 2 * starCenters[i]->width / scale));
         const int dx = std::fabs(starCenters[i]->x - x);
         const int dy = std::fabs(starCenters[i]->y - y);
         if (dx <= maxDist && dy <= maxDist)
@@ -4678,7 +5824,7 @@ double FITSData::getEccentricity()
         return -1;
     if (cacheEccentricity >= 0)
         return cacheEccentricity;
-    std::vector<float> eccs;
+    std::vector < float > eccs;
     for (const auto &s : starCenters)
         eccs.push_back(s->ellipticity);
     int middle = eccs.size() / 2;
@@ -4701,13 +5847,13 @@ void FITSData::abortStarDetection()
         m_StarDetector->abort();
 }
 
-void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * min, QVector<double> * max)
+void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector < double > * min, QVector < double > * max)
 {
     if (type == FITS_NONE)
         return;
 
-    QVector<double> dataMin(3);
-    QVector<double> dataMax(3);
+    QVector < double > dataMin(3);
+    QVector < double > dataMax(3);
 
     if (min)
         dataMin = *min;
@@ -4758,7 +5904,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < 0 ? 0 : dataMin[i];
                 dataMax[i] = dataMax[i] > UINT8_MAX ? UINT8_MAX : dataMax[i];
             }
-            applyFilter<uint8_t>(type, image, &dataMin, &dataMax);
+            applyFilter < uint8_t > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4769,7 +5915,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < INT16_MIN ? INT16_MIN : dataMin[i];
                 dataMax[i] = dataMax[i] > INT16_MAX ? INT16_MAX : dataMax[i];
             }
-            applyFilter<uint16_t>(type, image, &dataMin, &dataMax);
+            applyFilter < uint16_t > (type, image, &dataMin, &dataMax);
         }
 
         break;
@@ -4781,7 +5927,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < 0 ? 0 : dataMin[i];
                 dataMax[i] = dataMax[i] > UINT16_MAX ? UINT16_MAX : dataMax[i];
             }
-            applyFilter<uint16_t>(type, image, &dataMin, &dataMax);
+            applyFilter < uint16_t > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4792,7 +5938,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < INT_MIN ? INT_MIN : dataMin[i];
                 dataMax[i] = dataMax[i] > INT_MAX ? INT_MAX : dataMax[i];
             }
-            applyFilter<uint16_t>(type, image, &dataMin, &dataMax);
+            applyFilter < uint16_t > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4803,7 +5949,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < 0 ? 0 : dataMin[i];
                 dataMax[i] = dataMax[i] > UINT_MAX ? UINT_MAX : dataMax[i];
             }
-            applyFilter<uint16_t>(type, image, &dataMin, &dataMax);
+            applyFilter < uint16_t > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4814,7 +5960,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < FLT_MIN ? FLT_MIN : dataMin[i];
                 dataMax[i] = dataMax[i] > FLT_MAX ? FLT_MAX : dataMax[i];
             }
-            applyFilter<float>(type, image, &dataMin, &dataMax);
+            applyFilter < float > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4826,7 +5972,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMax[i] = dataMax[i] > LLONG_MAX ? LLONG_MAX : dataMax[i];
             }
 
-            applyFilter<long>(type, image, &dataMin, &dataMax);
+            applyFilter < long > (type, image, &dataMin, &dataMax);
         }
         break;
 
@@ -4837,7 +5983,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
                 dataMin[i] = dataMin[i] < DBL_MIN ? DBL_MIN : dataMin[i];
                 dataMax[i] = dataMax[i] > DBL_MAX ? DBL_MAX : dataMax[i];
             }
-            applyFilter<double>(type, image, &dataMin, &dataMax);
+            applyFilter < double > (type, image, &dataMin, &dataMax);
         }
 
         break;
@@ -4854,25 +6000,26 @@ void FITSData::applyFilter(FITSScale type, uint8_t * image, QVector<double> * mi
     Q_EMIT dataChanged();
 }
 
-template <typename T>
-void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double> * targetMin, QVector<double> * targetMax)
+template < typename T >
+void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector < double > * targetMin,
+                           QVector < double > * targetMax)
 {
     bool calcStats = false;
     T * image = nullptr;
 
     if (targetImage)
-        image = reinterpret_cast<T *>(targetImage);
+        image = reinterpret_cast < T * > (targetImage);
     else
     {
-        image     = reinterpret_cast<T *>(m_ImageBuffer);
+        image     = reinterpret_cast < T * > (m_ImageBuffer);
         calcStats = true;
     }
 
     T min[3], max[3];
     for (int i = 0; i < 3; i++)
     {
-        min[i] = (*targetMin)[i] < std::numeric_limits<T>::min() ? std::numeric_limits<T>::min() : (*targetMin)[i];
-        max[i] = (*targetMax)[i] > std::numeric_limits<T>::max() ? std::numeric_limits<T>::max() : (*targetMax)[i];
+        min[i] = (*targetMin)[i] < std::numeric_limits < T>::min() ? std::numeric_limits < T >::min() : (*targetMin)[i];
+        max[i] = (*targetMax)[i] > std::numeric_limits < T >::max() ? std::numeric_limits < T >::max() : (*targetMax)[i];
     }
 
 
@@ -4895,8 +6042,8 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
         case FITS_HIGH_PASS:
         {
             // List of futures
-            QList<QFuture<void>> futures;
-            QVector<double> coeff(3);
+            QList < QFuture < void>> futures;
+            QVector < double > coeff(3);
 
             if (type == FITS_LOG)
             {
@@ -4932,7 +6079,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
                         futures.append(QtConcurrent::map(runningBuffer, (runningBuffer + ((i == (nThreads - 1)) ? fStride : tStride)), [min, max,
                                                          coeff, n](T & a)
                         {
-                            a = qBound(min[n], static_cast<T>(round(coeff[n] * std::log(1 + qBound(min[n], a, max[n])))), max[n]);
+                            a = qBound(min[n], static_cast < T > (round(coeff[n] * std::log(1 + qBound(min[n], a, max[n])))), max[n]);
                         }));
 
                         runningBuffer += tStride;
@@ -4946,7 +6093,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
                         futures.append(QtConcurrent::map(runningBuffer, (runningBuffer + ((i == (nThreads - 1)) ? fStride : tStride)), [min, max,
                                                          coeff, n](T & a)
                         {
-                            a = qBound(min[n], static_cast<T>(round(coeff[n] * a)), max[n]);
+                            a = qBound(min[n], static_cast < T > (round(coeff[n] * a)), max[n]);
                         }));
                     }
 
@@ -4977,7 +6124,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
                     m_Statistics.min[i] = min[i];
                     m_Statistics.max[i] = max[i];
                 }
-                calculateStdDev<T>();
+                calculateStdDev < T > ();
             }
         }
         break;
@@ -5008,7 +6155,7 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
                         if (bufferVal >= m_CumulativeFrequency[i].size())
                             bufferVal = m_CumulativeFrequency[i].size() - 1;
 
-                        image[index] = qBound(min[i], static_cast<T>(round(coeff * m_CumulativeFrequency[i][bufferVal])), max[i]);
+                        image[index] = qBound(min[i], static_cast < T > (round(coeff * m_CumulativeFrequency[i][bufferVal])), max[i]);
                     }
                 }
             }
@@ -5081,33 +6228,33 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
             delete[] extension;
 
             if (calcStats)
-                calculateStdDev<T>();
+                calculateStdDev < T > ();
         }
         break;
 
         case FITS_GAUSSIAN:
-            gaussianBlur<T>(Options::focusGaussianKernelSize(), Options::focusGaussianSigma());
+            gaussianBlur < T > (Options::focusGaussianKernelSize(), Options::focusGaussianSigma());
             if (calcStats)
                 calculateStats(true, false);
             break;
 
         case FITS_ROTATE_CW:
-            rotFITS<T>(90, 0);
+            rotFITS < T > (90, 0);
             rotCounter++;
             break;
 
         case FITS_ROTATE_CCW:
-            rotFITS<T>(270, 0);
+            rotFITS < T > (270, 0);
             rotCounter--;
             break;
 
         case FITS_MOUNT_FLIP_H:
-            rotFITS<T>(0, 1);
+            rotFITS < T > (0, 1);
             flipHCounter++;
             break;
 
         case FITS_MOUNT_FLIP_V:
-            rotFITS<T>(0, 2);
+            rotFITS < T > (0, 2);
             flipVCounter++;
             break;
 
@@ -5116,19 +6263,79 @@ void FITSData::applyFilter(FITSScale type, uint8_t * targetImage, QVector<double
     }
 }
 
-QList<Edge *> FITSData::getStarCentersInSubFrame(QRect subFrame) const
+QList < Edge * > FITSData::getStarCentersInSubFrame(QRect subFrame) const
 {
-    QList<Edge *> starCentersInSubFrame;
+    QList < Edge * > starCentersInSubFrame;
     for (int i = 0; i < starCenters.count(); i++)
     {
-        int x = static_cast<int>(starCenters[i]->x);
-        int y = static_cast<int>(starCenters[i]->y);
+        int x = static_cast < int > (starCenters[i]->x);
+        int y = static_cast < int > (starCenters[i]->y);
         if(subFrame.contains(x, y))
         {
             starCentersInSubFrame.append(starCenters[i]);
         }
     }
     return starCentersInSubFrame;
+}
+
+void FITSData::updateWCSMatrixRecords()
+{
+    // Keep the header records' scale/rotation consistent with m_WCSHandle, as a CD matrix
+    // rather than CDELTia+CROTAi for the reason given where saveStackedImage() writes it:
+    // a wcsset()-normalized wcsprm holds the transformation in PCi_ja, leaving CDELTia at
+    // unity and CROTAi at zero. Any stale CDELTia/CROTAi already in the header are ignored
+    // by both the FITS standard and wcslib once CDi_ja is present, so they can stay.
+    double cd[4];
+    if (!wcsEffectiveCD(m_WCSHandle, cd))
+        return;
+
+    updateRecordValue("CD1_1", cd[0], "CD1_1");
+    updateRecordValue("CD1_2", cd[1], "CD1_2");
+    updateRecordValue("CD2_1", cd[2], "CD2_1");
+    updateRecordValue("CD2_2", cd[3], "CD2_2");
+}
+
+bool FITSData::wcsEffectiveCD(const struct wcsprm *wcs, double cd[4])
+{
+    if (!wcs || wcs->naxis < 2 || !wcs->cdelt || !wcs->pc)
+        return false;
+
+    // pc is stored row-major with naxis columns, so element (i,j) is pc[i * naxis + j].
+    const int n = wcs->naxis;
+    cd[0] = wcs->cdelt[0] * wcs->pc[0];
+    cd[1] = wcs->cdelt[0] * wcs->pc[1];
+    cd[2] = wcs->cdelt[1] * wcs->pc[n];
+    cd[3] = wcs->cdelt[1] * wcs->pc[n + 1];
+    return true;
+}
+
+double FITSData::wcsPixelScale(const struct wcsprm *wcs)
+{
+    double cd[4];
+    if (!wcsEffectiveCD(wcs, cd))
+        return 0.0;
+    return std::sqrt(std::fabs(cd[0] * cd[3] - cd[1] * cd[2]));
+}
+
+bool FITSData::wcsHasPlateSolution(const struct wcsprm *wcs)
+{
+    double cd[4];
+    if (!wcsEffectiveCD(wcs, cd) || !wcs->crpix)
+        return false;
+
+    // An absent CRPIXja defaults to 0.
+    if (wcs->crpix[0] == 0)
+        return false;
+
+    // An absent CDELTia/PCi_ja/CDi_ja leaves the effective matrix as wcslib's identity
+    // default: 1 degree/pixel, no rotation. Reject exactly that, not merely
+    // CDELTia == 1.0 - after wcsset() folds a CDi_ja header matrix into PCi_ja that is
+    // what CDELTia reads for every genuinely solved sub (see wcsEffectiveCD()).
+    if (cd[0] == 1.0 && cd[3] == 1.0 && cd[1] == 0.0 && cd[2] == 0.0)
+        return false;
+
+    // A singular matrix maps the whole image to a line or a point and is unusable.
+    return (cd[0] * cd[3] - cd[1] * cd[2]) != 0.0;
 }
 
 bool FITSData::loadWCS()
@@ -5192,9 +6399,9 @@ bool FITSData::loadWCS()
         // Build the WCS header from m_HeaderRecords.
         // wcspih() requires string values to be single-quoted (FITS convention),
         // so we add quotes around string-type WCS keywords that need them.
-        static const QSet<QString> wcsStringKeys = { "CTYPE1", "CTYPE2", "RADECSYS",
-                                                     "OBJCTRA", "OBJCTDEC"
-                                                   };
+        static const QSet < QString > wcsStringKeys = { "CTYPE1", "CTYPE2", "RADECSYS",
+                                                        "OBJCTRA", "OBJCTDEC"
+                                                      };
         nkeyrec = 1;
         for (auto &fitsKeyword : m_HeaderRecords)
         {
@@ -5236,17 +6443,6 @@ bool FITSData::loadWCS()
         return false;
     }
 
-    // FIXME: Call above goes through EVEN if no WCS is present, so we're adding this to return for now.
-    if (m_WCSHandle->crpix[0] == 0)
-    {
-        wcsvfree(&m_nwcs, &m_WCSHandle);
-        m_WCSHandle = nullptr;
-        m_nwcs = 0;
-        m_LastError = i18n("No world coordinate systems found.");
-        m_WCSState = Failure;
-        return false;
-    }
-
     cdfix(m_WCSHandle);
     if ((status = wcsset(m_WCSHandle)) != 0)
     {
@@ -5254,6 +6450,21 @@ bool FITSData::loadWCS()
         m_WCSHandle = nullptr;
         m_nwcs = 0;
         m_LastError = QString("wcsset error %1: %2.").arg(status).arg(wcs_errmsg[status]);
+        m_WCSState = Failure;
+        return false;
+    }
+
+    // FIXME: wcspih() above goes through EVEN if no WCS is present, so we're adding this to
+    // return for now. Checked only after wcsset() has normalized whichever convention the
+    // header used, since a CD-matrix WCS carries no scale in CDELTia until then, and a
+    // scale-less "solution" would otherwise reach every caller of getStackWCS() (crop,
+    // postprocess_blend_channels' cross-channel registration, postprocess_load_master, ...).
+    if (!wcsHasPlateSolution(m_WCSHandle))
+    {
+        wcsvfree(&m_nwcs, &m_WCSHandle);
+        m_WCSHandle = nullptr;
+        m_nwcs = 0;
+        m_LastError = i18n("No world coordinate systems found.");
         m_WCSState = Failure;
         return false;
     }
@@ -5460,8 +6671,9 @@ bool FITSData::findWCSBounds(double &minRA, double &maxRA, double &minDec, doubl
 
     auto updateMinMax = [&](int x, int y)
     {
-        int stat[2];
-        double imgcrd[2], phi, pixcrd[2], theta, world[2];
+        // One coordinate per WCS axis: a color image has a third axis
+        int stat[NWCSFIX];
+        double imgcrd[NWCSFIX], phi, pixcrd[NWCSFIX] = {0}, theta, world[NWCSFIX];
 
         pixcrd[0] = x;
         pixcrd[1] = y;
@@ -5543,17 +6755,57 @@ bool FITSData::findObjectsInImage(SkyPoint startPoint, SkyPoint endPoint)
 
     m_SkyObjects.clear();
 
-    QList<SkyObject *> list = KStarsData::Instance()->skyComposite()->findObjectsInArea(startPoint, endPoint);
+    // Query the catalog independently of what is toggled on for the interactive Sky Map
+    // display (e.g. "Show Stars" / "Show Deep Sky Objects"), since those settings have
+    // nothing to do with whether the FITS Viewer should be able to annotate this image.
+    QList < SkyObject * > list = KStarsData::Instance()->skyComposite()->findObjectsInArea(startPoint, endPoint, true);
+    // Note: stars returned here already exclude unnamed catalog stars (see
+    // StarComponent::objectsInArea), so what remains are bright, named field stars
+    // worth annotating -- similar in spirit to astrometry.net's bright-star overlay.
     list.erase(std::remove_if(list.begin(), list.end(), [](SkyObject * oneObject)
     {
         int type = oneObject->type();
-        return (type == SkyObject::STAR || type == SkyObject::PLANET || type == SkyObject::ASTEROID ||
+        return (type == SkyObject::PLANET || type == SkyObject::ASTEROID ||
                 type == SkyObject::COMET || type == SkyObject::SUPERNOVA || type == SkyObject::MOON ||
                 type == SkyObject::SATELLITE);
     }), list.end());
 
-    double world[2], phi, theta, imgcrd[2], pixcrd[2];
-    int stat[2];
+    // The named-star list above is small and curated (magnitude ~8 and brighter), so
+    // it frequently has zero coverage in an arbitrary field. Also search KStars' much
+    // deeper, on-demand-loaded star catalogs (which carry Henry Draper cross-refs) for
+    // additional bright field stars, similar to astrometry.net's HD-catalog overlay.
+    if (auto * stars = KStarsData::Instance()->skyComposite()->starComponent())
+    {
+        SkyPoint centerPoint;
+        if (pixelToWCS(QPointF(w / 2.0, h / 2.0), centerPoint))
+        {
+            // pixelToWCS() only sets RA0/Dec0 (J2000); starsInAperture() filters
+            // by angular distance using the apparent RA/Dec, so those must be
+            // derived too or every star fails the distance check.
+            centerPoint.updateCoordsNow(num);
+
+            const double searchRadius = startPoint.angularDistanceTo(&endPoint).Degrees() / 2.0;
+            QList < StarObject * > deepStars;
+            stars->starsInAperture(deepStars, centerPoint, searchRadius, 10.0f);
+            for (auto * star : deepStars)
+            {
+                // Skip stars already covered by the named-star list above, and
+                // anonymous stars with no HD cross-reference (to avoid clutter).
+                // Note: hasName() is *not* the right test here -- StarObject
+                // synthesizes "HD ####" as the Name for any star that only has
+                // an HD cross-reference (see StarObject's constructor), so
+                // hasName() is true for exactly the stars this loop wants to
+                // add. hasLatinName() correctly excludes that synthesized name.
+                if (star->hasLatinName() || star->getHDIndex() <= 0)
+                    continue;
+                list.append(star);
+            }
+        }
+    }
+
+    // wcslib reads and writes one coordinate per WCS axis, and a color image has a third axis.
+    double world[NWCSFIX] = {0}, phi, theta, imgcrd[NWCSFIX], pixcrd[NWCSFIX];
+    int stat[NWCSFIX];
     for (auto &object : list)
     {
         world[0] = object->ra0().Degrees();
@@ -5565,7 +6817,43 @@ bool FITSData::findObjectsInImage(SkyPoint startPoint, SkyPoint endPoint)
             int x = pixcrd[0];
             int y = pixcrd[1];
             if (x > 0 && y > 0 && x < w && y < h)
-                m_SkyObjects.append(new FITSSkyObject(object, x, y));
+            {
+                auto * fitsObject = new FITSSkyObject(object, x, y);
+
+                // For extended objects (galaxies, clusters, nebulae, etc.) with a
+                // known angular size, derive the on-screen size/rotation of the
+                // annotation ellipse by projecting a point on the major axis
+                // through the same WCS transform used for the object's position.
+                // This avoids having to reason by hand about image orientation
+                // and parity conventions -- the WCS transform already encodes them.
+                if (auto * dso = dynamic_cast < CatalogObject * > (object); dso && dso->a() > 0)
+                {
+                    const double decRad = world[1] * M_PI / 180.0;
+                    const double cosDec = qMax(0.01, std::cos(decRad));
+                    const double paRad = dso->pa() * M_PI / 180.0;
+                    const double halfMajorDeg = dso->a() / 2.0 / 60.0;
+                    const double halfMinorDeg = (dso->b() > 0 ? dso->b() : dso->a()) / 2.0 / 60.0;
+
+                    double majorWorld[NWCSFIX] = {0}, minorWorld[NWCSFIX] = {0}, majorPix[NWCSFIX], minorPix[NWCSFIX];
+                    majorWorld[0] = world[0] + halfMajorDeg * std::sin(paRad) / cosDec;
+                    majorWorld[1] = world[1] + halfMajorDeg * std::cos(paRad);
+                    minorWorld[0] = world[0] + halfMinorDeg * std::sin(paRad + M_PI_2) / cosDec;
+                    minorWorld[1] = world[1] + halfMinorDeg * std::cos(paRad + M_PI_2);
+
+                    if (wcss2p(m_WCSHandle, 1, 2, &majorWorld[0], &phi, &theta, &imgcrd[0], &majorPix[0], &stat[0]) == 0 &&
+                            wcss2p(m_WCSHandle, 1, 2, &minorWorld[0], &phi, &theta, &imgcrd[0], &minorPix[0], &stat[0]) == 0)
+                    {
+                        const double dx = majorPix[0] - pixcrd[0];
+                        const double dy = majorPix[1] - pixcrd[1];
+                        const double majorRadiusPixels = std::hypot(dx, dy);
+                        const double minorRadiusPixels = std::hypot(minorPix[0] - pixcrd[0], minorPix[1] - pixcrd[1]);
+                        const double rotationDegrees = std::atan2(dy, dx) * 180.0 / M_PI;
+                        fitsObject->setEllipse(majorRadiusPixels, minorRadiusPixels, rotationDegrees);
+                    }
+                }
+
+                m_SkyObjects.append(fitsObject);
+            }
         }
     }
 
@@ -5584,7 +6872,9 @@ bool FITSData::findSimbadObjectsInImage(SkyPoint searchCenter, double radius)
     m_CatUpdateTable = false;
 
     // Query Simbad
-    QUrl simbadURL = QUrl("https://simbad.cds.unistra.fr/simbad/sim-coo");
+    m_SimbadMirrors = CDSMirrors::baseUrls(CDSMirrors::Service::Simbad);
+    m_SimbadMirrorIndex = 0;
+    QUrl simbadURL = CDSMirrors::simbadUrl(m_SimbadMirrors.value(0), "/simbad/sim-coo");
     QUrlQuery simbadQuery(simbadURL.query());
 
     QString coord = QString("%1 %2").arg(searchCenter.ra0().toHMSString(true, true))
@@ -5615,11 +6905,11 @@ bool FITSData::findSimbadObjectsInImage(SkyPoint searchCenter, double radius)
     simbadQuery.addQueryItem("list.bibsel", "off"); // Bibliography
 
     simbadURL.setQuery(simbadQuery);
-    qCDebug(KSTARS_FITS) << "Simbad query:" << simbadURL;
+    m_SimbadQueryURL = simbadURL;
 
     m_NetworkAccessManager.reset(new QNetworkAccessManager(nullptr));
     connect(m_NetworkAccessManager.get(), &QNetworkAccessManager::finished, this, &FITSData::simbadResponseReady);
-    QNetworkReply *response = m_NetworkAccessManager->get(QNetworkRequest(simbadURL));
+    QNetworkReply *response = sendSimbadQuery();
     if (response->error() != QNetworkReply::NoError)
     {
         qCDebug(KSTARS_FITS) << "Error:" << response->errorString() << " occured querying SIMBAD with" << simbadURL;
@@ -5634,6 +6924,24 @@ bool FITSData::findSimbadObjectsInImage(SkyPoint searchCenter, double radius)
     m_CatQueryTimer.start(60 * 1000);
     Q_EMIT loadingCatalogData();
     return true;
+}
+
+QNetworkReply * FITSData::sendSimbadQuery()
+{
+    // Send the same query to the current mirror
+    QUrl url = m_SimbadQueryURL;
+    const QUrl mirror(m_SimbadMirrors.value(m_SimbadMirrorIndex));
+    if (mirror.isValid() && !mirror.host().isEmpty())
+    {
+        url.setScheme(mirror.scheme());
+        url.setHost(mirror.host());
+        url.setPort(mirror.port());
+    }
+    qCDebug(KSTARS_FITS) << "Simbad query:" << url;
+
+    QNetworkReply *response = m_NetworkAccessManager->get(QNetworkRequest(url));
+    CDSMirrors::abortAfter(response, CDSMirrors::requestTimeoutMs());
+    return response;
 }
 
 void FITSData::catTimeout()
@@ -5724,15 +7032,30 @@ void FITSData::catTimeout()
 #if !defined(KSTARS_LITE)
 void FITSData::simbadResponseReady(QNetworkReply * simbadReply)
 {
+    // False if the query already timed out
+    const bool queryActive = m_CatQueryInProgress;
     m_CatQueryTimer.stop();
     m_CatQueryInProgress = false;
     if (simbadReply->error() != QNetworkReply::NoError)
     {
         qCDebug(KSTARS_FITS) << "Error:" << simbadReply->errorString() << " occured in SIMBAD query reply";
+        simbadReply->deleteLater();
+
+        // SIMBAD is sometimes down, try its mirror
+        if (queryActive && ++m_SimbadMirrorIndex < m_SimbadMirrors.count())
+        {
+            m_CatQueryInProgress = true;
+            m_CatQueryTimer.start(60 * 1000);
+            sendSimbadQuery();
+            return;
+        }
+
         m_CatQueryInProgress = false;
         Q_EMIT catalogQueryFailed(i18n("Error querying Simbad"));
         return;
     }
+
+    CDSMirrors::reportSuccess(CDSMirrors::Service::Simbad, m_SimbadMirrors.value(m_SimbadMirrorIndex));
 
     auto data = simbadReply->readAll();
     QString dataStr = QString(data);
@@ -5900,8 +7223,9 @@ bool FITSData::addCatObject(const int num, const QString name, const QString typ
     catObject.highlight = false;
     catObject.show = getCatObjectFilter(type);
 
-    double world[2], phi, theta, imgcrd[2], pixcrd[2];
-    int stat[2];
+    // One coordinate per WCS axis: a color image has a third axis
+    double world[NWCSFIX] = {0}, phi, theta, imgcrd[NWCSFIX], pixcrd[NWCSFIX];
+    int stat[NWCSFIX];
 
     world[0] = r.Degrees();
     world[1] = d.Degrees();
@@ -6054,7 +7378,7 @@ void FITSData::setRotCounter(int value)
  * verbose generates extra info on stdout.
  * return nullptr if successful or rotated image.
  */
-template <typename T>
+template < typename T >
 bool FITSData::rotFITS(int rotate, int mirror)
 {
     int ny, nx;
@@ -6085,8 +7409,8 @@ bool FITSData::rotFITS(int rotate, int mirror)
         return false;
     }
 
-    auto * rotBuffer = reinterpret_cast<T *>(rotimage);
-    auto * buffer    = reinterpret_cast<T *>(m_ImageBuffer);
+    auto * rotBuffer = reinterpret_cast < T * > (rotimage);
+    auto * buffer    = reinterpret_cast < T * > (m_ImageBuffer);
 
     /* Mirror image without rotation */
     if (rotate < 45 && rotate > -45)
@@ -6691,24 +8015,24 @@ bool FITSData::checkDebayerFITS()
     QVariant algo;
     if (params.engine == DebayerEngine::DC1394)
     {
-        if (!params.params.canConvert<DC1394Params>())
+        if (!params.params.canConvert < DC1394Params > ())
         {
             m_LastError = i18n("Invalid dc1394 debayer parameters.");
             return false;
         }
 
-        const DC1394Params dc1394Params = params.params.value<DC1394Params>();
+        const DC1394Params dc1394Params = params.params.value < DC1394Params > ();
         algo = QVariant::fromValue(dc1394Params.params.method);
     }
     else if (params.engine == DebayerEngine::OpenCV)
     {
-        if (!params.params.canConvert<OpenCVParams>())
+        if (!params.params.canConvert < OpenCVParams > ())
         {
             m_LastError = i18n("Invalid OpenCV debayer parameters.");
             return false;
         }
 
-        const OpenCVParams cvParams = params.params.value<OpenCVParams>();
+        const OpenCVParams cvParams = params.params.value < OpenCVParams > ();
         algo = QVariant::fromValue(cvParams.algo);
     }
     else
@@ -6744,24 +8068,24 @@ bool FITSData::checkDebayerXISF(const QString pattern)
     QVariant algo;
     if (params.engine == DebayerEngine::DC1394)
     {
-        if (!params.params.canConvert<DC1394Params>())
+        if (!params.params.canConvert < DC1394Params > ())
         {
             m_LastError = i18n("Invalid dc1394 debayer parameters.");
             return false;
         }
 
-        const DC1394Params dc1394Params = params.params.value<DC1394Params>();
+        const DC1394Params dc1394Params = params.params.value < DC1394Params > ();
         algo = QVariant::fromValue(dc1394Params.params.method);
     }
     else if (params.engine == DebayerEngine::OpenCV)
     {
-        if (!params.params.canConvert<OpenCVParams>())
+        if (!params.params.canConvert < OpenCVParams > ())
         {
             m_LastError = i18n("Invalid OpenCV debayer parameters.");
             return false;
         }
 
-        const OpenCVParams cvParams = params.params.value<OpenCVParams>();
+        const OpenCVParams cvParams = params.params.value < OpenCVParams > ();
         algo = QVariant::fromValue(cvParams.algo);
     }
     else
@@ -6861,24 +8185,24 @@ bool FITSData::stackCheckDebayerFITS(BayerParameters &params)
     QVariant algo;
     if (params.engine == DebayerEngine::DC1394)
     {
-        if (!params.params.canConvert<DC1394Params>())
+        if (!params.params.canConvert < DC1394Params > ())
         {
             qCDebug(KSTARS_FITS) << QString("Invalid dc1394 debayer parameters");
             return false;
         }
 
-        const DC1394Params dc1394Params = params.params.value<DC1394Params>();
+        const DC1394Params dc1394Params = params.params.value < DC1394Params > ();
         algo = QVariant::fromValue(dc1394Params.params.method);
     }
     else if (params.engine == DebayerEngine::OpenCV)
     {
-        if (!params.params.canConvert<OpenCVParams>())
+        if (!params.params.canConvert < OpenCVParams > ())
         {
             qCDebug(KSTARS_FITS) << QString("Invalid OpenCV debayer parameters");
             return false;
         }
 
-        const OpenCVParams cvParams = params.params.value<OpenCVParams>();
+        const OpenCVParams cvParams = params.params.value < OpenCVParams > ();
         algo = QVariant::fromValue(cvParams.algo);
     }
     else
@@ -6909,24 +8233,24 @@ bool FITSData::stackCheckDebayerXISF(const QString pattern, BayerParameters &par
     QVariant algo;
     if (params.engine == DebayerEngine::DC1394)
     {
-        if (!params.params.canConvert<DC1394Params>())
+        if (!params.params.canConvert < DC1394Params > ())
         {
             qCDebug(KSTARS_FITS) << QString("Invalid dc1394 debayer parameters");
             return false;
         }
 
-        const DC1394Params dc1394Params = params.params.value<DC1394Params>();
+        const DC1394Params dc1394Params = params.params.value < DC1394Params > ();
         algo = QVariant::fromValue(dc1394Params.params.method);
     }
     else if (params.engine == DebayerEngine::OpenCV)
     {
-        if (!params.params.canConvert<OpenCVParams>())
+        if (!params.params.canConvert < OpenCVParams > ())
         {
             qCDebug(KSTARS_FITS) << QString("Invalid OpenCV debayer parameters");
             return false;
         }
 
-        const OpenCVParams cvParams = params.params.value<OpenCVParams>();
+        const OpenCVParams cvParams = params.params.value < OpenCVParams > ();
         algo = QVariant::fromValue(cvParams.algo);
     }
     else
@@ -6970,9 +8294,10 @@ bool FITSData::debayer(bool reload)
         else if (m_Extension.contains("xisf") && !m_Filename.isEmpty())
         {
             LibXISF::XISFReader xisfReader;
-            xisfReader.open(m_Filename.toLocal8Bit().data());
+            xisfReader.open(m_Filename.toStdString());
             const LibXISF::Image &image = xisfReader.getImage(0);
-            m_ImageBufferSize = image.imageDataSize();
+            // Never copy more than the current buffer holds
+            m_ImageBufferSize = std::min < size_t > (image.imageDataSize(), m_ImageBufferSize);
             std::memcpy(m_ImageBuffer, image.imageData(), m_ImageBufferSize);
         }
 #endif
@@ -6987,10 +8312,10 @@ bool FITSData::debayer(bool reload)
         switch (m_Statistics.dataType)
         {
             case TBYTE:
-                return debayerCV<uint8_t>(params);
+                return debayerCV < uint8_t > (params);
 
             case TUSHORT:
-                return debayerCV<uint16_t>(params);
+                return debayerCV < uint16_t > (params);
 
             default:
                 return false;
@@ -7011,6 +8336,73 @@ bool FITSData::debayer(bool reload)
                 return false;
         }
     }
+}
+
+bool FITSData::debayerSuperpixel()
+{
+    BayerPattern pattern = BayerPattern::RGGB;
+    int offsetY = 0;
+    if (debayerParams.engine == DebayerEngine::OpenCV && debayerParams.params.canConvert < OpenCVParams > ())
+    {
+        const OpenCVParams cvParams = debayerParams.params.value < OpenCVParams > ();
+        pattern = cvParams.pattern;
+        offsetY = cvParams.offsetY;
+    }
+    else if (debayerParams.engine == DebayerEngine::DC1394 && debayerParams.params.canConvert < DC1394Params > ())
+    {
+        const DC1394Params dc1394Params = debayerParams.params.value < DC1394Params > ();
+        pattern = BayerUtils::convertDC1394Filter_t(dc1394Params.params.filter);
+        offsetY = dc1394Params.params.offsetY;
+    }
+    else
+        return false;
+
+    int outWidth = 0, outHeight = 0;
+    BayerUtils::superpixelSize(m_Statistics.width, m_Statistics.height, offsetY, outWidth, outHeight);
+    if (outWidth == 0 || outHeight == 0)
+        return false;
+
+    const uint32_t plane = static_cast < uint32_t > (outWidth) * outHeight;
+    const uint32_t rgbSize = plane * 3 * m_Statistics.bytesPerPixel;
+    uint8_t *rgbBuffer = new (std::nothrow) uint8_t[rgbSize];
+    if (rgbBuffer == nullptr)
+    {
+        logOOMError(rgbSize);
+        return false;
+    }
+
+    auto start = std::chrono::high_resolution_clock::now();
+    switch (m_Statistics.dataType)
+    {
+        case TBYTE:
+            BayerUtils::superpixelDebayer(m_ImageBuffer, m_Statistics.width, m_Statistics.height, pattern, offsetY, rgbBuffer);
+            break;
+        case TUSHORT:
+            BayerUtils::superpixelDebayer(reinterpret_cast < const uint16_t * > (m_ImageBuffer), m_Statistics.width,
+                                          m_Statistics.height, pattern, offsetY, reinterpret_cast < uint16_t * > (rgbBuffer));
+            break;
+        default:
+            delete[] rgbBuffer;
+            return false;
+    }
+
+    qCDebug(KSTARS_FITS) << "Superpixel debayer" << BayerUtils::bayerPatternToString(pattern)
+                         << m_Statistics.width << "x" << m_Statistics.height << "->" << outWidth << "x" << outHeight
+                         << "took:" << std::chrono::duration < double, std::milli > (std::chrono::high_resolution_clock::now() - start).count()
+                         << "ms";
+
+    delete[] m_ImageBuffer;
+    m_ImageBuffer = rgbBuffer;
+    m_ImageBufferSize = rgbSize;
+    m_Statistics.width = outWidth;
+    m_Statistics.height = outHeight;
+    m_Statistics.samples_per_channel = plane;
+    m_Statistics.channels = 3;
+    m_SuperpixelPreview = true;
+    // The data no longer has the geometry of the frame in the file, so debayer(true) cannot read the raw
+    // mosaic back into it. The FITS Viewer's Debayer action is offered for the saved file instead.
+    HasDebayer = false;
+    return true;
 }
 
 bool FITSData::debayer_8bit()
@@ -7040,8 +8432,8 @@ bool FITSData::debayer_8bit()
         return false;
     }
 
-    auto * bayer_source_buffer      = reinterpret_cast<uint8_t *>(m_ImageBuffer);
-    auto * bayer_destination_buffer = reinterpret_cast<uint8_t *>(destinationBuffer);
+    auto * bayer_source_buffer      = reinterpret_cast < uint8_t * > (m_ImageBuffer);
+    auto * bayer_destination_buffer = reinterpret_cast < uint8_t * > (destinationBuffer);
 
     if (bayer_destination_buffer == nullptr)
     {
@@ -7089,7 +8481,7 @@ bool FITSData::debayer_8bit()
         m_ImageBufferSize = rgb_size;
     }
 
-    auto bayered_buffer = reinterpret_cast<uint8_t *>(m_ImageBuffer);
+    auto bayered_buffer = reinterpret_cast < uint8_t * > (m_ImageBuffer);
 
     // Data in R1G1B1, we need to copy them into 3 layers for FITS
 
@@ -7114,7 +8506,7 @@ bool FITSData::debayer_8bit()
     auto end = std::chrono::high_resolution_clock::now();
     qCDebug(KSTARS_FITS) << "Debayer (dc1394 8bit) using method:"
                          << BayerUtils::convertDC1394MethodToStr(dc1394Params.params.method)
-                         << " took:" << std::chrono::duration<double, std::milli>(end - start).count() << "ms";
+                         << " took:" << std::chrono::duration < double, std::milli > (end - start).count() << "ms";
     return true;
 }
 
@@ -7144,8 +8536,8 @@ bool FITSData::debayer_16bit()
         return false;
     }
 
-    auto * bayer_source_buffer      = reinterpret_cast<uint16_t *>(m_ImageBuffer);
-    auto * bayer_destination_buffer = reinterpret_cast<uint16_t *>(destinationBuffer);
+    auto * bayer_source_buffer      = reinterpret_cast < uint16_t * > (m_ImageBuffer);
+    auto * bayer_destination_buffer = reinterpret_cast < uint16_t * > (destinationBuffer);
 
     if (bayer_destination_buffer == nullptr)
     {
@@ -7193,7 +8585,7 @@ bool FITSData::debayer_16bit()
         m_ImageBufferSize = rgb_size;
     }
 
-    auto bayered_buffer = reinterpret_cast<uint16_t *>(m_ImageBuffer);
+    auto bayered_buffer = reinterpret_cast < uint16_t * > (m_ImageBuffer);
 
     // Data in R1G1B1, we need to copy them into 3 layers for FITS
 
@@ -7215,13 +8607,13 @@ bool FITSData::debayer_16bit()
     auto end = std::chrono::high_resolution_clock::now();
     qCDebug(KSTARS_FITS) << "Debayer (dc1394 16bit) using method:"
                          << BayerUtils::convertDC1394MethodToStr(dc1394Params.params.method)
-                         << " took:" << std::chrono::duration<double, std::milli>(end - start).count() << "ms";
+                         << " took:" << std::chrono::duration < double, std::milli > (end - start).count() << "ms";
     return true;
 }
 
 // Template function to handle both 8-bit and 16-bit debayering
 #if !defined (KSTARS_LITE)
-template <typename T>
+template < typename T >
 bool FITSData::stackDebayer(BayerParameters &bayerParams)
 {
     auto start = std::chrono::high_resolution_clock::now();
@@ -7247,8 +8639,8 @@ bool FITSData::stackDebayer(BayerParameters &bayerParams)
         return false;
     }
 
-    auto * bayer_source_buffer = reinterpret_cast<T *>(m_StackImageBuffer);
-    auto * bayer_destination_buffer = reinterpret_cast<T *>(destinationBuffer);
+    auto * bayer_source_buffer = reinterpret_cast < T * > (m_StackImageBuffer);
+    auto * bayer_destination_buffer = reinterpret_cast < T * > (destinationBuffer);
 
     if (bayer_destination_buffer == nullptr)
     {
@@ -7266,7 +8658,7 @@ bool FITSData::stackDebayer(BayerParameters &bayerParams)
     }
 
     // Call appropriate debayering function based on template type
-    if constexpr (std::is_same_v<T, uint16_t>)
+    if constexpr (std::is_same_v < T, uint16_t > )
     {
         error_code = dc1394_bayer_decoding_16bit(dc1394_source, bayer_destination_buffer,
                      m_StackStatistics.stats.width, ds1394_height,
@@ -7302,7 +8694,7 @@ bool FITSData::stackDebayer(BayerParameters &bayerParams)
         m_StackImageBufferSize = rgb_size;
     }
 
-    auto bayered_buffer = reinterpret_cast<T *>(m_StackImageBuffer);
+    auto bayered_buffer = reinterpret_cast < T * > (m_StackImageBuffer);
 
     // Data in R1G1B1, we need to copy them into 3 layers for FITS
     T * rBuff = bayered_buffer;
@@ -7327,12 +8719,12 @@ bool FITSData::stackDebayer(BayerParameters &bayerParams)
     auto end = std::chrono::high_resolution_clock::now();
     qCDebug(KSTARS_FITS) << "Stack Debayer (dc1394) using method:"
                          << BayerUtils::convertDC1394MethodToStr(dc1394Params.params.method) << " took:"
-                         << std::chrono::duration<double, std::milli>(end - start).count() << "ms";
+                         << std::chrono::duration < double, std::milli > (end - start).count() << "ms";
     return true;
 }
 
 // This is the openCV stack debayer routine
-template <typename T>
+template < typename T >
 bool FITSData::debayerCV(BayerParameters &bayerParams, bool stack)
 {
     try
@@ -7362,8 +8754,8 @@ bool FITSData::debayerCV(BayerParameters &bayerParams, bool stack)
         int cvCode = BayerUtils::getCVDebayerCode(algo, cvParams);
 
         // Setup Source & Destination
-        int cv_type = std::is_same_v<T, uint16_t> ? CV_16UC1 : CV_8UC1;
-        T *source_ptr = (stack) ? reinterpret_cast<T *>(m_StackImageBuffer) : reinterpret_cast<T *>(m_ImageBuffer);
+        int cv_type = std::is_same_v < T, uint16_t > ? CV_16UC1 : CV_8UC1;
+        T *source_ptr = (stack) ? reinterpret_cast < T * > (m_StackImageBuffer) : reinterpret_cast < T * > (m_ImageBuffer);
         int proc_height = h;
         if (cvParams.offsetY == 1)
         {
@@ -7394,11 +8786,11 @@ bool FITSData::debayerCV(BayerParameters &bayerParams, bool stack)
             }
         }
 
-        T *out_ptr = (stack) ? reinterpret_cast<T *>(m_StackImageBuffer) : reinterpret_cast<T *>(m_ImageBuffer);
-        std::vector<cv::Mat> planes = { cv::Mat(h, w, cv_type, out_ptr),
-                                        cv::Mat(h, w, cv_type, out_ptr + sPerC),
-                                        cv::Mat(h, w, cv_type, out_ptr + (sPerC * 2))
-                                      };
+        T *out_ptr = (stack) ? reinterpret_cast < T * > (m_StackImageBuffer) : reinterpret_cast < T * > (m_ImageBuffer);
+        std::vector < cv::Mat > planes = { cv::Mat(h, w, cv_type, out_ptr),
+                                           cv::Mat(h, w, cv_type, out_ptr + sPerC),
+                                           cv::Mat(h, w, cv_type, out_ptr + (sPerC * 2))
+                                         };
 
         // Seems like openCV forces BGR so we have to go with it and remap the channels afterwards
         cv::split(interleavedBGR, planes);
@@ -7416,7 +8808,7 @@ bool FITSData::debayerCV(BayerParameters &bayerParams, bool stack)
 
         auto end = std::chrono::high_resolution_clock::now();
         qCDebug(KSTARS_FITS) << "Stack Debayer (openCV) using algo:" << BayerUtils::openCVAlgoToString(algo)
-                             << " took:" << std::chrono::duration<double, std::milli>(end - start).count() << "ms";
+                             << " took:" << std::chrono::duration < double, std::milli > (end - start).count() << "ms";
         return true;
     }
     catch (const cv::Exception &ex)
@@ -7439,7 +8831,7 @@ double FITSData::getADU() const
     for (int i = 0; i < m_Statistics.channels; i++)
         adu += m_Statistics.mean[i];
 
-    return (adu / static_cast<double>(m_Statistics.channels));
+    return (adu / static_cast < double > (m_Statistics.channels));
 }
 
 QString FITSData::getLastError() const
@@ -7447,11 +8839,11 @@ QString FITSData::getLastError() const
     return m_LastError;
 }
 
-template <typename T>
+template < typename T >
 void FITSData::convertToQImage(double dataMin, double dataMax, double scale, double zero, QImage &image)
 {
-    const auto * buffer = reinterpret_cast<const T *>(getImageBuffer());
-    const T limit   = std::numeric_limits<T>::max();
+    const auto * buffer = reinterpret_cast < const T * > (getImageBuffer());
+    const T limit   = std::numeric_limits < T >::max();
     T bMin    = dataMin < 0 ? 0 : dataMin;
     T bMax    = dataMax > limit ? limit : dataMax;
     uint16_t w    = width();
@@ -7470,7 +8862,7 @@ void FITSData::convertToQImage(double dataMin, double dataMax, double scale, dou
             {
                 val         = qBound(bMin, buffer[j * w + i], bMax);
                 val         = val * scale + zero;
-                scanLine[i] = qBound<unsigned char>(0, static_cast<uint8_t>(val), 255);
+                scanLine[i] = qBound < unsigned char > (0, static_cast < uint8_t > (val), 255);
             }
         }
     }
@@ -7481,7 +8873,7 @@ void FITSData::convertToQImage(double dataMin, double dataMax, double scale, dou
         /* Fill in pixel values using indexed map, linear scale */
         for (int j = 0; j < h; j++)
         {
-            auto * scanLine = reinterpret_cast<QRgb *>((image.scanLine(j)));
+            auto * scanLine = reinterpret_cast < QRgb * > ((image.scanLine(j)));
 
             for (int i = 0; i < w; i++)
             {
@@ -7504,7 +8896,7 @@ QImage FITSData::FITSToImage(const QString &filename)
 
     FITSData data;
 
-    QFuture<bool> future = data.loadFromFile(filename);
+    QFuture < bool > future = data.loadFromFile(filename);
 
     // Wait synchronously
     future.waitForFinished();
@@ -7542,35 +8934,35 @@ QImage FITSData::FITSToImage(const QString &filename)
     switch (data.m_Statistics.dataType)
     {
         case TBYTE:
-            data.convertToQImage<uint8_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < uint8_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TSHORT:
-            data.convertToQImage<int16_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < int16_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TUSHORT:
-            data.convertToQImage<uint16_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < uint16_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TLONG:
-            data.convertToQImage<int32_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < int32_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TULONG:
-            data.convertToQImage<uint32_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < uint32_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TFLOAT:
-            data.convertToQImage<float>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < float > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TLONGLONG:
-            data.convertToQImage<int64_t>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < int64_t > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         case TDOUBLE:
-            data.convertToQImage<double>(dataMin, dataMax, bscale, bzero, fitsImage);
+            data.convertToQImage < double > (dataMin, dataMax, bscale, bzero, fitsImage);
             break;
 
         default:
@@ -7846,35 +9238,35 @@ void FITSData::constructHistogram()
     switch (m_Statistics.dataType)
     {
         case TBYTE:
-            constructHistogramInternal<uint8_t>();
+            constructHistogramInternal < uint8_t > ();
             break;
 
         case TSHORT:
-            constructHistogramInternal<int16_t>();
+            constructHistogramInternal < int16_t > ();
             break;
 
         case TUSHORT:
-            constructHistogramInternal<uint16_t>();
+            constructHistogramInternal < uint16_t > ();
             break;
 
         case TLONG:
-            constructHistogramInternal<int32_t>();
+            constructHistogramInternal < int32_t > ();
             break;
 
         case TULONG:
-            constructHistogramInternal<uint32_t>();
+            constructHistogramInternal < uint32_t > ();
             break;
 
         case TFLOAT:
-            constructHistogramInternal<float>();
+            constructHistogramInternal < float > ();
             break;
 
         case TLONGLONG:
-            constructHistogramInternal<int64_t>();
+            constructHistogramInternal < int64_t > ();
             break;
 
         case TDOUBLE:
-            constructHistogramInternal<double>();
+            constructHistogramInternal < double > ();
             break;
 
         default:
@@ -7882,19 +9274,19 @@ void FITSData::constructHistogram()
     }
 }
 
-template <typename T> int32_t FITSData::histogramBinInternal(T value, int channel) const
+template < typename T > int32_t FITSData::histogramBinInternal(T value, int channel) const
 {
-    return qMax(static_cast<T>(0), qMin(static_cast<T>(m_HistogramBinCount),
-                                        static_cast<T>(rint((value - m_Statistics.min[channel]) / m_HistogramBinWidth[channel]))));
+    return qMax(static_cast < T > (0), qMin(static_cast < T > (m_HistogramBinCount),
+                                            static_cast < T > (rint((value - m_Statistics.min[channel]) / m_HistogramBinWidth[channel]))));
 }
 
-template <typename T> int32_t FITSData::histogramBinInternal(int x, int y, int channel) const
+template < typename T > int32_t FITSData::histogramBinInternal(int x, int y, int channel) const
 {
     if (!m_ImageBuffer || !isHistogramConstructed())
         return 0;
     uint32_t samples = m_Statistics.width * m_Statistics.height;
     uint32_t offset = channel * samples;
-    auto * const buffer = reinterpret_cast<T const *>(m_ImageBuffer);
+    auto * const buffer = reinterpret_cast < T const * > (m_ImageBuffer);
     int index = y * m_Statistics.width + x;
     const T &sample = buffer[index + offset];
     return histogramBinInternal(sample, channel);
@@ -7905,35 +9297,35 @@ int32_t FITSData::histogramBin(int x, int y, int channel) const
     switch (m_Statistics.dataType)
     {
         case TBYTE:
-            return histogramBinInternal<uint8_t>(x, y, channel);
+            return histogramBinInternal < uint8_t > (x, y, channel);
             break;
 
         case TSHORT:
-            return histogramBinInternal<int16_t>(x, y, channel);
+            return histogramBinInternal < int16_t > (x, y, channel);
             break;
 
         case TUSHORT:
-            return histogramBinInternal<uint16_t>(x, y, channel);
+            return histogramBinInternal < uint16_t > (x, y, channel);
             break;
 
         case TLONG:
-            return histogramBinInternal<int32_t>(x, y, channel);
+            return histogramBinInternal < int32_t > (x, y, channel);
             break;
 
         case TULONG:
-            return histogramBinInternal<uint32_t>(x, y, channel);
+            return histogramBinInternal < uint32_t > (x, y, channel);
             break;
 
         case TFLOAT:
-            return histogramBinInternal<float>(x, y, channel);
+            return histogramBinInternal < float > (x, y, channel);
             break;
 
         case TLONGLONG:
-            return histogramBinInternal<int64_t>(x, y, channel);
+            return histogramBinInternal < int64_t > (x, y, channel);
             break;
 
         case TDOUBLE:
-            return histogramBinInternal<double>(x, y, channel);
+            return histogramBinInternal < double > (x, y, channel);
             break;
 
         default:
@@ -7942,9 +9334,9 @@ int32_t FITSData::histogramBin(int x, int y, int channel) const
     }
 }
 
-template <typename T> void FITSData::constructHistogramInternal()
+template < typename T > void FITSData::constructHistogramInternal()
 {
-    auto * const buffer = reinterpret_cast<T const *>(m_ImageBuffer);
+    auto * const buffer = reinterpret_cast < T const * > (m_ImageBuffer);
     uint32_t samples = m_Statistics.width * m_Statistics.height;
     const uint32_t sampleBy = samples > 500000 ? samples / 500000 : 1;
 
@@ -7962,7 +9354,7 @@ template <typename T> void FITSData::constructHistogramInternal()
         m_HistogramBinWidth[n] = qMax(minBinSize, (m_Statistics.max[n] - m_Statistics.min[n]) / m_HistogramBinCount);
     }
 
-    QVector<QFuture<void>> futures;
+    QVector < QFuture < void>> futures;
 
     for (int n = 0; n < m_Statistics.channels; n++)
     {
@@ -7981,13 +9373,13 @@ template <typename T> void FITSData::constructHistogramInternal()
 
             for (uint32_t i = 0; i < samples; i += sampleBy)
             {
-                int32_t id = histogramBinInternal<T>(buffer[i + offset], n);
+                int32_t id = histogramBinInternal < T > (buffer[i + offset], n);
                 m_HistogramFrequency[n][id] += sampleBy;
             }
         }));
     }
 
-    for (QFuture<void> future : futures)
+    for (QFuture < void > future : futures)
         future.waitForFinished();
 
     futures.clear();
@@ -8005,14 +9397,14 @@ template <typename T> void FITSData::constructHistogramInternal()
         }));
     }
 
-    for (QFuture<void> future : futures)
+    for (QFuture < void > future : futures)
         future.waitForFinished();
 
     futures.clear();
 
     // Custom index to indicate the overall contrast of the image
     if (m_CumulativeFrequency[RED_CHANNEL][m_HistogramBinCount / 4] > 0)
-        m_JMIndex = m_CumulativeFrequency[RED_CHANNEL][m_HistogramBinCount / 8] / static_cast<double>
+        m_JMIndex = m_CumulativeFrequency[RED_CHANNEL][m_HistogramBinCount / 8] / static_cast < double >
                     (m_CumulativeFrequency[RED_CHANNEL][m_HistogramBinCount /
                         4]);
     else

@@ -40,7 +40,7 @@
   <name xml:lang="sk">KStars</name>
   <name xml:lang="sl">KStars</name>
   <name xml:lang="sv">Kstars</name>
-  <name xml:lang="tr">K Yıldızlar</name>
+  <name xml:lang="tr">KStars</name>
   <name xml:lang="uk">KStars</name>
   <name xml:lang="zh-CN">KStars</name>
   <name xml:lang="zh-TW">天文_KStars</name>
@@ -67,7 +67,7 @@
   <summary xml:lang="lt">Darbalaukio planetariumas</summary>
   <summary xml:lang="nds">Planetarium för den Schriefdisch</summary>
   <summary xml:lang="nl">Planetarium op uw bureaublad</summary>
-  <summary xml:lang="nn">Skrivebordsplanetarium</summary>
+  <summary xml:lang="nn">Skrivebords­planetarium</summary>
   <summary xml:lang="pa">ਡੈਸਕਟਾਪ ਤਾਰੇ-ਗ੍ਰਹਿ ਦੇਖਣ ਦੀ ਥਾਂ</summary>
   <summary xml:lang="pl">Planetarium na pulpicie</summary>
   <summary xml:lang="pt">Planetário de Ambiente de Trabalho</summary>
@@ -85,7 +85,7 @@
     <p xml:lang="ar">«نجوم‌ك» هي برمجيّة مجّانيّة ومفتوحة المصدر مختصّة بعلوم الفلك، وتتوفّر على مختلف المنصّات.</p>
     <p xml:lang="bg">KStars е междуплатформен, с отворен код, свободно лицензиран софтуер за астрономия от KDE.</p>
     <p xml:lang="ca">El KStars és un programari d'astronomia de llicència lliure, codi obert i multiplataforma, creat per la comunitat KDE.</p>
-    <p xml:lang="ca-valencia">KStars és un programari d'astronomia de llicència lliure, codi obert i multiplataforma, creat per la comunitat KDE.</p>
+    <p xml:lang="ca-valencia">KStars és un programari d'astronomia de llicència lliure, de codi obert i multiplataforma, creat per la comunitat KDE.</p>
     <p xml:lang="cs">KStars je svobodně licencovaný, open source a multiplatformní software pro astronomii od KDE</p>
     <p xml:lang="de">KStars ist eine frei lizenzierte, quelloffene, plattformübergreifende Astronomiesoftware von KDE.</p>
     <p xml:lang="en-GB">KStars is freely licensed, open source, cross-platform Astronomy Software by KDE.</p>
@@ -105,7 +105,7 @@
     <p xml:lang="sk">KStars je slobodný, open source, cross platformový astronomický softvér od KDE.</p>
     <p xml:lang="sl">KStars je prosta, odprtokodna astronomska programska oprema, ki teče na več okoljih in izdelana pri KDE.</p>
     <p xml:lang="sv">Kstars är en astronomiprogramvara med öppen källkod och fri licens för flera plattformar.</p>
-    <p xml:lang="tr">K Yıldızlar; KDE tarafından ücretsiz olarak lisanslanan, açık kaynaklı, çapraz platform bir gökbilim yazılımıdır.</p>
+    <p xml:lang="tr">KStars; KDE tarafından ücretsiz olarak lisanslanan, açık kaynaklı, çapraz platform bir gökbilim yazılımıdır.</p>
     <p xml:lang="uk">KStars — вільне астрономічне програмне забезпечення з відкритим кодом, яке може працювати на багатьох програмних платформах від KDE.</p>
     <p xml:lang="zh-CN">KStars 是 KDE 开发的一款自由开源且跨平台的天文软件。</p>
     <p xml:lang="zh-TW">KStars 是由 KDE 提供的自由授權、開放原始碼、跨平臺的天文學軟體。</p>
@@ -113,7 +113,7 @@
     <p xml:lang="ar">توفّر البرمجيّة محاكاةً رسوميّة دقيقة لسماء الليل، من أيّ نقطة على سطح الأرض وفي أيّ وقت. يعرض «نجوم‌ك» حوالي 100 مليون نجم، و13٬000 جرم سماويّ عميق، والكواكب الثّمانية، والشّمس والقمر وآلاف المذنّبات والكويكبات، والمستعرات العظمى والأقمار الصّناعيّة.</p>
     <p xml:lang="bg">Той осигурява точна графична симулация на нощното небе, от всяко местоположение на земята, за всеки час и дата. Екранът включва до 100 милиони звезди, 13 000 обекта на дълбокия космос, всички 8 планети, слънцето и луната, и хиляди комети, астероиди, свръхнови и спътници.</p>
     <p xml:lang="ca">Proporciona una simulació gràfica precisa del cel nocturn, des de qualsevol emplaçament a la Terra, en qualsevol data i hora. La visualització inclou fins a 100 milions d'estrelles, 13.000 objectes del cel profund, tots els 8 planetes, el Sol i la Lluna, milers de cometes, asteroides, supernoves i satèl·lits.</p>
-    <p xml:lang="ca-valencia">Proporciona una simulació gràfica precisa del cel nocturn, des de qualsevol emplaçament en la Terra, en qualsevol data i hora. La visualització inclou fins a 100 milions d'estreles, 13.000 objectes del cel profund, tots els 8 planetes, el Sol i la Lluna, milers de cometes, asteroides, supernoves i satèl·lits.</p>
+    <p xml:lang="ca-valencia">Proporciona una simulació gràfica precisa del cel nocturn, des de qualsevol emplaçament en la Terra, en qualsevol data i hora. La visualització inclou fins a 100 milions d'estreles, 13.000 objectes del cel profund, tots els 8 planetes, el Sol i la Lluna, així com milers de cometes, asteroides, supernoves i satèl·lits.</p>
     <p xml:lang="cs">Poskytuje přesnou grafickou simulaci noční oblohy z libovolného místa na Zemi k libovolnému datu a čase. Zobrazení zahrnuje až 100 milionů hvězd, 13 000 objektů hlubokého vesmíru, všech 8 planet, Slunce a Měsíc a tisíce komet, asteroidů, supernov a satelitů.</p>
     <p xml:lang="de">KStars simuliert präzise den Blick in den nächtlichen Himmel von jedem Punkt der Erde aus, zu jedem beliebigen Datum und Uhrzeit. Derzeit gibt es im Planetarium bis zu 100 Millionen Sterne, 13000 Deep-Sky-Objekte, alle acht Planeten, die Sonne und den Mond, sowie tausende Kometen, Asteroiden, Supernovae und Satelliten.</p>
     <p xml:lang="en-GB">It provides an accurate graphical simulation of the night sky, from any location on Earth, at any date and time. The display includes up to 100 million stars, 13,000 deep-sky objects,all 8 planets, the Sun and Moon, and thousands of comets, asteroids, supernovae, and satellites.</p>
@@ -161,7 +161,7 @@
     <p xml:lang="sk">Pre študentov a učiteľov, podporuje upraviteľné simulované rýchlosti na zobrazenie fenomén, ktoré nastávajú počas dlhých období, KStars astrokalkulačka na predpovedanie konjunkcií a mnoho bežných astronomických výpočtov.</p>
     <p xml:lang="sl">Za študente in učitelje so na voljo prilagodljive hitrosti simulacije za ogled fenomenov, ki se zgodijo v daljših časovnih obdobjih, ter zvezdno računalo KStars za napovedovanje konjunkcij ter številne pogoste astronomske izračune.</p>
     <p xml:lang="sv">För elever och lärare stöder den justerbar simuleringshastighet för att visa fenomen som inträffar under långa tidsperioder. Kstars astronomiräknare predikterar konjunktioner, och utför många vanliga astronomiska beräkningar.</p>
-    <p xml:lang="tr">Öğrenciler ve öğretmenler için uzun zaman ölçeklerinde meydana gelen fenomenleri görüntülemek için ayarlanabilir benzetim hızlarını, kavuşumları tahmin etmek için K Yıldızlar Astro Hesaplayıcı'yı ve birçok yaygın gökbilimsel hesaplamayı destekler.</p>
+    <p xml:lang="tr">Öğrenciler ve öğretmenler için uzun zaman ölçeklerinde meydana gelen fenomenleri görüntülemek için ayarlanabilir benzetim hızlarını, kavuşumları tahmin etmek için KStars Astro Hesaplayıcı’yı ve birçok yaygın gökbilimsel hesaplamayı destekler.</p>
     <p xml:lang="uk">Для учнів і вчителів, у програмі передбачено підтримку налаштовуваної швидкості імітації з метою перегляду явищ, які тривають дуже довго, астрономічний калькулятор KStars для розрахунку сполучень та багатьох інших астрономічних обчислень.</p>
     <p xml:lang="zh-CN">对于学生和教师而言，KStars 支持对模拟速度进行调整，方便观看时间跨度极大的天文现象。KStars 的天体计算器可以用来预测合的发生时间和进行各种常见的天文学计算。</p>
     <p xml:lang="zh-TW">對於學生與教師來說，它支援了可調整的模擬速度以檢視在極長的時間尺度下發生的現象，KStars Astrocalculator 可用來預測天體會合，也可以用來計算許多常見的天文學數據。</p>
@@ -169,7 +169,7 @@
     <p xml:lang="ar">توفّر البرمجيّة لهواة الفلك مخطِّطًا للرّؤية، وأداة لتقويم الطّقس، ومحرّرًا لمجال الرّؤية لحساب مجال رؤية العتاد وعرضها. اطّلع على أجرام شيّقة في أداة ”السّماء هذه الليلة“، وارسم رسومًا بيانيّة لخطّ ارتفاع أيّ جرم مقابل وقته، واطبع رسومًا بيانيّة للسّماء بجودة عالية، واقرأ الكثير من المعلومات والموارد لتساعدك في اكتشاف العالم!</p>
     <p xml:lang="bg">За астрономите любители: програмата предоставя модул за планиране на наблюдения, инструменти за небесен календар и изчисляване на зрителното поле на оборудването. Открийте интересни обекти с инструмента "Нещо интересно тази вечер", Създайте графики на височината в зависимост от времето за всеки обект, отпечатайте висококачествени небесни карти. Получавате достъп до много информация и ресурси, които ви помогнат да изследвате Вселената!</p>
     <p xml:lang="ca">Per a l'astrònom aficionat, proporciona un planificador d'observacions, una eina de calendari del cel i un editor del CDV per a calcular el camp de visió de l'equip i mostrar-lo. Descobreix objectes interessants amb l'eina «Què passa aquesta nit», dibuixa gràfics d'altitud en funció del temps per a qualsevol objecte, imprimeix diagrames del cel en alta qualitat i obté accés a molta informació i recursos per a ajudar-vos a explorar l'univers!</p>
-    <p xml:lang="ca-valencia">Per a l'astrònom aficionat, proporciona un planificador d'observacions, una eina «Calendari celeste» i un «Editor de CDV» per a calcular el camp de visió de l'equip i mostrar-lo. Descobrix objectes interessants amb l'eina «Què passa esta nit», dibuixa gràfics d'altitud en funció del temps per a qualsevol objecte, imprimix diagrames del cel en alta qualitat i obté accés a molta informació i recursos per ajudar-vos a explorar l'univers!</p>
+    <p xml:lang="ca-valencia">Per a l'astrònom aficionat, proporciona un planificador d'observacions, una eina «Calendari celeste» i un «Editor de CDV» per a calcular el camp de visió de l'equip i mostrar-lo. Descobrix objectes interessants amb l'eina «Què passa esta nit», dibuixa gràfics d'altitud en funció del temps per a qualsevol objecte, imprimix diagrames del cel en alta qualitat i accedix a molta informació i recursos per ajudar a explorar l'univers!</p>
     <p xml:lang="cs">Pro amatérské astronomy poskytuje plánovač pozorování, nástroj kalendáře oblohy a editor FOV pro výpočet zorného pole zařízení a jejich zobrazení. Zjistěte zajímavé objekty pomocí nástroje „Co je dnes večer na obloze“, vykreslete grafy výšky a času pro libovolný objekt, vytiskněte si vysoce kvalitní mapy oblohy a získejte přístup k mnoha informacím a zdrojům, které vám pomohou prozkoumat vesmír!</p>
     <p xml:lang="de">Für den Amateur-Astronomen bietet es einen Beobachtungsplaner, einen Himmelskalender und einen STF-Editor, um Sichtfelder von Geräten zu berechnen und anzuzeigen. Finden Sie interessante Objekte mit „Was ist los heute Nacht“, zeichnen Sie Höhen-Zeit-Diagramme für jedes Objekt, drucken Sie hochwertige Himmelskarten und erhalten Sie Zugang zu vielen Informationen und Ressourcen, die Ihnen bei der Erkundung des Universums helfen.</p>
     <p xml:lang="en-GB">For the amateur astronomer, it provides an observation planner, a sky calendar tool, and an FOV editor to calculate field of view of equipment and display them. Find out interesting objects in the "What's up Tonight" tool, plot altitude vs. time graphs for any object, print high-quality sky charts, and gain access to lots of information and resources to help you explore the universe!</p>
@@ -189,7 +189,7 @@
     <p xml:lang="sk">Pre amatérskeho astronóma poskytuje plánovať pozorovaní, nástroj nebeského kalendára a FOV editor na výpočet príslušenstva a ich zobrazenie. Nájdite zaujímavé objekty v nástroji "Čo je vidno dnes", zakreslite si graf výšky podľa času pre ľubovoľný objekt, vytlačte grafy oblohy vo vysokej kvalite a získajte prístup k mnohým informáciám a zdrojom, ktoré vám pomôžu skúmať vesmír!</p>
     <p xml:lang="sl">Amaterskemu astronomu ponuja načrtovalnik opazovanja, nebesni koledarček ter urejevalnik vidnega polja za izračun vidnega polja opreme in njihov prikaz. Z orodjem »Kaj je nocoj na nebu« se lahko pozanimate o zanimivih objektih, izrišete grafikone višine nasproti času za poljuben objekt, natisnete visokokakovostne nebesne karte ter pridobite dostop do velike količine podatkov in virov, ki vam bodo v pomoč pri raziskovanju vesolja!</p>
     <p xml:lang="sv">För amatörastronomer tillhandahåller den observationsplanering, ett verktyg med en himmelskalender, och en synfältseditor för att beräkna utrustningens synfält och visa det. Ta reda på intressanta objekt med verktyget "Vad händer inatt", skapa diagram över elevation över tid för vilket objekt som helst, skriv ut himmelskartor med hög kvalitet, och få tillgång till massor med information och resurser för att hjälpa till att utforska universum.</p>
-    <p xml:lang="tr">Amatör gökbilimci için ekipmanın görüş alanını hesaplamak ve görüntülemek için bir gözlem planlayıcı, bir gök takvimi aracı ve bir FOV düzenleyici sağlar. "Bu Gece Neler Var" aracında ilginç nesneleri bulun, herhangi bir nesne için yükseklik-zaman grafikleri çizin, yüksek kaliteli gök haritaları yazdırın ve evreni keşfetmenize yardımcı olacak birçok bilgi ve kaynağa erişin!</p>
+    <p xml:lang="tr">Amatör gökbilimci için ekipmanın görüş alanını hesaplamak ve görüntülemek için bir gözlem planlayıcısı, bir gök takvimi aracı ve bir FOV düzenleyicisi sağlar. “Bu Gece Neler Var” aracında ilginç nesneleri bulun, herhangi bir nesne için yükseklik-zaman grafikleri çizin, yüksek kaliteli gök haritaları bastırın ve evreni keşfetmenize yardımcı olacak birçok bilgi ve kaynağa erişin!</p>
     <p xml:lang="uk">Для астрономів-аматорів у програмі передбачено засіб планування спостережень, небесний календар та редактор поля здору для визначення поля зору обладнання та його показу. Ви зможете шукати цікаві об’єкти для спостереження за допомогою засобу «Сьогодні ввечері», переглядати графіки висота-час для усіх об’єктів, друкувати високоякісні карти неба та отримаєте доступ до багатьох інформаційних ресурсів та ресурсів із мультимедійними даними, які допоможуть вам вивчати всесвіт!</p>
     <p xml:lang="zh-CN">对于业余天文爱好者而言，KStars 提供了观测计划、星空日历等工具。它还具备视场编辑器，可用于计算设备的视场并按此显示视图。您还可以使用“今夜天象”工具来发现值得观测的天体，为任意天体按高度角和时间规划图表，打印高品质星图，获取大量有助于探索宇宙星空奥秘的信息和资源等。</p>
     <p xml:lang="zh-TW">對於業餘天文學家來說，它提供了觀測計劃器、天空日曆工具、FOV 編輯器來計算裝備的視野並顯示它們。在「今晚有什麼」工具中尋找有趣的目標、繪製任何物體的高度與時間關係圖，列印高品質的天空圖，並取得大量資訊與資源來協助您探索宇宙！</p>
@@ -197,7 +197,7 @@
     <p xml:lang="ar">تأتي مع «نجوم‌ك» مجموعة «إيكوس» للتّصوير الفلكيّ، وهي حلّ كامل للتّصوير الفلكيّ والذي يتحكّم بكلّ أجهزة INDI بما في ذلك التّلسكوبات بأنواعها، ومجسّات CCD، وكمرات DSLR، والمُركِّزات، والمرشّحات وغيرها الكثير. يدعم «إيكوس» التّعقّب بدقّة عالية وذلك باستخدام الحلّال الفلكيّ (بتوفّر الشّابكة أو دونها) وإمكانيّات التّركيز الآليّ والتّوجيه الآليّ، ويلتقط أيضًا الصّور (مفردةً وبمجموعات) باستخدام مدير التّسلسل القويّ المضمّن في البرمجيّة.</p>
     <p xml:lang="bg">В KStars е включен пакетът за астрофотография Ekos, едно завършено решение за астрофотография, което може да контролира всички INDI устройства, включително множество телескопи, CCD, DSLR, фокусери, филтри и много други. Ekos поддържа много точно проследяване с помощта на онлайн и офлайн астрометрично решаване, възможности за автоматично фокусиране и автоматично насочване, както и заснемане на единични или множество изображения с помощта на мощния вграден мениджър на последователности.</p>
     <p xml:lang="ca">Inclòs amb el KStars hi ha el paquet astrofotogràfic Ekos, una solució completa d'astrofotografia que pot controlar tots els dispositius INDI, inclosos nombrosos telescopis, CCD, DSLR, enfocadors, filtres i molt més. L'Ekos admet el seguiment d'alta precisió emprant el solucionador d'astrometria en línia i fora de línia, té capacitats d'enfocament automàtic i de guiatge automàtic, i permet capturar una o múltiples imatges emprant el potent gestor de seqüències integrat.</p>
-    <p xml:lang="ca-valencia">Inclòs amb KStars hi ha el paquet astrofotogràfic Ekos, una solució completa d'astrofotografia que pot controlar tots els dispositius INDI, inclosos nombrosos telescopis, CCD, DSLR, enfocadors, filtres i molt més. Ekos admet el seguiment d'alta precisió emprant el solucionador d'astrometria en línia i fora de línia, té capacitats d'enfocament automàtic i de guiatge automàtic, i permet capturar una o múltiples imatges emprant el potent gestor de seqüències integrat.</p>
+    <p xml:lang="ca-valencia">Inclòs amb KStars hi ha el paquet astrofotogràfic Ekos, una solució completa d'astrofotografia que pot controlar tots els dispositius INDI, inclosos nombrosos telescopis, CCD, DSLR, enfocadors, filtres i molt més. Ekos admet el seguiment d'alta precisió emprant el mòdul de resolució de l'astrometria en línia i fora de línia, té capacitats d'enfocament automàtic i de guiatge automàtic, i permet capturar una o múltiples imatges emprant el potent gestor de seqüències integrat.</p>
     <p xml:lang="cs">Součástí KStars je Ekos, astrofotografický balík, kompletní řešení pro astrofotografii, který může ovládat všechna zařízení INDI včetně mnoha dalekohledů, CCD, DSLR, fokusérů, filtrů a mnoho dalšího. Ekos podporuje vysoce přesné sledování pomocí online a offline řešitele astrometrie, funkce automatického zaostření a vedení a zachycení jednoho nebo více snímků pomocí výkonného vestavěného správce sekvencí.</p>
     <p xml:lang="de">Im Lieferumfang von KStars ist das Astrofotografie-Programm Ekos enthalten, eine komplette Astrofotografie-Lösung, die alle INDI-Geräte steuern kann, darunter zahlreiche Teleskope, CCDs, DSLRs, Fokussierer, Filter und vieles mehr. Ekos unterstützt hochpräzise Nachführung mit Online- und Offline-Astrometrie-Lösung, automatischer Fokussierung und Automatischer Nachführung sowie die Aufnahme von Einzel- oder Mehrfachbildern mit dem leistungsstarken eingebauten Verwaltung von Aufnahmesequenzen.</p>
     <p xml:lang="en-GB">Included with KStars is Ekos astrophotography suite, a complete astrophotography solution that can control all INDI devices including numerous telescopes, CCDs, DSLRs, focusers, filters, and a lot more. Ekos supports highly accurate tracking using online and offline astrometry solver, autofocus and autoguiding capabilities, and capture of single or multiple images using the powerful built in sequence manager.</p>
@@ -218,7 +218,7 @@
     <p xml:lang="sk">KStars obsahuje astrofotografický balík Ekos, kompletné riešenie, ktoré vie ovládať všetky INDI zariadenia vrátane mnohých ďalekohľadov, CCD, DSLR, približovače, filtre a omnoho viac. Ekos podporuje vysoko presné sledovanie pomocou online a offline astrometrického riešiteľa, automatické zaostrovanie a navádzanie a snímanie jednej alebo viac snímok pomocou silného správcu sekvencií.</p>
     <p xml:lang="sl">V KStars je vključen tudi Ekos, astronomski fotografski paket, popolna rešitev za astrofotografijo, s katero lahko nadzirate vse naprave INDI, vključno s številnimi teleskopi, CCD-ji, DSLR-ji, fokuserji, filtri, itd. Ekos podpira zelo natančno sledenje z uporabo spletnega in nepovezanega reševalnika astrometry.net, zmogljivosti samodejnega ostrenja in sledenja ter zajem posamičnih ali zaporednih slik z zmogljivim vgrajenim upravljalnikom zaporedij.</p>
     <p xml:lang="sv">Ekos astronomifotograferingssvit ingår i Kstars: en fullständig lösning för astronomisk fotografering som kan styra alla INDI-enheter, inklusive en mängd teleskop, CCD:er, digitala spegelreflexkameror, fokuseringsenheter, filter, med mera. Ekos stöder mycket noggrann följning med ett nätbaserat och lokalt astrometrilösningsverktyg, har möjlighet till automatisk fokusering och guidning, samt tagning av enstaka eller flera bilder med den kraftfulla inbyggda sekvenshanteraren.</p>
-    <p xml:lang="tr">K Yıldızlar'a, çok sayıda teleskop, CCD, DSLR, odaklayıcı, süzgeç ve çok daha fazlasını içeren tüm INDI aygıtlarını denetleyebilen eksiksiz bir astrofotoğrafçılık çözümü olan Ekos astrofotoğrafçılık paketi dahildir. Ekos, çevrim içi ve çevrim dışı astrometri çözücü, otomatik odaklama ve otomatik yönlendirme özelliklerini kullanarak son derece hassas izlemeyi ve güçlü yerleşik sıralama yöneticisini kullanarak tekli veya çoklu görsellerin yakalanmasını destekler.</p>
+    <p xml:lang="tr">KStars’a, çok sayıda teleskop, CCD, DSLR, odaklayıcı, süzgeç ve çok daha fazlasını içeren tüm INDI aygıtlarını denetleyebilen eksiksiz bir astrofotoğrafçılık çözümü olan Ekos astrofotoğrafçılık paketi dahildir. Ekos, çevrim içi ve çevrim dışı astrometri çözücü, otomatik odaklama ve otomatik yönlendirme özelliklerini kullanarak son derece hassas izlemeyi ve güçlü yerleşik sıralama yöneticisini kullanarak tekli veya çoklu görsellerin yakalanmasını destekler.</p>
     <p xml:lang="uk">До складу пакунків з KStars включено астрометричний розв’язувач Ekos — повноцінне астрографічне рішення, яке може керувати усіма пристроями INDI, зокрема багатьма телескопами, ПЗЗ, цифровими дзеркальними фотокамерами, засобам фокусування, фільтрами та іншими інструментами. У Ekos передбачено підтримку високоточного стеження за допомогою засобів інтерактивної та авторомної астрометрії, автофокусування та автонаведення, можливості захоплення одного або декількох зображень на основі потужного вбудованого засобу керування зйомкою.</p>
     <p xml:lang="zh-CN">KStars 还内建了 Ekos 天文摄影套件。Ekos 是一套完整的天体摄影解决方案，能够控制所有 INDI 设备，包括各种望远镜、CCD、DSLR、电调、滤镜和更多其他设备。Ekos 支持使用在线和离线天体测量解析器进行高精确度跟踪、自动聚焦和自动导星功能，以及使用内建的序列管理器拍摄单个或多个图像。</p>
     <p xml:lang="zh-TW">包含在 KStars 中的是 Ekos 天文攝影套裝軟體，這是一套可以控制所有 INDI 裝置的完整解決方案，其中包含了眾多望遠鏡、CCS、DSLR、聚焦器、濾光片與許多其他東西。Ekos 使用線上與離線的天體測量計算程式、自動對焦與自動導航功能進行高精度追蹤，並使用功能強大的序列管理程式來照出一張或多張照片。</p>
@@ -262,7 +262,7 @@
       <li xml:lang="bg">Каталог по подразбиране, съставен от звезди до звездна величина 8</li>
       <li xml:lang="bs">Uobičajeni Katalog se sastoji od zvijezda do magnitude 8</li>
       <li xml:lang="ca">Catàleg predeterminat consistent en estrelles fins a magnitud 8</li>
-      <li xml:lang="ca-valencia">Catàleg predeterminat consistent en estreles fins a magnitud 8</li>
+      <li xml:lang="ca-valencia">Catàleg predeterminat que conté estreles fins a la magnitud 8</li>
       <li xml:lang="cs">Výchozí katalog obsahující hvězdy do magnitudy 8</li>
       <li xml:lang="de">Standardkatalog mit Sternen bis zur Magnitude 8</li>
       <li xml:lang="en-GB">Default catalogue consisting of stars to magnitude 8</li>
@@ -284,7 +284,7 @@
       <li xml:lang="sk">Predvolený katalóg obsahujúci hviezdy do magnitúdy 8</li>
       <li xml:lang="sl">Privzeti katalog, ki vsebuje zvezde do magnitude 8</li>
       <li xml:lang="sv">Standardkatalog som består av stjärnor till magnitud 8</li>
-      <li xml:lang="tr">8 kadire kadar yıldızlardan oluşan öntanımlı katalog</li>
+      <li xml:lang="tr">8 kadire kadar yıldızlardan oluşan varsayılan katalog</li>
       <li xml:lang="uk">типовий каталог з зірками до зоряної величини 8;</li>
       <li xml:lang="zh-CN">默认星表涵盖了 8 等星及以上恒星</li>
       <li xml:lang="zh-TW">包含星等 8 的預設類別</li>
@@ -293,7 +293,7 @@
       <li xml:lang="bg">Допълнителни каталози, състоящи се от 100 милиона звезди до звездна величина 16</li>
       <li xml:lang="bs">Prošireni katalozi koji se sastoji od 100 milijuna zvijezda u veličini 16</li>
       <li xml:lang="ca">Catàlegs addicionals consistents en 100 milions d'estrelles fins a magnitud 16</li>
-      <li xml:lang="ca-valencia">Catàlegs addicionals consistents en 100 milions d'estreles fins a magnitud 16</li>
+      <li xml:lang="ca-valencia">Catàlegs addicionals que consten de 100 milions d'estreles fins a la magnitud 16</li>
       <li xml:lang="cs">Další katalogy obsahující 100 milionů hvězd do magnitudy 16</li>
       <li xml:lang="de">Zusätzliche Kataloge mit 100 Millionen Sternen bis zur Magnitude 16</li>
       <li xml:lang="en-GB">Extra catalogues consisting of 100 million stars to magnitude 16</li>
@@ -323,7 +323,7 @@
       <li xml:lang="ar">فهارس يمكن تنزيلها وتشمل صور ميسييه، و”أَبِلّ“ للسُّدم الكوكبيّة، وفهرس ”شَاربْلِس“، وفهرس ”لُوِند“ للسُّدم المعتمة</li>
       <li xml:lang="bg">Каталози за изтегляне, включително изображения на Месие, планетарни мъглявини на Абел, каталог на Sharpless, каталог на Lynds на тъмни мъглявини.</li>
       <li xml:lang="ca">Catàlegs descarregables que inclouen imatges de Messier, la nebulosa planetària Abell, el catàleg Sharpless, el catàleg Lynds de nebuloses fosques</li>
-      <li xml:lang="ca-valencia">Catàlegs descarregables que inclouen imatges de Messier, la nebulosa planetària Abell, el catàleg Sharpless, el catàleg Lynds de nebuloses fosques</li>
+      <li xml:lang="ca-valencia">Catàlegs descarregables que inclouen imatges de Messier, les nebuloses planetàries d'Abell, el catàleg Sharpless i el catàleg de nebuloses fosques de Lynds</li>
       <li xml:lang="cs">Stahovatelné katalogy včetně Messierových snímků, Abellovy planetární mlhoviny, Sharplessův katalog, Lyndsův katalog tmavých mlhovin</li>
       <li xml:lang="de">Herunterladbare Kataloge einschließlich Messier-Bilder, Abell-Katalog, Sharpless-Katalog und Lynds Dunkelnebel-Katalog</li>
       <li xml:lang="en-GB">Downloadable catalogues including Messier Images, Abell Planetary Nebulae, Sharpless Catalogue, Lynds Dark Nebula Catalogue</li>
@@ -353,7 +353,7 @@
       <li xml:lang="bg">Корекции за прецесия, нутация и атмосферна рефракция</li>
       <li xml:lang="bs">Korekcije za precesiju, njihanje i atmosferske refrakcije</li>
       <li xml:lang="ca">Correccions per a la precessió, nutació i refracció atmosfèrica</li>
-      <li xml:lang="ca-valencia">Correccions per a la precessió, nutació i refracció atmosfèrica</li>
+      <li xml:lang="ca-valencia">Correccions per a la precessió, la nutació i la refracció atmosfèrica</li>
       <li xml:lang="cs">Korekce pro precesi, nutaci a atmosférickou refrakci</li>
       <li xml:lang="de">Korrekturen für Präzession, Nutation und atmosphärische Brechung</li>
       <li xml:lang="en-GB">Corrections for precession, nutation and atmospheric refraction</li>
@@ -384,7 +384,7 @@
       <li xml:lang="bg">Инструменти за извличане на данни от онлайн бази данни</li>
       <li xml:lang="bs">Alati za preuzimanje podataka iz mrežnih baza podataka</li>
       <li xml:lang="ca">Eines per a recuperar dades des d'una base de dades en línia</li>
-      <li xml:lang="ca-valencia">Eines per a recuperar dades des d'una base de dades en línia</li>
+      <li xml:lang="ca-valencia">Eines per a recuperar dades de bases de dades en línia</li>
       <li xml:lang="cs">Nástroje pro získávání dat z databází online</li>
       <li xml:lang="de">Werkzeuge zum Herunterladen von Daten aus Online-Datenbanken</li>
       <li xml:lang="en-GB">Tools for retrieval of data from online databases</li>
@@ -445,7 +445,7 @@
       <caption xml:lang="sk">KStars hlavné okno</caption>
       <caption xml:lang="sl">Glavno okno KStars</caption>
       <caption xml:lang="sv">Huvudfönstret i Kstars</caption>
-      <caption xml:lang="tr">K Yıldızlar'ın ana penceresi</caption>
+      <caption xml:lang="tr">KStars’ın ana penceresi</caption>
       <caption xml:lang="uk">Головне вікно KStars</caption>
       <caption xml:lang="zh-CN">KStars 主窗口</caption>
       <caption xml:lang="zh-TW">KStars 主視窗</caption>
@@ -456,7 +456,7 @@
       <caption xml:lang="ar">أداة "ما المثير؟" في نجومك</caption>
       <caption xml:lang="bg">Инструмент на KStars "Нещо интересно"</caption>
       <caption xml:lang="ca">Eina «Què hi ha d'interessant» al KStars</caption>
-      <caption xml:lang="ca-valencia">Eina «Què hi ha d'interessant» en KStars</caption>
+      <caption xml:lang="ca-valencia">Eina «Què hi ha d'interessant» de KStars</caption>
       <caption xml:lang="cs">Nástroj „Co je zajímavé!“ v KStars</caption>
       <caption xml:lang="de">„Was ist interessant“ in KStars</caption>
       <caption xml:lang="en-GB">"What's interesting" tool in KStars</caption>
@@ -477,7 +477,7 @@
       <caption xml:lang="sk">Nástroj "Čo je zaujímavé" v KStars</caption>
       <caption xml:lang="sl">Orodje "Kaj je zanimivega" v programu KStars</caption>
       <caption xml:lang="sv">Verktyget "Vad är intressant" i Kstars</caption>
-      <caption xml:lang="tr">K Yıldızlar'daki "İlginç Neler Var" aracı</caption>
+      <caption xml:lang="tr">KStars’daki “İlginç Neler Var” aracı</caption>
       <caption xml:lang="uk">Інструмент «Цікаві об'єкти» у KStars</caption>
       <caption xml:lang="zh-CN">KStars 的“有趣天体”工具</caption>
       <caption xml:lang="zh-TW">「有哪些有趣的東西」工具在 KStars 中</caption>
@@ -488,7 +488,7 @@
       <caption xml:lang="ar">أداة ايكوس في نجومك</caption>
       <caption xml:lang="bg">Инструмент на Ekos в KStars</caption>
       <caption xml:lang="ca">Eina Ekos al KStars</caption>
-      <caption xml:lang="ca-valencia">Eina «Ekos» en KStars</caption>
+      <caption xml:lang="ca-valencia">L'eina «Ekos» a KStars</caption>
       <caption xml:lang="cs">Nástroj Ekos v KStars</caption>
       <caption xml:lang="de">Ekos in KStars</caption>
       <caption xml:lang="en-GB">Ekos tool in KStars</caption>
@@ -509,7 +509,7 @@
       <caption xml:lang="sk">Nástroj Ekos v KStars</caption>
       <caption xml:lang="sl">Orodje Ekos v KStars</caption>
       <caption xml:lang="sv">Ekos-verktyget i Kstars</caption>
-      <caption xml:lang="tr">K Yıldızlar'daki Ekos aracı</caption>
+      <caption xml:lang="tr">KStars’daki Ekos aracı</caption>
       <caption xml:lang="uk">Інструмент Ekos у KStars</caption>
       <caption xml:lang="zh-CN">KStars 的 Ekos 工具</caption>
       <caption xml:lang="zh-TW">Ekos 工具在 Kstars 中</caption>
@@ -541,7 +541,7 @@
       <caption xml:lang="sk">Plánovač pozorovania v KStars</caption>
       <caption xml:lang="sl">Planiranje opazovanja v KStars</caption>
       <caption xml:lang="sv">Observationsplanering i Kstars</caption>
-      <caption xml:lang="tr">K Yıldızlar'ın Gözlem Planlayıcısı</caption>
+      <caption xml:lang="tr">KStars’ın Gözlem Planlayıcısı</caption>
       <caption xml:lang="uk">Планування спостережень у KStars</caption>
       <caption xml:lang="zh-CN">KStars 的观测规划器</caption>
       <caption xml:lang="zh-TW">KStars 的觀測計劃器</caption>
@@ -554,9 +554,11 @@
   </provides>
   <custom>
     <value key="KDE::windows_store">https://www.microsoft.com/store/apps/9pprz2qhlxtg</value>
+    <value key="KDE::mailinglist">kde-edu@kde.org</value>
+    <value key="KDE::mailinglist-devel">kstars-devel@kde.org</value>
   </custom>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="3.8.3" date="2026-06-01"/>
+    <release version="3.8.7" date="2027-02-01"/>
   </releases>
 </component>

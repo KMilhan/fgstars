@@ -83,15 +83,23 @@ FOVDialog::FOVDialog(QWidget *p) : QDialog(p)
     mainLayout->addWidget(fov);
     setLayout(mainLayout);
 
-    QDialogButtonBox *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Close);
+    QDialogButtonBox *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok);
     mainLayout->addWidget(buttonBox);
     connect(buttonBox, SIGNAL(accepted()), this, SLOT(accept()));
-    connect(buttonBox, SIGNAL(rejected()), this, SLOT(close()));
 
     connect(fov->FOVListBox, SIGNAL(currentRowChanged(int)), SLOT(slotSelect(int)));
     connect(fov->NewButton, SIGNAL(clicked()), SLOT(slotNewFOV()));
     connect(fov->EditButton, SIGNAL(clicked()), SLOT(slotEditFOV()));
+    connect(fov->FOVListBox, &QListWidget::itemDoubleClicked, this, &FOVDialog::slotEditFOV);
     connect(fov->RemoveButton, SIGNAL(clicked()), SLOT(slotRemoveFOV()));
+    connect(fov->MoveUpButton, &QPushButton::clicked, this, [this]()
+    {
+        moveFOV(-1);
+    });
+    connect(fov->MoveDownButton, &QPushButton::clicked, this, [this]()
+    {
+        moveFOV(1);
+    });
 
     // Read list of FOVs and for each FOV create listbox entry, which stores it.
     for (auto f : FOVManager::getFOVs())
@@ -120,6 +128,9 @@ void FOVDialog::slotSelect(int irow)
     bool enable = irow >= 0;
     fov->RemoveButton->setEnabled(enable);
     fov->EditButton->setEnabled(enable);
+    fov->MoveUpButton->setEnabled(irow > 0);
+    fov->MoveDownButton->setEnabled(enable && irow < fov->FOVListBox->count() - 1);
+
     if (enable)
     {
         //paint dialog with selected FOV symbol
@@ -153,11 +164,45 @@ void FOVDialog::slotEditFOV()
     QPointer<NewFOV> newfdlg = new NewFOV(this, f);
     if (newfdlg->exec() == QDialog::Accepted)
     {
-        // Overwrite FOV
+        const QString oldName = f->name();
+
         f->sync(newfdlg->getFOV());
+
+        if (oldName != f->name())
+        {
+            QStringList names = Options::fOVNames();
+            const int index = names.indexOf(oldName);
+
+            if (index >= 0)
+            {
+                names[index] = f->name();
+                Options::setFOVNames(names);
+            }
+        }
+
+        item->setText(f->name());
         fov->ViewBox->update();
     }
     delete newfdlg;
+}
+
+void FOVDialog::moveFOV(int direction)
+{
+    auto *list = fov->FOVListBox;
+
+    const int from = list->currentRow();
+    const int to = from + direction;
+
+    if (from < 0 || to < 0 || to >= list->count())
+        return;
+
+    FOVManager::moveFOV(from, to);
+
+    QListWidgetItem *item = list->takeItem(from);
+    list->insertItem(to, item);
+    list->setCurrentRow(to);
+
+    slotSelect(to);
 }
 
 void FOVDialog::slotRemoveFOV()
@@ -168,6 +213,7 @@ void FOVDialog::slotRemoveFOV()
         QListWidgetItem *item = fov->FOVListBox->takeItem(i);
         FOVManager::removeFOV(getFOV(item));
         delete item;
+        slotSelect(fov->FOVListBox->currentRow());
     }
 }
 
@@ -295,7 +341,8 @@ void NewFOV::slotComputeFOV()
 {
     if (sender() == ui->ComputeEyeFOV && ui->TLength1->value() > 0.0)
     {
-        ui->FOVEditX->setText(toString(60.0 * ui->EyeFOV->value() * ui->EyeLength->value() / ui->TLength1->value()));
+        const double focalLength = ui->TLength1->value() * ui->EyeBarlowFactor->value();
+        ui->FOVEditX->setText(toString(60.0 * ui->EyeFOV->value() * ui->EyeLength->value() / focalLength));
         ui->FOVEditY->setText(ui->FOVEditX->text());
     }
     else if (sender() == ui->ComputeCameraFOV && ui->TLength2->value() > 0.0)
@@ -304,11 +351,13 @@ void NewFOV::slotComputeFOV()
         double sy = (double)ui->ChipHeight->value() * 3438.0 / ui->TLength2->value();
         //const double aspectratio = 3.0/2.0; // Use the default aspect ratio for DSLRs / Film (i.e. 3:2)*/
 
+        const double focalLength = ui->TLength2->value() * ui->CameraBarlowFactor->value();
+
         // FOV in arcmins
-        double fov_x = 206264.8062470963552 * ui->cameraWidth->value() * ui->cameraPixelSizeW->value() / 60000.0 /
-                       ui->TLength2->value();
-        double fov_y = 206264.8062470963552 * ui->cameraHeight->value() * ui->cameraPixelSizeH->value() / 60000.0 /
-                       ui->TLength2->value();
+        double fov_x = 206264.8062470963552 * ui->cameraWidth->value() * ui->cameraPixelSizeW->value() /
+                       60000.0 / focalLength;
+        double fov_y = 206264.8062470963552 * ui->cameraHeight->value() * ui->cameraPixelSizeH->value() /
+                       60000.0 / focalLength;
 
         ui->FOVEditX->setText(toString(fov_x));
         ui->FOVEditY->setText(toString(fov_y));
@@ -380,6 +429,10 @@ void NewFOV::slotDetectFromINDI()
     {
         QList<double> values = telescopeReply.value();
         ui->TLength2->setValue(values[0]);
+        if (values.size() >= 3 && values[2] > 0.0)
+            ui->CameraBarlowFactor->setValue(values[2]);
+        else
+            ui->CameraBarlowFactor->setValue(1.0);
     }
 
     QDBusReply<QList<double>> solutionReply = alignInterface.call("getSolutionResult");

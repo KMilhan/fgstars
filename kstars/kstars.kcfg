@@ -1671,11 +1671,11 @@
       </entry>
       <entry name="ImageDebayerEngine" type="Int">
          <label>Debayer engine to use on images.</label>
-         <default>0</default>
+         <default>1</default>
       </entry>
       <entry name="ImageDebayerAlgo" type="Int">
          <label>Debayer algo to use on images.</label>
-         <default>0</default>
+         <default>2</default>
       </entry>
       <entry name="StackDebayerEngine" type="Int">
         <label>Debayer engine to use on live stack subs.</label>
@@ -2076,6 +2076,9 @@
        <entry name="EkosLiveNotifications" type="Bool">
           <default>true</default>
        </entry>
+       <entry name="DiagnosisDismissedItems" type="StringList">
+          <label>Failure diagnosis items the user dismissed for good, as module:itemId.</label>
+       </entry>
        <entry name="EkosLiveCloud" type="Bool">
           <default>false</default>
        </entry>
@@ -2161,6 +2164,52 @@
       </entry>
    </group>
    <group name="Capture">      
+      <entry name="StreamTrackingCorrectMount" type="Bool">
+         <label>Correct the mount when the camera's stream tracking is on</label>
+         <whatsthis>When a camera measures the target position in its video stream (STREAM_TRACKING), send guide pulses to keep the target at the lock point.</whatsthis>
+         <default>true</default>
+      </entry>
+      <entry name="StreamTrackingDeadband" type="Double">
+         <label>Stream tracking deadband (pixels)</label>
+         <whatsthis>No correction is sent while the target is closer than this to the lock point.</whatsthis>
+         <default>3</default>
+         <min>0</min>
+         <max>100</max>
+      </entry>
+      <entry name="StreamTrackingAggressiveness" type="Double">
+         <label>Stream tracking aggressiveness</label>
+         <whatsthis>Fraction of the measured offset corrected by each pulse.</whatsthis>
+         <default>0.7</default>
+         <min>0.1</min>
+         <max>1</max>
+      </entry>
+      <entry name="StreamTrackingMaxPulse" type="UInt">
+         <label>Stream tracking maximum pulse (ms)</label>
+         <default>2000</default>
+         <min>50</min>
+         <max>10000</max>
+      </entry>
+      <entry name="StreamTrackingCalibrationPulse" type="UInt">
+         <label>Stream tracking calibration pulse step (ms)</label>
+         <whatsthis>Calibration repeats pulses of this length on each axis until the target moves at least 10 pixels.</whatsthis>
+         <default>500</default>
+         <min>50</min>
+         <max>5000</max>
+      </entry>
+      <entry name="StreamTrackingSettle" type="Double">
+         <label>Stream tracking settle time (s)</label>
+         <whatsthis>Time to wait after a pulse before using new measurements.</whatsthis>
+         <default>0.5</default>
+         <min>0</min>
+         <max>10</max>
+      </entry>
+      <entry name="StreamTrackingMinQuality" type="Double">
+         <label>Stream tracking minimum quality</label>
+         <whatsthis>Measurements below this quality (0 to 1) are ignored.</whatsthis>
+         <default>0.5</default>
+         <min>0</min>
+         <max>1</max>
+      </entry>
       <entry name="DefaultObserver" type="String">
          <label>Default observer full name.</label>
       </entry>
@@ -2355,7 +2404,7 @@
          <default>60</default>
       </entry>
       <entry name="CaptureOperationsTimeout" type="UInt">
-         <label>Maximum number of seconds to wait before aborting the capture if operations like filter wheel changes or meridian flips take too long.</label>
+         <label>Maximum number of seconds to wait before aborting the capture if operations like filter wheel changes or meridian flips take too long. Also bounds the time the scheduler spends establishing guiding (calibration and lock) before starting capture.</label>
          <default>300</default>
       </entry>
       <entry name="MinFlipDuration" type="UInt">
@@ -2387,7 +2436,7 @@
       </entry>
       <entry name="CaptureCalibrationUseADU" type="Bool">
          <label>Capture calibration frames using ADU threshold.</label>
-         <default>false</default>
+         <default>true</default>
       </entry>
       <entry name="CaptureCalibrationADUValue" type="Double">
          <label>Desired flat frame ADU value.</label>
@@ -2774,6 +2823,35 @@
          <label>Aberration Inspector 3D graphic show Petzval surface.</label>
          <default>false</default>
       </entry>
+
+      <entry name="tiltPlateType" type="UInt">
+         <label>Tilt Correction Advisory plate type (0=3-point, 1=4-point).</label>
+         <default>0</default>
+      </entry>
+      <entry name="tiltRadius" type="Double">
+         <label>Tilt plate bolt circle radius in mm.</label>
+         <default>64.0</default>
+      </entry>
+      <entry name="tiltThreadIndex" type="UInt">
+         <label>Tilt Correction Advisory thread preset index.</label>
+         <default>8</default>
+      </entry>
+      <entry name="tiltScrewPitch" type="Double">
+         <label>Tilt plate screw pitch in mm per turn.</label>
+         <default>0.5</default>
+      </entry>
+      <entry name="tiltRotation" type="Double">
+         <label>Camera rotation for tilt correction diagram in degrees.</label>
+         <default>0.0</default>
+      </entry>
+      <entry name="tiltMode" type="UInt">
+         <label>Tilt Correction Advisory mode (0=relative, 1=push-only).</label>
+         <default>0</default>
+      </entry>
+      <entry name="tiltPlatePresent" type="Bool">
+         <label>Whether a tilt adjustment plate is present in the imaging train.</label>
+         <default>false</default>
+      </entry>
    </group>
    <group name="StellarSolver">
       <entry name="FocusSextractorType" type="UInt">
@@ -2874,7 +2952,21 @@
       <entry name="AstrometryFlipRotationAllowed" type="Bool">
          <whatsthis>PA 180° rotation for rotator is accepted after mount flip.</whatsthis>
          <default>true</default>
-      </entry>      
+      </entry>
+      <entry name="RotatorParityReversed" type="Bool">
+         <whatsthis>The rotator physically turns opposite to the direction KStars' position-angle math assumes. Learned automatically the first time the auto-reverse wrong-direction check confirms it, or can be set manually.</whatsthis>
+         <default>false</default>
+      </entry>
+      <entry name="RotatorFieldDerotation" type="Bool">
+         <whatsthis>On an Alt-Az mount, turn the rotator while the mount tracks to keep the camera position angle constant.</whatsthis>
+         <default>false</default>
+      </entry>
+      <entry name="RotatorDerotationThreshold" type="Double">
+         <whatsthis>Position angle drift in arcminutes that triggers a field derotation correction.</whatsthis>
+         <default>6</default>
+         <min>0.5</min>
+         <max>60</max>
+      </entry>
       <entry name="AstrometrySolverWCS" type="Bool">
          <label>World Coordinate System (WCS). WCS is used to encode RA/DEC coordinates in captured CCD images.</label>
          <default>true</default>
@@ -3046,7 +3138,7 @@
          <default>30.0</default>
       </entry>
       <entry name="PAHCorrectionTimeout" type="UInt">
-         <label>Timeout in seconds for automatic polar alignment correction. If the system cannot reach the desired threshold within this period, it aborts.</label>
+         <label>Timeout in seconds for automatic polar alignment correction, not counting the time the corrector spends moving. If the system cannot reach the desired threshold within this period, it aborts.</label>
          <default>300</default>
       </entry>
    </group>
@@ -3074,6 +3166,30 @@
       <entry name="DECGuidePulseAlgorithm" type="UInt">
          <label>Which Algorithm to use to compute guiding pulses for DEC (0 standard, 1 Hysteresis, 2 Linear).</label>
          <default>0</default>
+      </entry>
+      <entry name="AIGuiderWeightsFile" type="Url">
+         <label>Path to the AI Guider Weights JSON file.</label>
+         <default></default>
+      </entry>
+      <entry name="AIPredictionGain" type="Double">
+         <label>AI feed-forward prediction gain (0.0–1.0). Blended with model confidence at runtime.</label>
+         <default>0.5</default>
+         <min>0.0</min>
+         <max>1.0</max>
+      </entry>
+      <entry name="AIProportionalBackoff" type="Bool">
+         <label>Dynamically scale down standard proportional gain when AI is highly confident.</label>
+         <default>true</default>
+      </entry>
+      <entry name="AIPIDAutoTune" type="Bool">
+         <label>Run PID Auto-Tune (step-response gain calibration) as part of the AI data collection protocol.</label>
+         <whatsthis>Sends known pulses at the start of the protocol and measures the mount's step response to derive a base RA/DEC guiding gain for any mount type. The measured gain is applied and locked for the rest of the session, so the data that follows is collected under it; the current gain is kept unchanged if the responses do not pass the consistency checks. Adds roughly 20 minutes to the protocol. Enabled by default.</whatsthis>
+         <default>true</default>
+      </entry>
+      <entry name="AIShadowMode" type="Bool">
+         <label>Run AI model alongside standard guiding, logging predictions without applying them.</label>
+         <whatsthis>When enabled and a valid AI weights file is configured, the AI model runs silently in parallel with the selected guiding algorithm. Predictions are written to the AI debug CSV log but are never blended into guide pulses. Use this to evaluate AI model quality before enabling full AI guiding.</whatsthis>
+         <default>false</default>
       </entry>
       <entry name="PHD2Host" type="String">
          <label>Host name of external PHD2 service</label>
@@ -3240,10 +3356,10 @@
          <default>true</default>
       </entry>
       <entry name="RAProportionalGain" type="Double">
-         <default>133.33</default>
+         <default>0.75</default>
       </entry>
       <entry name="DECProportionalGain" type="Double">
-         <default>133.33</default>
+         <default>0.75</default>
       </entry>
       <entry name="RAIntegralGain" type="Double">
          <default>0</default>
@@ -3271,6 +3387,12 @@
       </entry>
       <entry name="GPGDarkGuidingInterval" type="Double">
          <default>1</default>
+      </entry>
+      <entry name="AIDarkGuiding" type="Bool">
+         <default>false</default>
+      </entry>
+      <entry name="AIDarkGuidingInterval" type="Double">
+         <default>1.0</default>
       </entry>
       <entry name="GPGcWeight" type="Double">
          <default>0.6</default>
@@ -3368,6 +3490,16 @@
           <label>Whether shutdown script, if exists, terminates INDI server in the process.</label>
           <default>false</default>
     </entry>
+      <entry name="CameraWarmupEnabled" type="Bool">
+          <label>Warm up the camera sensor before the shutdown sequence.</label>
+          <default>false</default>
+      </entry>
+      <entry name="CameraWarmupRamp" type="UInt">
+          <label>Camera warmup ramp rate in °C per minute.</label>
+          <default>5</default>
+          <min>1</min>
+          <max>30</max>
+      </entry>
       <entry name="PreemptiveShutdown" type="Bool">
          <label>Perform pre-emptive shutdown if no jobs are due for a number of hours.</label>
          <default>true</default>
@@ -3400,8 +3532,22 @@
          <label>Remove DEC backlash when calibrating guider.</label>
          <default>true</default>
       </entry>
+      <entry name="AssumeDecOrthogonal" type="Bool">
+         <label>Assume DEC is orthogonal to RA during calibration instead of measuring the DEC angle independently.</label>
+         <default>false</default>
+      </entry>
       <entry name="SerializedCalibration" type="String">
          <label>Last Calibration serialized.</label>
+      </entry>
+      <entry name="ResetGuideCalibrationOnRotation" type="Bool">
+         <label>Reset a stored guide calibration when the field rotates, detected from the plate-solved position angle (covers both electronic rotator moves and manual camera rotation).</label>
+         <default>false</default>
+      </entry>
+      <entry name="GuideCalibrationRotationThreshold" type="Double">
+         <label>Noise floor, in degrees, for detecting field rotation from the plate-solved position angle. Rotations at or above this reset the guide calibration; kept just above plate-solve jitter so any real rotation triggers a reset. Not exposed in the UI to avoid users setting a large tolerance that silently degrades guiding.</label>
+         <default>0.5</default>
+         <min>0.1</min>
+         <max>90.0</max>
       </entry>
       <entry name="RealignAfterCalibrationFailure" type="Bool">
          <label>If guiding calibration fails, run alignment process again before proceeding to recalibration.</label>
@@ -3481,7 +3627,7 @@
       </entry>
       <entry name="AlignCheckThreshold" type="Double">
          <label>If captured position exceeds target position by more this many arcminutes, abort capture and reschedule the pipeline.</label>
-         <default>30</default>
+         <default>10</default>
       </entry>
       <entry name="SchedulerTrackStep" type="Bool">
          <label>Default scheduler checkbox for starting mount tracking on job startup.</label>
@@ -3610,6 +3756,9 @@
     <entry name="AnalyzeAlternativeDirectoryName" type="String">
        <label>Alternative directory to use for searching for analyze image files.</label>
        <default code="true">QDir::homePath()</default>
+    </entry>
+    <entry name="AnalyzeHiddenDevices" type="StringList">
+      <whatsthis>Cameras and focusers excluded from the Analyze Timeline and Statistics plots.</whatsthis>
     </entry>
     <entry name="AnalyzeHFR" type="Bool">
       <whatsthis>Display HFR on the Analyze Statistics Plot.</whatsthis>
@@ -3937,5 +4086,28 @@
      <whatsthis>Control mosaic panel transparency level.</whatsthis>
      <default>50</default>
    </entry>
+   </group>
+   <group name="MCP">
+      <entry name="MCPEnabled" type="Bool">
+         <label>Enable MCP server</label>
+         <default>false</default>
+      </entry>
+      <entry name="MCPPort" type="UInt">
+         <label>MCP server port</label>
+         <default>8765</default>
+      </entry>
+      <entry name="MCPReadOnlyMode" type="Bool">
+         <label>Allow only read-only MCP tools</label>
+         <default>false</default>
+      </entry>
+      <entry name="MCPDisabledTools" type="StringList">
+         <label>MCP tools disabled by the user</label>
+         <whatsthis>Tool names excluded from the MCP tools/list response and rejected on tools/call. Tools not listed here are enabled.</whatsthis>
+      </entry>
+      <entry name="MCPFileAccessRoot" type="String">
+         <label>Root directory MCP tools may access</label>
+         <whatsthis>Tools that take a filesystem path (e.g. scheduler_load, align_load_and_slew, capture_load_sequence) only accept absolute paths to files inside this directory and its subfolders. An empty value denies all file access. Governs tool inputs only; tools may still report paths of files the rig itself wrote (e.g. image_last_info).</whatsthis>
+         <default code="true">QDir::homePath()</default>
+      </entry>
    </group>
 </kcfg>

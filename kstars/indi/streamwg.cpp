@@ -108,7 +108,7 @@ StreamWG::StreamWG(ISD::Camera *ccd) : QDialog(KStars::Instance())
         options->engineCombo->addItem(BayerUtils::debayerEngineToString(static_cast<DebayerEngine>(i)), i);
 
     options->engineCombo->setToolTip(BayerUtils::debayerEngineToolTip());
-    options->engineCombo->setCurrentIndex(static_cast<int>(DebayerEngine::DC1394));
+    options->engineCombo->setCurrentIndex(static_cast<int>(DebayerEngine::OpenCV));
 
     // Connection for Engine combo changes
     connect(options->engineCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -203,7 +203,32 @@ StreamWG::StreamWG(ISD::Camera *ccd) : QDialog(KStars::Instance())
     {
         if (prop.isNameMatch("CCD_INFO") || prop.isNameMatch("CCD_CFA"))
             syncDebayerParameters();
+        else if (prop.isNameMatch("STREAM_TRACKING"))
+            syncTracking();
     });
+
+    // Stream tracking: the driver measures the target, Ekos corrects the mount (see Ekos::StreamTracker)
+    trackB->setIcon(QIcon::fromTheme("crosshairs"));
+    connect(trackB, &QPushButton::clicked, this, [this](bool checked)
+    {
+        auto tracking = m_Camera->getSwitch("STREAM_TRACKING");
+        if (!tracking)
+            return;
+        tracking.reset();
+        tracking.findWidgetByName(checked ? "TRACKING_ON" : "TRACKING_OFF")->setState(ISS_ON);
+        m_Camera->sendNewProperty(tracking);
+    });
+    connect(m_Camera, &ISD::Camera::propertyDefined, this, [this](INDI::Property prop)
+    {
+        if (prop.isNameMatch("STREAM_TRACKING"))
+            syncTracking();
+    });
+    connect(m_Camera, &ISD::Camera::propertyDeleted, this, [this](INDI::Property prop)
+    {
+        if (prop.isNameMatch("STREAM_TRACKING"))
+            trackB->setVisible(false);
+    });
+    syncTracking();
     connect(changeFPSB, &QPushButton::clicked, this, [&]()
     {
         if (m_Camera)
@@ -223,6 +248,22 @@ StreamWG::StreamWG(ISD::Camera *ccd) : QDialog(KStars::Instance())
         m_DebayerActive = !m_DebayerActive;
     });
     syncDebayerParameters();
+
+    fullScreenIcon = QIcon::fromTheme("view-fullscreen");
+    restoreScreenIcon = QIcon::fromTheme("view-restore");
+    fullScreenB->setIcon(fullScreenIcon);
+    connect(fullScreenB, &QPushButton::clicked, this, &StreamWG::toggleFullScreen);
+}
+
+void StreamWG::syncTracking()
+{
+    auto tracking = m_Camera->getSwitch("STREAM_TRACKING");
+    trackB->setVisible(tracking.isValid());
+    if (!tracking)
+        return;
+
+    auto on = tracking.findWidgetByName("TRACKING_ON");
+    trackB->setChecked(on && on->getState() == ISS_ON);
 }
 
 void StreamWG::syncDebayerParameters()
@@ -309,6 +350,7 @@ void StreamWG::updateDebayerMethodList()
         for (int i = 0; i < static_cast<int>(OpenCVAlgo::MAX_ITEMS); i++)
             options->methodCombo->addItem(BayerUtils::openCVAlgoToString(static_cast<OpenCVAlgo>(i)), i);
 
+        options->methodCombo->setCurrentIndex(static_cast<int>(OpenCVAlgo::EA));
         options->methodCombo->setToolTip(BayerUtils::openCVAlgoToolTip());
     }
     else // ENGINE_DC1394
@@ -346,12 +388,47 @@ void StreamWG::closeEvent(QCloseEvent * ev)
 {
     processStream = false;
 
+    if (m_FullScreen)
+        toggleFullScreen();
+
     Options::setStreamWindowWidth(width());
     Options::setStreamWindowHeight(height());
 
     ev->accept();
 
     Q_EMIT hidden();
+}
+
+void StreamWG::keyPressEvent(QKeyEvent *ev)
+{
+    if (ev->key() == Qt::Key_F11 || (m_FullScreen && ev->key() == Qt::Key_Escape))
+    {
+        toggleFullScreen();
+        ev->accept();
+        return;
+    }
+
+    QDialog::keyPressEvent(ev);
+}
+
+void StreamWG::toggleFullScreen()
+{
+    m_FullScreen = !m_FullScreen;
+
+    toolbarWidget->setVisible(!m_FullScreen);
+
+    if (m_FullScreen)
+    {
+        fullScreenB->setIcon(restoreScreenIcon);
+        fullScreenB->setToolTip(i18n("Exit Full Screen"));
+        showFullScreen();
+    }
+    else
+    {
+        fullScreenB->setIcon(fullScreenIcon);
+        fullScreenB->setToolTip(i18n("Toggle Full Screen"));
+        showNormal();
+    }
 }
 
 void StreamWG::setColorFrame(bool color)

@@ -28,18 +28,30 @@
 
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
+#include <unistd.h>
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QLocalSocket>
+#include <QThread>
 #elif defined(_WIN32)
 #include "windows.h"
 #else //Linux
+#include <QFile>
 #include <QProcess>
 #endif
 
+#include <QComboBox>
+#include <QMetaProperty>
+#include <QMetaType>
 #include <QPointer>
 #include <QProcessEnvironment>
+#include <QTemporaryFile>
 #include <QLoggingCategory>
 #include <QMutex>
 #include <QMutexLocker>
+#include <cstdlib>
 #include <thread>
+#include <algorithm>
 
 #ifdef HAVE_STELLARSOLVER
 #include <stellarsolver.h>
@@ -63,6 +75,14 @@ bool isHardwareLimited()
 bool isFlatpak()
 {
     return QProcessEnvironment::systemEnvironment().contains("FLATPAK_ID");
+}
+
+void startProcess(QProcess &process, const QString &program, const QStringList &args)
+{
+    if (isFlatpak())
+        process.start("flatpak-spawn", QStringList() << "--host" << program << args);
+    else
+        process.start(program, args);
 }
 
 bool openDataFile(QFile &file, const QString &s)
@@ -988,17 +1008,28 @@ void Logging::UseFile()
         file.close();
     }
 
-    if (!s_running)
-    {
-        s_running = true;
-        s_loggingThread = std::thread(processLogEntries);
-    }
+    startLoggingThread();
 
     qSetMessagePattern("[%{time yyyy-MM-dd h:mm:ss.zzz t} "
                        "%{if-debug}DEBG%{endif}%{if-info}INFO%{endif}%{if-warning}WARN%{"
                        "endif}%{if-critical}CRIT%{endif}%{if-fatal}FATL%{endif}] "
                        "%{if-category}[%{category}]%{endif} - %{message}");
     qInstallMessageHandler(File);
+}
+
+void Logging::startLoggingThread()
+{
+    if (s_running)
+        return;
+
+    s_running = true;
+    s_loggingThread = std::thread(processLogEntries);
+
+    // KStars only calls Shutdown() from its destructor, which does not run on every
+    // exit path. A joinable std::thread aborts the process when the static is
+    // destroyed, so make sure the thread is always stopped before exit.
+    static std::once_flag registerShutdown;
+    std::call_once(registerShutdown, [] { std::atexit(Shutdown); });
 }
 
 void Logging::Shutdown()
@@ -1070,11 +1101,7 @@ void Logging::Stdout(QtMsgType type, const QMessageLogContext &context,
 
 void Logging::UseStderr()
 {
-    if (!s_running)
-    {
-        s_running = true;
-        s_loggingThread = std::thread(processLogEntries);
-    }
+    startLoggingThread();
     qInstallMessageHandler(Stderr);
 }
 
@@ -1381,7 +1408,7 @@ QStringList getAstrometryDefaultIndexFolderPaths()
 
 #if defined(Q_OS_MACOS)
 //Note that this will copy and will not overwrite, so that the user's changes in the files are preserved.
-void copyResourcesFolderFromAppBundle(QString folder)
+void copyResourcesFolderFromAppBundle(QString folder, const QStringList &excludeFiles)
 {
     QString folderLocation = QStandardPaths::locate(
                                  QStandardPaths::GenericDataLocation, folder, QStandardPaths::LocateDirectory);
@@ -1401,7 +1428,7 @@ void copyResourcesFolderFromAppBundle(QString folder)
             folder;
         QDir writableDir;
         writableDir.mkdir(folderLocation);
-        copyRecursively(folderSourceDir.absolutePath(), folderLocation);
+        copyRecursively(folderSourceDir.absolutePath(), folderLocation, excludeFiles);
     }
 }
 
@@ -1413,9 +1440,22 @@ bool setupMacKStarsIfNeeded() // This method will return false if the KStars dat
     copyResourcesFolderFromAppBundle("knotifications6");
     copyResourcesFolderFromAppBundle("sounds");
 
+    // These databases are read-only data shipped (or regenerated) with each release.
+    // KSPaths::locate finds them directly in the app bundle on macOS (see kspaths.cpp),
+    // so they must not be copied into the writable data location: a non-overwriting copy
+    // there would shadow the bundle and silently pin an outdated database across upgrades.
+    // User customizations live in separate files (e.g. mycitydb.sqlite) and are untouched.
+    const QStringList bundleOnlyData = { "citydb.sqlite", "skycultures.sqlite" };
+
     //This will copy the KStars data directory
-    copyResourcesFolderFromAppBundle("kstars");
+    copyResourcesFolderFromAppBundle("kstars", bundleOnlyData);
     copyResourcesFolderFromAppBundle("kstars/xplanet");
+
+    // Remove any stale writable copies left by earlier versions that copied them.
+    const QString writableKstars =
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/kstars/";
+    for (const QString &dataFile : bundleOnlyData)
+        QFile::remove(writableKstars + dataFile);
 
     if (Options::kStarsFirstRun())
     {
@@ -1434,6 +1474,180 @@ bool setupMacKStarsIfNeeded() // This method will return false if the KStars dat
         return false;
 
     return true;
+}
+
+namespace
+{
+const QString kDBusLaunchAgentLabel = QStringLiteral("org.freedesktop.dbus-kstars");
+
+// Escapes a value for use inside a D-Bus address, e.g. the space in "Application Support".
+QString escapeDBusAddressValue(const QString &value)
+{
+    QString escaped;
+    for (const char c : value.toUtf8())
+    {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '-' || c == '_' || c == '/' || c == '.')
+            escaped += QLatin1Char(c);
+        else
+            escaped += QLatin1Char('%') + QString::number(static_cast<uchar>(c), 16).rightJustified(2, QLatin1Char('0'));
+    }
+    return escaped;
+}
+
+// The socket is owned by dbus-daemon itself, so a successful connection means the bus is up.
+bool isDBusSocketReachable(const QString &socketPath, int timeoutMs)
+{
+    QLocalSocket socket;
+    socket.connectToServer(socketPath);
+    const bool connected = socket.waitForConnected(timeoutMs);
+    socket.abort();
+    return connected;
+}
+
+int runLaunchctl(const QStringList &args)
+{
+    QProcess launchctl;
+    launchctl.start(QStringLiteral("/bin/launchctl"), args);
+    if (!launchctl.waitForFinished(10000))
+    {
+        launchctl.kill();
+        qCWarning(KSTARS) << "launchctl" << args << "timed out";
+        return -1;
+    }
+    if (launchctl.exitCode() != 0)
+        qCDebug(KSTARS) << "launchctl" << args << "exited with" << launchctl.exitCode()
+                        << launchctl.readAllStandardError().trimmed();
+    return launchctl.exitCode();
+}
+}
+
+bool setupMacDBus(QString *logPath)
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString daemonPath = appDir + "/dbus-daemon";
+    const QString configPath = QDir(appDir + "/../PlugIns/dbus/kstars.conf").absolutePath();
+
+    // Not running from an app bundle (e.g. a development build): rely on the existing session bus setup.
+    if (!QFileInfo::exists(daemonPath) || !QFileInfo::exists(configPath))
+    {
+        qCInfo(KSTARS) << "Bundled dbus-daemon not found, using the default session bus.";
+        return true;
+    }
+
+    // dbus-daemon used to be socket-activated by launchd (launchd:env=DBUS_LAUNCHD_SESSION_BUS_SOCKET in
+    // kstars.conf), but launchd no longer hands the socket to the daemon on recent macOS versions, which left
+    // KStars waiting forever for a bus that never answers. The daemon now listens on its own socket at a fixed
+    // path (--address overrides the <listen> element of kstars.conf) and launchd only keeps it running.
+    QString dbusDir = QDir::homePath() + "/Library/Application Support/kstars/dbus";
+    QString socketPath = dbusDir + "/session_bus_socket";
+    // sun_path is limited to 104 bytes on macOS.
+    if (socketPath.toUtf8().size() >= 104)
+    {
+        dbusDir = QDir::tempPath() + "/kstars-dbus";
+        socketPath = dbusDir + "/session_bus_socket";
+    }
+    QDir().mkpath(dbusDir);
+    QFile::setPermissions(dbusDir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+
+    const QString address = "unix:path=" + escapeDBusAddressValue(socketPath);
+    const QByteArray currentAddress = qgetenv("DBUS_SESSION_BUS_ADDRESS");
+    if (!currentAddress.isEmpty() && currentAddress != address.toUtf8())
+    {
+        qCInfo(KSTARS) << "Using the session bus from DBUS_SESSION_BUS_ADDRESS:" << currentAddress;
+        return true;
+    }
+
+    const QString daemonLogPath = dbusDir + "/dbus-daemon.log";
+    if (logPath)
+        *logPath = daemonLogPath;
+    const QString plist = QStringLiteral(
+                              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                              "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                              "<plist version=\"1.0\">\n"
+                              "<dict>\n"
+                              "    <key>Label</key>\n"
+                              "    <string>%1</string>\n"
+                              "    <key>ProgramArguments</key>\n"
+                              "    <array>\n"
+                              "        <string>%2</string>\n"
+                              "        <string>--nofork</string>\n"
+                              "        <string>--config-file=%3</string>\n"
+                              "        <string>--address=%4</string>\n"
+                              "    </array>\n"
+                              "    <key>RunAtLoad</key>\n"
+                              "    <true/>\n"
+                              "    <key>KeepAlive</key>\n"
+                              "    <true/>\n"
+                              "    <key>StandardErrorPath</key>\n"
+                              "    <string>%5</string>\n"
+                              "</dict>\n"
+                              "</plist>\n")
+                          .arg(kDBusLaunchAgentLabel, daemonPath.toHtmlEscaped(), configPath.toHtmlEscaped(),
+                               address.toHtmlEscaped(), daemonLogPath.toHtmlEscaped());
+
+    const QString agentsDir = QDir::homePath() + "/Library/LaunchAgents";
+    const QString plistPath = agentsDir + "/" + kDBusLaunchAgentLabel + ".plist";
+    QDir().mkpath(agentsDir);
+
+    bool plistChanged = true;
+    QFile existing(plistPath);
+    if (existing.open(QIODevice::ReadOnly))
+    {
+        plistChanged = existing.readAll() != plist.toUtf8();
+        existing.close();
+    }
+    if (plistChanged)
+    {
+        QFile out(plistPath);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) || out.write(plist.toUtf8()) < 0)
+        {
+            qCWarning(KSTARS) << "Failed to write" << plistPath << out.errorString();
+            return false;
+        }
+        out.close();
+    }
+
+    // KStars and the processes it starts use the bus through the environment; launchctl setenv makes it
+    // available to other apps launched afterwards as well.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", address.toUtf8());
+    runLaunchctl({"setenv", "DBUS_SESSION_BUS_ADDRESS", address});
+
+    if (!plistChanged && isDBusSocketReachable(socketPath, 1000))
+        return true;
+
+    qCInfo(KSTARS) << "Starting D-Bus session bus at" << address;
+    const QString domain = QString("gui/%1").arg(getuid());
+    const QString service = domain + "/" + kDBusLaunchAgentLabel;
+
+    // Replaces any older socket-activated job, or a daemon that stopped answering.
+    runLaunchctl({"bootout", service});
+    runLaunchctl({"unsetenv", "DBUS_LAUNCHD_SESSION_BUS_SOCKET"});
+    QFile::remove(socketPath);
+    runLaunchctl({"enable", service});
+
+    // bootout completes asynchronously, so bootstrap may need a few attempts.
+    for (int attempt = 0; attempt < 5; ++attempt)
+    {
+        if (runLaunchctl({"bootstrap", domain, plistPath}) == 0)
+            break;
+        QThread::msleep(500);
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 15000)
+    {
+        if (isDBusSocketReachable(socketPath, 250))
+        {
+            qCInfo(KSTARS) << "D-Bus session bus started.";
+            return true;
+        }
+        QThread::msleep(100);
+    }
+
+    qCCritical(KSTARS) << "D-Bus session bus did not start. See" << daemonLogPath;
+    return false;
 }
 
 bool configureAstrometry()
@@ -1509,7 +1723,7 @@ bool replaceIndexFileNotYetSet()
     return true;
 }
 
-bool copyRecursively(QString sourceFolder, QString destFolder)
+bool copyRecursively(QString sourceFolder, QString destFolder, const QStringList &excludeFiles)
 {
     QDir sourceDir(sourceFolder);
 
@@ -1523,6 +1737,8 @@ bool copyRecursively(QString sourceFolder, QString destFolder)
     QStringList files = sourceDir.entryList(QDir::Files);
     for (int i = 0; i < files.count(); i++)
     {
+        if (excludeFiles.contains(files[i]))
+            continue;
         QString srcName  = sourceFolder + QDir::separator() + files[i];
         QString destName = destFolder + QDir::separator() + files[i];
         QFile::copy(srcName, destName); //Note this does not overwrite files
@@ -1534,7 +1750,7 @@ bool copyRecursively(QString sourceFolder, QString destFolder)
     {
         QString srcName  = sourceFolder + QDir::separator() + files[i];
         QString destName = destFolder + QDir::separator() + files[i];
-        copyRecursively(srcName, destName);
+        copyRecursively(srcName, destName, excludeFiles);
     }
 
     return true;
@@ -1778,7 +1994,7 @@ bool RAWToJPEG(const QString &rawImage, const QString &output, QString &errorMes
     LibRaw RawProcessor;
 
     // Let us open the file
-    if ((ret = RawProcessor.open_file(rawImage.toLatin1().data())) != LIBRAW_SUCCESS)
+    if ((ret = RawProcessor.open_file(QFile::encodeName(rawImage).constData())) != LIBRAW_SUCCESS)
     {
         errorMessage = i18n("Cannot open %1: %2", rawImage, libraw_strerror(ret));
         RawProcessor.recycle();
@@ -1797,7 +2013,7 @@ bool RAWToJPEG(const QString &rawImage, const QString &output, QString &errorMes
     {
         //snprintf(thumbfn,sizeof(thumbfn),"%s.%s",av[i],T.tformat == LIBRAW_THUMBNAIL_JPEG ? "thumb.jpg" : "thumb.ppm");
         if (LIBRAW_SUCCESS !=
-                (ret = RawProcessor.dcraw_thumb_writer(output.toLatin1().data())))
+                (ret = RawProcessor.dcraw_thumb_writer(QFile::encodeName(output).constData())))
         {
             errorMessage = i18n("Cannot write %s %1: %2", output, libraw_strerror(ret));
             RawProcessor.recycle();
@@ -1820,14 +2036,78 @@ double getAvailableRAM()
     //Until I can figure out how to get free RAM on Mac
     return RAMcheck;
 #elif defined(Q_OS_LINUX)
-    QProcess p;
-    p.start("awk", QStringList() << "/MemAvailable/ { print $2 }"
-            << "/proc/meminfo");
-    p.waitForFinished();
-    QString memory = p.readAllStandardOutput();
-    p.close();
-    //kB to bytes
-    return (memory.toLong() * 1024.0);
+    double available = 0;
+    QFile meminfo(QStringLiteral("/proc/meminfo"));
+    if (meminfo.open(QIODevice::ReadOnly))
+    {
+        for (const QByteArray &line : meminfo.readAll().split('\n'))
+        {
+            if (line.startsWith("MemAvailable:"))
+            {
+                // kB to bytes
+                available = line.mid(13).trimmed().split(' ').first().toDouble() * 1024.0;
+                break;
+            }
+        }
+    }
+
+    // A cgroup limit (a container, or a systemd MemoryMax=/MemoryHigh=) can leave far
+    // less than the machine has free. Apply the tightest one on the way up the
+    // hierarchy, counting page cache as available the same way MemAvailable does.
+    QFile cgroupFile(QStringLiteral("/proc/self/cgroup"));
+    if (available > 0 && cgroupFile.open(QIODevice::ReadOnly))
+    {
+        QString cgroup;
+        for (const QByteArray &line : cgroupFile.readAll().split('\n'))
+            if (line.startsWith("0::"))
+                cgroup = QString::fromUtf8(line.mid(3)).trimmed();
+
+        auto readValue = [](const QString & path) -> double
+        {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly))
+                return -1;
+            bool ok = false;
+            const double value = file.readAll().trimmed().toDouble(&ok);
+            return ok ? value : -1; // "max" means no limit
+        };
+
+        // Every level up to and including the root, which is where a container's own
+        // limit shows up (its cgroup namespace makes it "/")
+        QStringList levels;
+        for (QString dir = cgroup; !cgroup.isEmpty(); dir = dir.section('/', 0, -2))
+        {
+            if (dir == QLatin1String("/"))
+                dir.clear();
+            levels << dir;
+            if (dir.isEmpty())
+                break;
+        }
+
+        for (const QString &dir : levels)
+        {
+            const QString base = QStringLiteral("/sys/fs/cgroup") + dir;
+            double limit = readValue(base + "/memory.max");
+            const double high = readValue(base + "/memory.high");
+            if (high > 0 && (limit < 0 || high < limit))
+                limit = high;
+            if (limit < 0)
+                continue;
+
+            double pageCache = 0;
+            QFile stat(base + "/memory.stat");
+            if (stat.open(QIODevice::ReadOnly))
+            {
+                for (const QByteArray &line : stat.readAll().split('\n'))
+                    if (line.startsWith("file "))
+                        pageCache = line.mid(5).trimmed().toDouble();
+            }
+            const double current = readValue(base + "/memory.current");
+            if (current >= 0)
+                available = std::min(available, std::max(0.0, limit - current + pageCache));
+        }
+    }
+    return available;
 #elif defined(Q_OS_WIN32)
     MEMORYSTATUSEX memory_status;
     ZeroMemory(&memory_status, sizeof(MEMORYSTATUSEX));
@@ -1873,7 +2153,7 @@ MPCParser::MPCParser(const QString &path)
         throw std::runtime_error("Could not open file.");
     }
 
-    gzFile file = gzopen(path.toLatin1().constData(), "r");
+    gzFile file = gzopen(QFile::encodeName(path).constData(), "r");
     if (file)
     {
 
@@ -1898,6 +2178,22 @@ MPCParser::MPCParser(const QString &path)
         qCritical(KSTARS) << "Failed to read MPC comets data file" << path;
 }
 
+bool MPCParser::isValid(const QByteArray &data)
+{
+    QTemporaryFile file;
+    if (!file.open() || file.write(data) != data.size() || !file.flush())
+        return false;
+
+    try
+    {
+        return !MPCParser(file.fileName()).isEmpty();
+    }
+    catch (const std::runtime_error &)
+    {
+        return false;
+    }
+}
+
 void setGlobalSettings(const QVariantMap &settings)
 {
     for (auto &key : settings.keys())
@@ -1914,6 +2210,43 @@ void setGlobalSettings(const QVariantMap &settings)
     }
 
     Options::self()->save();
+}
+
+QVariant comboValueForGlobalSettings(const QComboBox *combo)
+{
+    if (combo == nullptr || combo->count() == 0 || combo->currentIndex() < 0)
+        return {};
+
+    auto property = combo->objectName();
+    // Match the normalization performed by setGlobalSettings() for widgets that are
+    // bound through their kcfg_-prefixed object name.
+    if (property.startsWith(QLatin1String("kcfg_")))
+    {
+        property.remove(0, 5);
+        if (!property.isEmpty())
+            property.replace(0, 1, property.at(0).toLower());
+    }
+
+    const QMetaObject *metaObject = Options::self()->metaObject();
+    const int index = metaObject->indexOfProperty(property.toLatin1().constData());
+    if (index >= 0)
+    {
+        switch (metaObject->property(index).userType())
+        {
+            case QMetaType::Int:
+            case QMetaType::UInt:
+            case QMetaType::LongLong:
+            case QMetaType::ULongLong:
+            case QMetaType::Bool:
+                // Integer-backed option (index or enum): persist the combo index.
+                return combo->currentIndex();
+            default:
+                break;
+        }
+    }
+
+    // String/Double (and any other non-integer type) persist the displayed text.
+    return combo->currentText();
 }
 
 QString sanitize(const QString &text)

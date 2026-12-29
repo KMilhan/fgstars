@@ -25,7 +25,10 @@
 #include "../testhelpers.h"
 
 #include <QDir>
+#include <cmath>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QStandardPaths>
 
 namespace
@@ -597,8 +600,8 @@ void TestEkosHelper::prepareAlignmentModule()
         Options::setSolveSextractorType(SSolver::EXTRACTOR_BUILTIN);
         // select StellarSolver
         Options::setSolverType(SSolver::SOLVER_STELLARSOLVER);
-        // select fast solve profile option
-        Options::setSolveOptionsProfile(SSolver::Parameters::SINGLE_THREAD_SOLVING);
+        // select the default solve profile
+        Options::setSolveOptionsProfile(0);
     }
     // select the "Slew to Target" mode
     KTRY_SET_RADIOBUTTON(Ekos::Manager::Instance()->alignModule(), slewR, true);
@@ -689,9 +692,13 @@ void TestEkosHelper::prepareGuidingModule()
     // preserve guiding calibration as good as possible
     Options::setReuseGuideCalibration(true);
     Options::setResetGuideCalibration(false);
-    // guide calibration captured with fsq-85 as guiding scope, clear if it creates problems
+    // guide calibration captured with the CCD and telescope simulators (west pier side). The restored calibration
+    // keeps its own pixel size and angle, so it must come from the simulator, not from a real guiding setup.
     // KTRY_CLICK(Ekos::Manager::Instance()->guideModule(), clearCalibrationB);
-    Options::setSerializedCalibration("Cal v1.1,bx=1,by=1,pw=0.0024,ph=0.0024,fl=450,ang=269.014,angR=268.755,angD=359.273,ramspas=125.814,decmspas=134.457,swap=0,ra= 80:21:17,dec=00:25:52,side=0,when=2025-12-21 00:13:11,calEnd");
+    Options::setSerializedCalibration("Cal v1.1,bx=1,by=1,pw=0.0098,ph=0.0126,fl=450,ang=359.836,angR=359.828,angD=89.8434,ramspas=174.026,decmspas=133.393,swap=0,ra= 308:58:03,dec=02:40:00,side=0,when=2026-11-12 18:10:00,calEnd");
+    // The telescope simulator keeps GUIDE_NORTH pointing to sky north on both pier sides, so a
+    // calibration reused after a pier side change must keep its DEC direction.
+    Options::setReverseDecOnPierSideChange(true);
     // 0.5 pixel dithering
     Options::setDitherPixels(0.5);
     // auto star select
@@ -828,19 +835,17 @@ void TestEkosHelper::prepareMountModule(ScopeType primary, ScopeType guiding)
 
 bool TestEkosHelper::slewTo(double RA, double DEC, bool fast)
 {
+    Ekos::Mount * const mount = Ekos::Manager::Instance()->mountModule();
+    // Without alignment points the mount goes where it is sent. A sync close to the target does not help:
+    // the Telescope Simulator stores a sync as an alignment point and keeps the mount physically where it is,
+    // e.g. at the pole, where the CCD Simulator's rendered star field jumps between frames.
     if (fast)
-    {
-        // reset mount model
-        Ekos::Manager::Instance()->mountModule()->resetModel();
-        // sync to a point close before the meridian to speed up slewing
-        Ekos::Manager::Instance()->mountModule()->sync(RA + 0.002, DEC);
-    }
-    // now slew very close before the meridian
-    Ekos::Manager::Instance()->mountModule()->slew(RA, DEC);
-    // wait a certain time until the mount slews
-    QTest::qWait(3000);
-    // wait until the mount is tracking
-    KTRY_VERIFY_WITH_TIMEOUT_SUB(Ekos::Manager::Instance()->mountModule()->status() == ISD::Mount::MOUNT_TRACKING, 10000);
+        mount->resetModel();
+    KVERIFY_SUB(mount->slew(RA, DEC));
+    // wait until the mount tracks at the target, not just until it tracks (it may not have started slewing yet)
+    KTRY_VERIFY_WITH_TIMEOUT_SUB(mount->status() == ISD::Mount::MOUNT_TRACKING &&
+                                 std::abs(std::remainder(mount->equatorialCoords()[0] - RA, 24.0)) < 0.05 &&
+                                 std::abs(mount->equatorialCoords()[1] - DEC) < 0.1, 120000);
 
     // everything succeeded
     return true;
@@ -1171,19 +1176,19 @@ bool TestEkosHelper::checkScriptRuns(int captures_per_sequence, int sequences)
     int runs = countScriptRuns(Ekos::SCRIPT_PRE_JOB);
     KWRAP_SUB(QVERIFY2(runs == sequences,
                        QString("Pre-job script not executed as often as expected: %1 expected, %2 detected.")
-                       .arg(captures_per_sequence).arg(runs).toLocal8Bit()));
+                       .arg(sequences).arg(runs).toLocal8Bit()));
     runs = countScriptRuns(Ekos::SCRIPT_PRE_CAPTURE);
     KWRAP_SUB( QVERIFY2(runs == sequences * captures_per_sequence,
                         QString("Pre-capture script not executed as often as expected: %1 expected, %2 detected.")
-                        .arg(captures_per_sequence).arg(runs).toLocal8Bit()));
+                        .arg(sequences * captures_per_sequence).arg(runs).toLocal8Bit()));
     runs = countScriptRuns(Ekos::SCRIPT_POST_JOB);
     KWRAP_SUB(QVERIFY2(runs == sequences,
                        QString("Post-job script not executed as often as expected: %1 expected, %2 detected.")
-                       .arg(captures_per_sequence).arg(runs).toLocal8Bit()));
+                       .arg(sequences).arg(runs).toLocal8Bit()));
     runs = countScriptRuns(Ekos::SCRIPT_POST_CAPTURE);
     KWRAP_SUB(QVERIFY2(runs == sequences * captures_per_sequence,
                        QString("Post-capture script not executed as often as expected: %1 expected, %2 detected.")
-                       .arg(captures_per_sequence).arg(runs).toLocal8Bit()));
+                       .arg(sequences * captures_per_sequence).arg(runs).toLocal8Bit()));
     // everything succeeded
     return true;
 }
@@ -1328,6 +1333,106 @@ bool TestEkosHelper::ensureSimulatorProfile(const QString &profileName, const QS
     }
 
     return KStarsData::Instance()->userdb()->SaveProfile(pi);
+}
+
+bool TestEkosHelper::ensureRemoteProfile(const QString &profileName, const QString &host,
+        int port, const QStringList &drivers)
+{
+    qCInfo(KSTARS_EKOS_TEST) << "Setting up remote Ekos profile" << profileName
+                             << "->" << host << ":" << port;
+
+    Ekos::Manager *ekos = Ekos::Manager::Instance();
+    if (!ekos)
+        return false;
+
+    bool isDone = false;
+
+    // Safety timer: reject the dialog if it hasn't been saved within 10 s
+    QTimer closeDialog;
+    closeDialog.setSingleShot(true);
+    closeDialog.setInterval(10000);
+    QObject::connect(&closeDialog, &QTimer::timeout, ekos, [&]()
+    {
+        ProfileEditor *profileEditor = ekos->findChild<ProfileEditor*>("profileEditorDialog");
+        if (profileEditor)
+        {
+            profileEditor->reject();
+            qWarning(KSTARS_EKOS_TEST) << "Remote profile setup timed out and was aborted.";
+        }
+    });
+
+    QComboBox *profileCBox = ekos->findChild<QComboBox*>("profileCombo");
+    if (!profileCBox)
+        return false;
+
+    bool profileExists = profileCBox->findText(profileName) >= 0;
+
+    // Build the JSON for ProfileEditor::setSettings — one call fills every field:
+    // name, mode (remote), host, port, auto_connect, port_selector, and the driver list.
+    QJsonObject settings;
+    settings["name"]          = profileName;
+    settings["mode"]          = QStringLiteral("remote");
+    settings["remote_host"]   = host;
+    settings["remote_port"]   = QString::number(port);
+    settings["auto_connect"]  = false;
+    settings["port_selector"] = false;
+
+    if (!drivers.isEmpty())
+    {
+        QJsonArray driverArray;
+        for (const QString &drv : drivers)
+            driverArray.append(drv);
+        settings["drivers"] = driverArray;
+    }
+
+    // After the dialog opens (1 s delay), configure it via setSettings and click Save.
+    QTimer::singleShot(1000, ekos, [&]()
+    {
+        ProfileEditor *profileEditor = ekos->findChild<ProfileEditor*>("profileEditorDialog");
+        if (!profileEditor)
+        {
+            qWarning(KSTARS_EKOS_TEST) << "ProfileEditor dialog not found";
+            return;
+        }
+
+        // Single call populates every visible field in the dialog
+        profileEditor->setSettings(settings);
+
+        QDialogButtonBox *buttons = profileEditor->findChild<QDialogButtonBox*>("dialogButtons");
+        if (!buttons)
+            return;
+        auto *saveButton = buttons->button(QDialogButtonBox::Save);
+        if (!saveButton)
+            return;
+        QTRY_VERIFY_WITH_TIMEOUT(saveButton->isEnabled(), 5000);
+        QTest::mouseClick(saveButton, Qt::LeftButton);
+
+        qCInfo(KSTARS_EKOS_TEST) << "Remote profile" << profileName << "saved.";
+        isDone = true;
+    });
+
+    if (profileExists)
+    {
+        // Select the existing profile so we can edit it
+        profileCBox->setCurrentIndex(profileCBox->findText(profileName));
+        QPushButton *editB = ekos->findChild<QPushButton*>("editProfileB");
+        if (!editB || !editB->isEnabled())
+            return false;
+        QTest::mouseClick(editB, Qt::LeftButton);
+    }
+    else
+    {
+        QPushButton *addB = ekos->findChild<QPushButton*>("addProfileB");
+        if (!addB)
+            return false;
+        QTest::mouseClick(addB, Qt::LeftButton);
+    }
+
+    closeDialog.start();
+    KTRY_VERIFY_WITH_TIMEOUT_SUB(isDone, 15000);
+    closeDialog.stop();
+
+    return isDone;
 }
 
 bool TestEkosHelper::setSimulatedWeather(bool alert, QSharedPointer<Ekos::Scheduler> &scheduler, int timeoutMs)

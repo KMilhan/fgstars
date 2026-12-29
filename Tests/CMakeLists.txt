@@ -15,6 +15,8 @@ include_directories(
 
 # Provide the source tree to the test helpers so they can locate and install runtime data files.
 add_compile_definitions(KSTARS_TEST_SOURCEDIR="${kstars_SOURCE_DIR}")
+# ... and the build tree, for data files generated at build time (citydb.sqlite)
+add_compile_definitions(KSTARS_TEST_BUILDDIR="${kstars_BINARY_DIR}")
 
 if(StellarSolver_FOUND)
 include_directories(${STELLARSOLVER_INCLUDE_DIR})
@@ -34,11 +36,19 @@ SET( TEST_KSLITE_LIBRARIES
     Qt6::Test
 )
 
+# Building a single test target must also generate those files. The dependency is on the tests, not on KStarsLib,
+# so builds without tests are unchanged: a dependency added to an INTERFACE library passes to the targets linking it.
+add_library(kstars_test_data INTERFACE)
+if(TARGET generate_citydb)
+    add_dependencies(kstars_test_data generate_citydb)
+endif()
+
 SET( TEST_LIBRARIES
         ${TEST_LIBRARIES}
         htmesh
         ${ZLIB_LIBRARIES}
         KStarsLib
+        kstars_test_data
 )
 
 SET( TEST_KSLITE_LIBRARIES
@@ -80,12 +90,14 @@ endif(StellarSolver_FOUND)
 # because CMake's include_directories() only applies to targets defined after the call.
 IF (INDI_FOUND)
     include_directories(${INDI_INCLUDE_DIR})
+    add_subdirectory(indi)
 ENDIF(INDI_FOUND)
 
 add_subdirectory(auxiliary)
 add_subdirectory(tools)
 add_subdirectory(skyobjects)
 add_subdirectory(skycomponents)
+add_subdirectory(hips)
 add_subdirectory(time)
 add_subdirectory(projections)
 

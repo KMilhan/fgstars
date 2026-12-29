@@ -519,6 +519,21 @@ bool Camera::syncControl(const QVariantMap &settings, const QString &key, QWidge
         const double value = settings[key].toDouble(&ok);
         if (ok)
         {
+            // Until the camera's gain and offset ranges are known, their spin boxes keep the range of the UI
+            // file, which starts at 0. It would turn the saved "--", one step below the camera's minimum, into
+            // a gain or offset of 0 that every frame is then taken with. Keep the saved value for
+            // syncCameraInfo() instead.
+            if (!m_standAlone && pDSB == captureGainN && GainSpinSpecialValue == INVALID_VALUE)
+            {
+                m_PendingGainSetting = value;
+                return true;
+            }
+            if (!m_standAlone && pDSB == captureOffsetN && OffsetSpinSpecialValue == INVALID_VALUE)
+            {
+                m_PendingOffsetSetting = value;
+                return true;
+            }
+
             pDSB->setValue(value);
             // Special case for gain
             if (pDSB == captureGainN)
@@ -626,6 +641,12 @@ void Camera::initOpticalTrain()
         refreshOpticalTrain(id);
     }
     opticalTrainCombo->blockSignals(false);
+    // The selection above (construction-time default, or a profile/train
+    // list change) is made with signals blocked, so it never reaches
+    // currentIndexChanged's handler -- emit directly instead, so listeners
+    // (e.g. Analyze) see the train that's actually selected now, not only
+    // ones the user interactively picks from the combo.
+    Q_EMIT trainChanged();
 }
 
 void Camera::refreshOpticalTrain(const int id)
@@ -642,6 +663,7 @@ void Camera::refreshOpticalTrain(const int id)
     // setup of settings in OpticalTrainSettings
     OpticalTrainSettings::Instance()->setOpticalTrainID(id);
     auto settings = OpticalTrainSettings::Instance()->getOneSetting(OpticalTrainSettings::Capture);
+    bool reported = false;
     if (settings.isValid())
     {
         auto map = settings.toJsonObject().toVariantMap();
@@ -650,12 +672,17 @@ void Camera::refreshOpticalTrain(const int id)
             QVariantMap standAloneSettings = copyStandAloneSettings(m_settings);
             m_settings.clear();
             setAllSettings(map, &standAloneSettings);
+            reported = true;
         }
     }
     else
     {
         setSettings(m_GlobalSettings);
     }
+
+    // setAllSettings() reports the settings. Without it, report them here: the train itself has changed.
+    if (!reported)
+        Q_EMIT settingsUpdated(getAllSettings());
 }
 
 void Camera::selectOpticalTrain(QString name)
@@ -936,6 +963,33 @@ void Camera::updateCaptureFormats()
     else
         captureEncodingS->setCurrentText(currentEncoding);
     captureEncodingS->blockSignals(false);
+
+    // Apply the frame-type-dependent UI state here too, not just from checkFrameType(): this
+    // function repopulates captureTypeS with signals blocked, so restoring a persisted
+    // non-Light selection (e.g. reconnecting to a camera with Video previously selected)
+    // would otherwise never trigger checkFrameType() and leave the Save mode / calibration /
+    // loop / preview buttons out of sync until the user manually reselects the frame type.
+    const int index = captureTypeS->currentIndex();
+    calibrationB->setEnabled(index != FRAME_LIGHT);
+    generateDarkFlatsB->setEnabled(index != FRAME_LIGHT);
+    exposureOptions->setCurrentIndex(isVideo ? 1 : 0);
+    exposureOptionsLabel->setToolTip(isVideo ? i18n("Duration of the video sequence") : i18n("Number of images to capture"));
+    exposureOptionsLabel->setText(isVideo ? i18n("Duration:") : i18n("Count:"));
+    exposureLabel->setToolTip(isVideo ? i18n("Exposure time in seconds of a single video frame") :
+                              i18n("Exposure time in seconds for individual images"));
+
+    // Loop and preview capture are only meaningful for still images, not video recording
+    loopB->setEnabled(!isVideo);
+    previewB->setEnabled(!isVideo);
+
+    // Show stream depth selector only for video sequences
+    videoStreamDepthS->setVisible(isVideo);
+
+    // enforce the upload mode for videos
+    if (isVideo)
+        selectUploadMode(ISD::Camera::UPLOAD_REMOTE);
+    else
+        checkUploadMode(fileUploadModeS->currentIndex());
 }
 
 void Camera::updateHFRCheckAlgo()
@@ -959,22 +1013,11 @@ void Camera::clearAutoFocusHFR()
 
 void Camera::checkFrameType(int index)
 {
+    // All frame-type-dependent UI state is applied inside updateCaptureFormats() itself, since
+    // that function is also called when reconnecting to a camera (with signals blocked while
+    // captureTypeS is repopulated) and must stay in sync there too, not just on this signal.
+    Q_UNUSED(index);
     updateCaptureFormats();
-
-    calibrationB->setEnabled(index != FRAME_LIGHT);
-    generateDarkFlatsB->setEnabled(index != FRAME_LIGHT);
-    const bool isVideo = captureTypeS->currentText() == CAPTURE_TYPE_VIDEO;
-    exposureOptions->setCurrentIndex(isVideo ? 1 : 0);
-    exposureOptionsLabel->setToolTip(isVideo ? i18n("Duration of the video sequence") : i18n("Number of images to capture"));
-    exposureOptionsLabel->setText(isVideo ? i18n("Duration:") : i18n("Count:"));
-    exposureLabel->setToolTip(isVideo ? i18n("Exposure time in seconds of a single video frame") :
-                              i18n("Exposure time in seconds for individual images"));
-
-    // enforce the upload mode for videos
-    if (isVideo)
-        selectUploadMode(ISD::Camera::UPLOAD_REMOTE);
-    else
-        checkUploadMode(fileUploadModeS->currentIndex());
 }
 
 void Camera::updateVideoDurationUnit()
@@ -1018,6 +1061,20 @@ void Camera::checkUploadMode(int index)
                                  (model->item(0)->flags() | Qt::ItemIsEnabled));
         model->item(2)->setFlags(isVideo ? (model->item(2)->flags() & ~Qt::ItemIsEnabled) :
                                  (model->item(2)->flags() | Qt::ItemIsEnabled));
+    }
+
+    // When uploading remotely (or both locally and remotely), make sure the remote
+    // directory has a sensible default matching the current frame type. Only touch it
+    // if it is empty, or if it still holds an auto-generated _HOME_-based path from a
+    // previous frame type change, so a directory the user typed in manually is never
+    // overwritten. _HOME_ is expanded by INDI to the remote system's home directory
+    // since it cannot be known in advance.
+    if (index != ISD::Camera::UPLOAD_CLIENT)
+    {
+        const QString suffix = isVideo ? QLatin1String("Videos") : QLatin1String("Pictures");
+        const QString remoteDir = fileRemoteDirT->text();
+        if (remoteDir.isEmpty() || remoteDir.startsWith(QLatin1String("_HOME_/")))
+            fileRemoteDirT->setText(QLatin1String("_HOME_/") + suffix);
     }
 
     generatePreviewFilename();
@@ -1248,6 +1305,19 @@ void Camera::onStandAloneShow(QShowEvent * event)
         else
             setOffset(-1);
     });
+}
+
+void Camera::setStandAloneTemperatureRange(double min, double max)
+{
+    // Mirror syncCameraInfo(): the spinbox itself carries the "--" special value one step
+    // below the camera's minimum, so that minimum stays selectable as a real target.
+    TemperatureSpinSpecialValue = min - cameraTemperatureN->singleStep();
+    cameraTemperatureN->setRange(TemperatureSpinSpecialValue, max);
+    cameraTemperatureN->setSpecialValueText(i18n("--"));
+
+    // Start out with no target temperature, as gain and offset do above. Otherwise the
+    // spinbox would keep whatever value it happened to hold and silently enforce it.
+    cameraTemperatureN->setValue(TemperatureSpinSpecialValue);
 }
 
 void Camera::setStandAloneGain(double value)

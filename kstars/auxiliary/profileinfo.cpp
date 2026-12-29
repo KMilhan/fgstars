@@ -174,6 +174,10 @@ QJsonObject ProfileInfo::toJson() const
     }
     json["drivers"] = driversObject;
 
+    // Include scripts so clients can detect an already-configured startup delay
+    if (!scripts.isEmpty())
+        json["scripts"] = QString(scripts);
+
     return json;
 }
 

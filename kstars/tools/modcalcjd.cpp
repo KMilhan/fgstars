@@ -8,6 +8,7 @@
 
 #include "kstarsdatetime.h"
 #include "ksnotification.h"
+#include "qtcompat.h"
 
 #include <KLocalizedString>
 #include <KMessageBox>
@@ -20,11 +21,33 @@
 // Qt version calming
 #include <qtskipemptyparts.h>
 
+#include <cmath>
+
 #define MJD0 2400000.5
+
+namespace
+{
+// Read a day number in the format of the user's locale, which is also how this tool shows it (e.g. 2,461,400.75).
+// Otherwise accept a plain number with a decimal point, as copied from other programs.
+bool parseDayNumber(const QString &text, double &value)
+{
+    const QString number = text.trimmed();
+    bool ok = false;
+
+    value = QLocale().toDouble(number, &ok);
+    if (!ok)
+        value = number.toDouble(&ok);
+
+    return ok && std::isfinite(value);
+}
+}
 
 modCalcJD::modCalcJD(QWidget *parentSplit) : QFrame(parentSplit)
 {
     setupUi(this);
+
+    // The Julian Day is defined in UT, so the date and time box works in UT too
+    QtCompat::setUtc(DateTimeBox);
 
     // signals and slots connections
     connect(NowButton, SIGNAL(clicked()), this, SLOT(showCurrentTime()));
@@ -57,29 +80,39 @@ void modCalcJD::slotUpdateCalendar()
 
 void modCalcJD::slotUpdateModJD()
 {
-    long double julianDay, modjulianDay;
+    double modjulianDay;
 
-    modjulianDay = ModJDBox->text().toDouble();
-    julianDay    = MJD0 + modjulianDay;
+    if (!parseDayNumber(ModJDBox->text(), modjulianDay))
+    {
+        // Show the numbers of the current date again
+        slotUpdateCalendar();
+        return;
+    }
+
+    const long double julianDay = MJD0 + modjulianDay;
     showJd(julianDay);
     DateTimeBox->setDateTime(KStarsDateTime(julianDay));
 }
 
 void modCalcJD::slotUpdateJD()
 {
-    long double julianDay, modjulianDay;
-    julianDay = JDBox->text().toDouble();
-    KStarsDateTime dt(julianDay);
+    double julianDay;
 
-    DateTimeBox->setDateTime(dt);
+    if (!parseDayNumber(JDBox->text(), julianDay))
+    {
+        // Show the numbers of the current date again
+        slotUpdateCalendar();
+        return;
+    }
 
-    modjulianDay = julianDay - MJD0;
-    showMjd(modjulianDay);
+    DateTimeBox->setDateTime(KStarsDateTime(static_cast<long double>(julianDay)));
+
+    showMjd(julianDay - MJD0);
 }
 
 void modCalcJD::showCurrentTime(void)
 {
-    DateTimeBox->setDateTime(KStarsDateTime::currentDateTime());
+    DateTimeBox->setDateTime(KStarsDateTime::currentDateTimeUtc());
 }
 
 void modCalcJD::showJd(long double julianDay)

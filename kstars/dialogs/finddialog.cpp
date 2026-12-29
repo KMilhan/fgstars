@@ -29,23 +29,50 @@
 
 FindDialog *FindDialog::m_Instance = nullptr;
 
+QList<FindDialog::FilterCategoryEntry> FindDialog::filterCategories()
+{
+    return
+    {
+        { FilterAny, i18n("Any"), {}, false },
+        { FilterStars, i18n("Stars"), { SkyObject::STAR, SkyObject::CATALOG_STAR }, false },
+        { FilterSolarSystem, i18n("Solar System"), { SkyObject::PLANET, SkyObject::COMET, SkyObject::ASTEROID, SkyObject::MOON }, false },
+        { FilterOpenClusters, i18n("Open Clusters"), { SkyObject::OPEN_CLUSTER }, true },
+        { FilterGlobularClusters, i18n("Globular Clusters"), { SkyObject::GLOBULAR_CLUSTER }, true },
+        { FilterGaseousNebulae, i18n("Gaseous Nebulae"), { SkyObject::GASEOUS_NEBULA }, true },
+        { FilterPlanetaryNebulae, i18n("Planetary Nebulae"), { SkyObject::PLANETARY_NEBULA }, true },
+        { FilterSupernovaRemnants, i18n("Supernova Remnants"), { SkyObject::SUPERNOVA_REMNANT }, true },
+        { FilterGalaxies, i18n("Galaxies"), { SkyObject::GALAXY }, true },
+        { FilterGalaxyClusters, i18n("Galaxy Clusters"), { SkyObject::GALAXY_CLUSTER }, true },
+        { FilterDarkNebulae, i18n("Dark Nebulae"), { SkyObject::DARK_NEBULA }, true },
+        { FilterAsterisms, i18n("Asterisms"), { SkyObject::ASTERISM }, true },
+        { FilterQuasars, i18n("Quasars"), { SkyObject::QUASAR }, true },
+        { FilterMultipleStars, i18n("Multiple Stars"), { SkyObject::MULT_STAR }, true },
+        { FilterRadioSources, i18n("Radio Sources"), { SkyObject::RADIO_SOURCE }, true },
+        { FilterComets, i18n("Comets"), { SkyObject::COMET }, false },
+        { FilterAsteroids, i18n("Asteroids"), { SkyObject::ASTEROID }, false },
+        { FilterConstellations, i18n("Constellations"), { SkyObject::CONSTELLATION }, false },
+        { FilterSupernovae, i18n("Supernovae"), { SkyObject::SUPERNOVA }, false },
+        { FilterSatellites, i18n("Satellites"), { SkyObject::SATELLITE }, false },
+        { FilterUnknownType, i18n("Unknown Type"), { SkyObject::TYPE_UNKNOWN }, true },
+    };
+}
+
+std::optional<FindDialog::FilterCategoryEntry> FindDialog::filterCategoryEntry(FilterCategory category)
+{
+    for (const auto &entry : filterCategories())
+    {
+        if (entry.category == category)
+            return entry;
+    }
+    return std::nullopt;
+}
+
 FindDialogUI::FindDialogUI(QWidget *parent) : QFrame(parent)
 {
     setupUi(this);
 
-    FilterType->addItem(i18n("Any"));
-    FilterType->addItem(i18n("Stars"));
-    FilterType->addItem(i18n("Solar System"));
-    FilterType->addItem(i18n("Open Clusters"));
-    FilterType->addItem(i18n("Globular Clusters"));
-    FilterType->addItem(i18n("Gaseous Nebulae"));
-    FilterType->addItem(i18n("Planetary Nebulae"));
-    FilterType->addItem(i18n("Galaxies"));
-    FilterType->addItem(i18n("Comets"));
-    FilterType->addItem(i18n("Asteroids"));
-    FilterType->addItem(i18n("Constellations"));
-    FilterType->addItem(i18n("Supernovae"));
-    FilterType->addItem(i18n("Satellites"));
+    for (const auto &entry : ::FindDialog::filterCategories())
+        FilterType->addItem(entry.label, static_cast<int>(entry.category));
 
     SearchList->setMinimumWidth(256);
     SearchList->setMinimumHeight(320);
@@ -95,7 +122,8 @@ FindDialog::FindDialog(QWidget *parent)
     ui->FilterType->setCurrentIndex(0); // show all types of objects
 
     fModel = new SkyObjectListModel(this);
-    connect(KStars::Instance()->map(), &SkyMap::removeSkyObject, fModel, &SkyObjectListModel::removeSkyObject);
+    if (KStars::Instance() && KStars::Instance()->map())
+        connect(KStars::Instance()->map(), &SkyMap::removeSkyObject, fModel, &SkyObjectListModel::removeSkyObject);
     sortModel = new QSortFilterProxyModel(ui->SearchList);
     sortModel->setFilterCaseSensitivity(Qt::CaseInsensitive);
     sortModel->setSourceModel(fModel);
@@ -184,33 +212,35 @@ void FindDialog::initSelection()
     {
         //Preselect the first item
         QModelIndex selectItem = sortModel->index(0, sortModel->filterKeyColumn(), QModelIndex());
-        switch (ui->FilterType->currentIndex())
+        switch (currentFilterCategory())
         {
-            case 0: //All objects, choose Andromeda galaxy
+            case FilterAny: //All objects, choose Andromeda galaxy
             {
                 QModelIndex qmi = fModel->index(fModel->indexOf(i18n("Andromeda Galaxy")));
                 selectItem      = sortModel->mapFromSource(qmi);
                 break;
             }
-            case 1: //Stars, choose Aldebaran
+            case FilterStars: //Stars, choose Aldebaran
             {
                 QModelIndex qmi = fModel->index(fModel->indexOf(i18n("Aldebaran")));
                 selectItem      = sortModel->mapFromSource(qmi);
                 break;
             }
-            case 2: //Solar system or Asteroids, choose Aaltje
-            case 9:
+            case FilterSolarSystem: //Solar system or Asteroids, choose Aaltje
+            case FilterAsteroids:
             {
                 QModelIndex qmi = fModel->index(fModel->indexOf(i18n("Aaltje")));
                 selectItem      = sortModel->mapFromSource(qmi);
                 break;
             }
-            case 8: //Comets, choose 'Aarseth-Brewington (1989 W1)'
+            case FilterComets: //Comets, choose 'Aarseth-Brewington (1989 W1)'
             {
                 QModelIndex qmi = fModel->index(fModel->indexOf(i18n("Aarseth-Brewington (1989 W1)")));
                 selectItem      = sortModel->mapFromSource(qmi);
                 break;
             }
+            default:
+                break;
         }
 
         if (selectItem.isValid())
@@ -224,78 +254,72 @@ void FindDialog::initSelection()
     listFiltered = true;
 }
 
-void FindDialog::filterByType()
+FindDialog::FilterCategory FindDialog::currentFilterCategory() const
+{
+    const QVariant data = ui->FilterType->currentData();
+    if (data.isValid())
+        return static_cast<FilterCategory>(data.toInt());
+    return FilterAny;
+}
+
+void FindDialog::loadCatalogObjectsForTypes(CatalogsDB::DBManager &dbManager, const QList<SkyObject::TYPE> &types,
+        const QString &searchText)
+{
+    auto *catalogs = KStarsData::Instance()->skyComposite()->catalogsComponent();
+    for (SkyObject::TYPE type : types)
+    {
+        const auto objs = searchText.isEmpty()
+                          ? dbManager.get_objects_by_type(type, 100)
+                          : dbManager.find_objects_by_name_and_type(searchText, type, 10);
+        for (const auto &obj : objs)
+        {
+            catalogs->insertStaticObject(obj);
+        }
+    }
+}
+
+QVector<QPair<QString, const SkyObject *>> FindDialog::objectsForCategory(FilterCategory category)
 {
     KStarsData *data = KStarsData::Instance();
+    if (!data || !data->skyComposite())
+        return {};
 
-    switch (ui->FilterType->currentIndex())
+    if (category == FilterAny)
     {
-        case 0: // All object types
+        QVector<QPair<QString, const SkyObject *>> allObjects;
+        for (auto type : data->skyComposite()->objectLists().keys())
         {
-            QVector<QPair<QString, const SkyObject *>> allObjects;
-            for (auto type : data->skyComposite()->objectLists().keys())
-            {
-                allObjects.append(data->skyComposite()->objectLists(SkyObject::TYPE(type)));
-            }
-            fModel->setSkyObjectsList(allObjects);
-            break;
+            allObjects.append(data->skyComposite()->objectLists(SkyObject::TYPE(type)));
         }
-        case 1: //Stars
-        {
-            QVector<QPair<QString, const SkyObject *>> starObjects;
-            starObjects.append(data->skyComposite()->objectLists(SkyObject::STAR));
-            starObjects.append(data->skyComposite()->objectLists(SkyObject::CATALOG_STAR));
-            fModel->setSkyObjectsList(starObjects);
-            break;
-        }
-        case 2: //Solar system
-        {
-            QVector<QPair<QString, const SkyObject *>> ssObjects;
-            ssObjects.append(data->skyComposite()->objectLists(SkyObject::PLANET));
-            ssObjects.append(data->skyComposite()->objectLists(SkyObject::COMET));
-            ssObjects.append(data->skyComposite()->objectLists(SkyObject::ASTEROID));
-            ssObjects.append(data->skyComposite()->objectLists(SkyObject::MOON));
-
-            fModel->setSkyObjectsList(ssObjects);
-            break;
-        }
-        case 3: //Open Clusters
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::OPEN_CLUSTER));
-            break;
-        case 4: //Globular Clusters
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::GLOBULAR_CLUSTER));
-            break;
-        case 5: //Gaseous nebulae
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::GASEOUS_NEBULA));
-            break;
-        case 6: //Planetary nebula
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::PLANETARY_NEBULA));
-            break;
-        case 7: //Galaxies
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::GALAXY));
-            break;
-        case 8: //Comets
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::COMET));
-            break;
-        case 9: //Asteroids
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::ASTEROID));
-            break;
-        case 10: //Constellations
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::CONSTELLATION));
-            break;
-        case 11: //Supernovae
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::SUPERNOVA));
-            break;
-        case 12: //Satellites
-            fModel->setSkyObjectsList(data->skyComposite()->objectLists(SkyObject::SATELLITE));
-            break;
+        return allObjects;
     }
+
+    const std::optional<FilterCategoryEntry> entry = filterCategoryEntry(category);
+    if (!entry)
+        return {};
+
+    if (entry->types.size() == 1)
+        return data->skyComposite()->objectLists(entry->types.first());
+
+    QVector<QPair<QString, const SkyObject *>> filteredObjects;
+    for (SkyObject::TYPE type : entry->types)
+    {
+        filteredObjects.append(data->skyComposite()->objectLists(type));
+    }
+    return filteredObjects;
+}
+
+void FindDialog::filterByType()
+{
+    fModel->setSkyObjectsList(objectsForCategory(currentFilterCategory()));
 }
 
 void FindDialog::filterList()
 {
-    QString SearchText = processSearchText();
-    //const std::size_t searchId = m_currentSearchSequence;
+    QString SearchText                             = processSearchText();
+    const FilterCategory category                  = currentFilterCategory();
+    const std::optional<FilterCategoryEntry> entry = filterCategoryEntry(category);
+    bool exactMatchExists                          = false;
 
     // JM 2022.08.28: Disabling use of async DB manager until further notice since it appears to cause a crash
     // on MacOS and some embedded systems.
@@ -310,15 +334,23 @@ void FindDialog::filterList()
     //        return; // Ignore this search since the search text has changed
     //    }
 
-    auto objs = m_dbManager.find_objects_by_name(SearchText, 10);
-
-    bool exactMatchExists = objs.size() > 0 ? (QString::compare(objs.front().name(), SearchText,
-                            Qt::CaseInsensitive) == 0) : false;
-
-    for (const auto &obj : objs)
+    if (category == FilterAny)
     {
-        KStarsData::Instance()->skyComposite()->catalogsComponent()->insertStaticObject(
-            obj);
+        const auto objs = m_dbManager.find_objects_by_name(SearchText, 10);
+
+        exactMatchExists = objs.size() > 0
+                           ? (QString::compare(objs.front().name(), SearchText, Qt::CaseInsensitive) == 0)
+                           : false;
+
+        for (const auto &obj : objs)
+        {
+            KStarsData::Instance()->skyComposite()->catalogsComponent()->insertStaticObject(
+                obj);
+        }
+    }
+    else if (entry && (entry->catalogBacked || !SearchText.isEmpty()))
+    {
+        loadCatalogObjectsForTypes(m_dbManager, entry->types, SearchText);
     }
 
     sortModel->setFilterFixedString(SearchText);
@@ -327,7 +359,7 @@ void FindDialog::filterList()
     filterByType();
     initSelection();
 
-    bool enableInternetSearch = (!exactMatchExists) && (ui->FilterType->currentIndex() == 0);
+    bool enableInternetSearch = (!exactMatchExists) && (category == FilterAny);
     //Select the first item in the list that begins with the filter string
     if (!SearchText.isEmpty())
     {
@@ -372,7 +404,7 @@ void FindDialog::slotUpdateButtons()
     }
 }
 
-SkyObject *FindDialog::selectedObject() const
+SkyObject * FindDialog::selectedObject() const
 {
     QModelIndex i = ui->SearchList->currentIndex();
     QVariant sObj = sortModel->data(sortModel->index(i.row(), 0), SkyObjectListModel::SkyObjectRole);
@@ -462,7 +494,7 @@ void FindDialog::slotResolve()
     finishProcessing(nullptr, true);
 }
 
-CatalogObject *FindDialog::resolveAndAdd(CatalogsDB::DBManager &db_manager, const QString &query)
+CatalogObject * FindDialog::resolveAndAdd(CatalogsDB::DBManager &db_manager, const QString &query)
 {
     CatalogObject *dso = nullptr;
     const auto &cedata = NameResolver::resolveName(query);
@@ -489,9 +521,11 @@ void FindDialog::finishProcessing(SkyObject *selObj, bool resolve)
     if (!selObj && resolve)
     {
         QString message = i18n("Searching the internet for \"%1\"", ui->SearchBox->text());
-        QSharedPointer<QMessageBox> popup = KSNotification::closeableMessage(message, "");
+        // The user may close the popup while the online lookup runs; the QPointer is then null.
+        QPointer<QMessageBox> popup = KSNotification::closeableMessage(message, "");
         selObj = resolveAndAdd(m_dbManager, processSearchText());
-        if (popup) popup->close();
+        if (popup)
+            popup->close();
     }
     m_targetObject = selObj;
     if (selObj == nullptr)

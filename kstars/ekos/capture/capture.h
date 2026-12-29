@@ -12,6 +12,7 @@
 
 #include "opsmiscsettings.h"
 #include "opsdslrsettings.h"
+#include "opsstreamtrackingsettings.h"
 #include "capturemodulestate.h"
 #include "ekos/manager/meridianflipstate.h"
 #include "ekos/ekos.h"
@@ -297,6 +298,7 @@ class Capture : public QWidget, public Ui::Capture
         // Settings popup
         OpsMiscSettings *m_OpsMiscSettings { nullptr };
         OpsDslrSettings *m_OpsDslrSettings { nullptr };
+        OpsStreamTrackingSettings *m_OpsStreamTrackingSettings { nullptr };
 
         /** DBUS interface function.
              * @param id job number. Job IDs start from 0 to N-1.
@@ -492,6 +494,15 @@ class Capture : public QWidget, public Ui::Capture
             return moduleState()->cameras();
         }
 
+        /**
+         * @brief Resolves an optical train name to its assigned camera's
+         * device name, or an empty string if the train has no camera
+         * resolved yet (e.g. not connected). Public so listeners (e.g.
+         * Analyze) can prime themselves from cameras() once at startup; see
+         * cameraDeviceActive().
+         */
+        QString resolveCameraDevice(const QString &train) const;
+
     public Q_SLOTS:
         // ////////////////////////////////////////////////////////////////////
         // Main capturing actions
@@ -627,7 +638,9 @@ class Capture : public QWidget, public Ui::Capture
          */
         Q_SCRIPTABLE QString mainCameraDeviceName()
         {
-            return mainCamera()->activeCamera()->getDeviceName();
+            // can be called over D-Bus before a camera is connected
+            auto camera = mainCamera()->activeCamera();
+            return camera == nullptr ? QString() : camera->getDeviceName();
         }
 
         /** @}*/
@@ -710,6 +723,9 @@ class Capture : public QWidget, public Ui::Capture
         void setAlignStatus(Ekos::AlignState newstate);
         void setAlignResults(double solverPA, double ra, double de, double pixscale);
 
+        // Rotator command from Align module (real rotation, not informational)
+        void commandRotator(double targetPA);
+
         // Update Mount module status
         void setMountStatus(ISD::Mount::Status newState);
 
@@ -727,6 +743,7 @@ class Capture : public QWidget, public Ui::Capture
 
     Q_SIGNALS:
         Q_SCRIPTABLE void newLog(const QString &text);
+        Q_SCRIPTABLE void newStreamTrackingState(const QString &state, const QString &trainname);
         Q_SCRIPTABLE void meridianFlipStarted(const QString &trainname);
         Q_SCRIPTABLE void guideAfterMeridianFlip();
         Q_SCRIPTABLE void newStatus(CaptureState status, const QString &trainname, int cameraID);
@@ -757,13 +774,19 @@ class Capture : public QWidget, public Ui::Capture
         void driverTimedout(const QString &deviceName);
 
         // Signals for the Analyze tab.
-        void captureStarting(double exposureSeconds, const QString &filter);
-        void captureAborted(double exposureSeconds);
+        void captureStarting(double exposureSeconds, const QString &filter, const QString &trainname);
+        void captureAborted(double exposureSeconds, const QString &trainname);
 
         // Filter Manager
         void filterManagerUpdated(ISD::FilterWheel *device);
 
         void trainChanged();
+
+        // Emitted with a tab's resolved device name whenever it's created or
+        // has its optical train reassigned (see resolveCameraDevice()).
+        // Additive only -- nothing is emitted when a tab closes, since a
+        // closed tab's earlier events are still worth showing.
+        void cameraDeviceActive(const QString &device);
 
 
     private:

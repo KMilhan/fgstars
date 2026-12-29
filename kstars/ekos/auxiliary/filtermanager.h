@@ -30,6 +30,8 @@ class DatetimeDelegate;
 namespace Ekos
 {
 
+class BuildFilterOffsets;
+
 class FilterManager : public QDialog, public Ui::FilterSettings
 {
         Q_OBJECT
@@ -206,9 +208,13 @@ class FilterManager : public QDialog, public Ui::FilterSettings
 
         /**
          * @brief buildFilterOffsets Launch the Build Filter Offsets utility
-         * @param FM pointer to the FilterManager
          */
         void buildFilterOffsets();
+
+        BuildFilterOffsets * getBuildFilterOffsets()
+        {
+            return m_BuildFilterOffsets;
+        }
 
     public Q_SLOTS:
         // Position. if applyPolicy is true then all filter offsets and autofocus & lock policies are applied.
@@ -232,10 +238,6 @@ class FilterManager : public QDialog, public Ui::FilterSettings
         }
         // Inti filter property after connection
         void refreshFilterProperties();
-        // Signal from BuildFilterOffsets to run Autofocus. Pass onto Focus
-        void signalRunAutoFocus(AutofocusReason autofocusReason, const QString &reasonInfo);
-        // Signal from BuildFilterOffsets to abort AF run. Pass onto Focus
-        void signalAbortAutoFocus();
         // Signal from Focus that Autofocus has completed - used by BuildFilterOffsets utility
         void autoFocusComplete(FocusState completionState, int currentPosition, double currentTemperature, double currentAlt);
 
@@ -268,6 +270,10 @@ class FilterManager : public QDialog, public Ui::FilterSettings
         void wavelengthChanged();
         // Pass on Autofocus completed signal to Build Filter Offsets
         void autoFocusDone(FocusState completionState, int currentPosition, double currentTemperature, double currentAlt);
+        // Build Filter Offsets progress forwarding
+        void progressUpdated(int current, int total, const QString &status);
+        // Forward offset calculated signal from BuildFilterOffsets
+        void filterOffsetCalculated(const QString &filter, int newOffset, int average);
 
     private Q_SLOTS:
         void updateProperty(INDI::Property prop);
@@ -356,6 +362,9 @@ class FilterManager : public QDialog, public Ui::FilterSettings
         // Keep track of Autofocus failures
         void setAutofocusStatus(Ekos::FocusState focusState);
         QMap<QString, bool> m_LastAFFailed;
+
+        // Build Filter Offsets utility (member, reused across show/hide)
+        BuildFilterOffsets *m_BuildFilterOffsets {nullptr};
 };
 
 }

@@ -21,6 +21,8 @@
 #include <QFile>
 #include <QApplication>
 #include <QStandardPaths>
+#include <QTimer>
+#include <QDBusConnection>
 #include <QtConcurrent>
 
 #include "Options.h"
@@ -85,10 +87,15 @@ void TestKStarsStartup::createInstanceTest()
     // Options::setRunStartupWizard(false);
     // Remaining in the timer signal waiting for the app to load actually prevents the app from
     // loading, so retrigger the timer until the app is ready
+    // The timer lives as long as this function, so the closer can neither run after the function returns nor use
+    // variables that went out of scope. It is single-shot: the closer re-arms it while the wizard has not appeared.
     volatile bool installWizardDone = false;
+    QTimer closeWizardTimer;
+    closeWizardTimer.setSingleShot(true);
+    closeWizardTimer.setInterval(500);
     if (Options::runStartupWizard() == true)
     {
-        std::function <void()> closeWizard = [&]
+        connect(&closeWizardTimer, &QTimer::timeout, this, [&]
         {
             QTRY_VERIFY_WITH_TIMEOUT(KStars::Instance() != nullptr, 5000);
             KStars * const k = KStars::Instance();
@@ -97,7 +104,7 @@ void TestKStarsStartup::createInstanceTest()
             // Wait for the KStars Wizard to appear, or retrigger the signal
             if(k->findChild <KSWizard * >() == nullptr)
             {
-                QTimer::singleShot(500, KStars::Instance(), closeWizard);
+                closeWizardTimer.start();
                 return;
             }
 
@@ -126,8 +133,8 @@ void TestKStarsStartup::createInstanceTest()
             QTest::mouseClick(doneButton, Qt::LeftButton);
 
             installWizardDone = true;
-        };
-        QTimer::singleShot(500, qApp, closeWizard);
+        });
+        closeWizardTimer.start();
     }
     else
     {
@@ -136,14 +143,23 @@ void TestKStarsStartup::createInstanceTest()
     // Initialize our instance and wait for the test to finish
     KStars::createInstance(true, m_InitialConditions.clockRunning, m_InitialConditions.dateTime.toString());
     QVERIFY(KStars::Instance() != nullptr);
+
+    // The application registers the "org.kde.kstars" service name through KDBusService in
+    // main.cpp, which tests do not run. Register it here so the D-Bus interfaces that Ekos
+    // modules and the scheduler create against that name reach this test instance.
+    if (!QDBusConnection::sessionBus().registerService("org.kde.kstars"))
+        QWARN("Could not register org.kde.kstars on the session bus, is another KStars running?");
     QTRY_VERIFY_WITH_TIMEOUT(installWizardDone, 10000);
 
     // With our instance created, initialize our location
     // FIXME: do this via UI in the Startup Wizard
     KStarsData * const d = KStars::Instance()->data();
     QVERIFY(d != nullptr);
-    GeoLocation * const g = d->locationNamed("Greenwich");
+    // The city database also has a Greenwich in Connecticut, with US daylight saving rules,
+    // which a lookup by name may return. Tests expect Greenwich, UK, and its EU rules.
+    GeoLocation * const g = d->nearestLocation(0.0, dms(51, 28, 6).Degrees());
     QVERIFY(g != nullptr);
+    QCOMPARE(g->name(), QString("Greenwich"));
     d->setLocation(*g);
 
     // Verify our location is properly selected

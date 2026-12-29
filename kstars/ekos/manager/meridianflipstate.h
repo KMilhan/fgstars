@@ -62,7 +62,8 @@ class MeridianFlipState : public QObject
             MOUNT_FLIP_COMPLETED, // this checks that the flip was completed successfully or not and after tidying up
             // moves to MOUNT_FLIP_NONE to wait for the next flip requirement.
             // Capture sees this and resumes.
-            MOUNT_FLIP_ERROR      // errors in the flip process should end up here
+            MOUNT_FLIP_ERROR      // the flip could not be started or completed. Capture aborts and does not take light
+            // frames in this state. The state is left when the mount tracks again or slews to a target.
         } MeridianFlipMountState;
 
         // overall meridian flip stage
@@ -267,7 +268,7 @@ class MeridianFlipState : public QObject
         // flag if meridian flip is enabled
         bool m_enabled = false;
         // offset post meridian (in degrees)
-        double m_offset;
+        double m_offset { 0 };
         // flag if alignment should be executed after the meridian flip
         bool m_resumeAlignmentAfterFlip { false };
         // flag if guiding should be resetarted after the meridian flip
@@ -306,6 +307,8 @@ class MeridianFlipState : public QObject
         // A meridian flip requires a slew of 180 degrees in the hour angle axis so will take a certain
         // amount of time. Within this time, a slewing state change will be ignored for pier side change checks.
         QDateTime minMeridianFlipEndTime;
+        // start of the current flip and the last time the mount was seen moving since then
+        QDateTime m_flipStartTime, m_lastFlipMotion;
 
         double flipDelayHrs = 0.0;      // delays the next flip attempt if it fails
 
@@ -319,6 +322,12 @@ class MeridianFlipState : public QObject
          * @param lst local sidereal time
          */
         bool checkMeridianFlip(dms lst);
+
+        /**
+         * @brief Detect that the mount has started the flip, but does not complete it.
+         * @param inMotion true if the mount is still moving
+         */
+        void checkFlipProgress(bool inMotion);
 
         /**
          * @brief Start a meridian flip if necessary.

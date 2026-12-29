@@ -266,6 +266,13 @@ void Camera::initCamera()
             m_CalibrationUI->captureCalibrationWall->setChecked(false);
     });
 
+    // an automatic target ADU comes with its own tolerance
+    connect(m_CalibrationUI->captureCalibrationADUValue, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int value)
+    {
+        m_CalibrationUI->captureCalibrationADUTolerance->setEnabled(value > 0);
+    });
+    m_CalibrationUI->captureCalibrationADUTolerance->setEnabled(m_CalibrationUI->captureCalibrationADUValue->value() > 0);
+
     connect(limitsB, &QPushButton::clicked, m_LimitsDialog, &QDialog::show);
     connect(darkLibraryB, &QPushButton::clicked, this, [this]
     {
@@ -275,18 +282,10 @@ void Camera::initCamera()
     connect(scriptManagerB, &QPushButton::clicked, this, &Camera::handleScriptsManager);
 
     connect(temperatureRegulationB, &QPushButton::clicked, this, &Camera::showTemperatureRegulation);
-    connect(cameraTemperatureS, &QCheckBox::toggled, this, [this](bool toggled)
-    {
-        if (devices()->getActiveCamera())
-        {
-            QVariantMap auxInfo = devices()->getActiveCamera()->getDriverInfo()->getAuxInfo();
-            auxInfo[QString("%1_TC").arg(devices()->getActiveCamera()->getDeviceName())] = toggled;
-            devices()->getActiveCamera()->getDriverInfo()->setAuxInfo(auxInfo);
-        }
-    });
     connect(setTemperatureB, &QPushButton::clicked, this, [&]()
     {
-        if (devices()->getActiveCamera())
+        // Never send the "--" special value (no target temperature) to the device.
+        if (devices()->getActiveCamera() && cameraTemperatureN->value() != TemperatureSpinSpecialValue)
             devices()->getActiveCamera()->setTemperature(cameraTemperatureN->value());
     });
     connect(coolerOnB, &QPushButton::clicked, this, [&]()
@@ -301,6 +300,13 @@ void Camera::initCamera()
     });
     connect(cameraTemperatureN, &QDoubleSpinBox::editingFinished, setTemperatureB,
             static_cast<void (QPushButton::*)()>(&QPushButton::setFocus));
+    // Only allow "Set temperature now" when a real target temperature is entered;
+    // at the "--" special value there is nothing meaningful to send to the device.
+    connect(cameraTemperatureN, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double value)
+    {
+        setTemperatureB->setEnabled(cameraTemperatureN->isEnabled() && !cameraTemperatureN->isReadOnly() &&
+                                    value != TemperatureSpinSpecialValue);
+    });
     connect(resetFormatB, &QPushButton::clicked, this, [this]()
     {
         placeholderFormatT->setText(KSUtils::getDefaultPath("PlaceholderFormat"));
@@ -482,10 +488,14 @@ void Camera::initCamera()
     });
     connect(m_cameraProcess.data(), &CameraProcess::updateJobTable, this, &Camera::updateJobTable);
     connect(m_cameraProcess.data(), &CameraProcess::newLog, this, &Camera::appendLogText);
+    connect(m_cameraProcess.data(), &CameraProcess::newStreamTrackingState, this, &Camera::newStreamTrackingState);
     connect(m_cameraProcess.data(), &CameraProcess::stopCapture, this, &Camera::stop);
     connect(m_cameraProcess.data(), &CameraProcess::jobStarting, this, &Camera::jobStarting);
     connect(m_cameraProcess.data(), &CameraProcess::cameraReady, this, &Camera::ready);
-    connect(m_cameraProcess.data(), &CameraProcess::captureAborted, this, &Camera::captureAborted);
+    connect(m_cameraProcess.data(), &CameraProcess::captureAborted, this, [&](double exposureSeconds)
+    {
+        Q_EMIT captureAborted(exposureSeconds, opticalTrain());
+    });
     connect(m_cameraProcess.data(), &CameraProcess::captureRunning, this, &Camera::captureRunning);
     connect(m_cameraProcess.data(), &CameraProcess::captureImageStarted, this, &Camera::captureImageStarted);
     connect(m_cameraProcess.data(), &CameraProcess::jobExecutionPreparationStarted, this,

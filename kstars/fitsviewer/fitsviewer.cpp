@@ -28,15 +28,24 @@
 #endif
 
 #include <KActionCollection>
+#include <QFile>
 #include <QFileDialog>
 #include <KMessageBox>
 #include <KToolBar>
+#include <QTimer>
 #include <knotification.h>
 
 #include <fits_debug.h>
 
+#include <functional>
+#include <memory>
+
 #define INITIAL_W 785
 #define INITIAL_H 640
+
+// Stepping through a blink tab scans its directories again at most this often (new images on network shares,
+// where the directory watch may not work, without scanning for every image while an arrow key is held down).
+constexpr qint64 BLINK_STEP_RESCAN_MS = 1000;
 
 bool FITSViewer::m_BlinkBusy = false;
 
@@ -65,7 +74,7 @@ FITSViewer::FITSViewer(QWidget *parent, Mode mode) : KXmlGuiWindow(parent), m_Mo
     fitsTabWidget = new QTabWidget(this);
     undoGroup = new QUndoGroup(this);
 
-    lastURL = QUrl(QDir::homePath());
+    lastURL = QUrl::fromLocalFile(QDir::homePath());
 
     fitsTabWidget->setTabsClosable(true);
 
@@ -161,6 +170,18 @@ FITSViewer::FITSViewer(QWidget *parent, Mode mode) : KXmlGuiWindow(parent), m_Mo
     saveFileAsAction = KStandardAction::saveAs(this, &FITSViewer::saveFileAs, actionCollection());
     saveFileAsAction->setIcon(
         QIcon::fromTheme("document-save_as"));
+
+    // Delete removes bad frames, after a question; Shift+Delete without it. Not in a menu: the keys, and the
+    // right-click menu of the Blink Files list
+    action = KStandardAction::moveToTrash(this, &FITSViewer::moveToTrash, actionCollection());
+    action->setEnabled(false);
+
+    action = actionCollection()->addAction("move_to_trash_now");
+    action->setText(i18n("Move to Trash Without Confirmation"));
+    action->setIcon(QIcon::fromTheme("trash-empty"));
+    actionCollection()->setDefaultShortcut(action, QKeySequence(Qt::SHIFT | Qt::Key_Delete));
+    action->setEnabled(false);
+    connect(action, &QAction::triggered, this, &FITSViewer::moveToTrashWithoutConfirmation);
 
     action = actionCollection()->addAction("fits_header");
     actionCollection()->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_H));
@@ -319,6 +340,12 @@ FITSViewer::FITSViewer(QWidget *parent, Mode mode) : KXmlGuiWindow(parent), m_Mo
     action->setText(i18n("Previous Blink Image"));
     connect(action, &QAction::triggered, this, &FITSViewer::previousBlink);
 
+    action = actionCollection()->addAction("blink_files");
+    action->setText(i18n("Blink File List"));
+    action->setCheckable(true);
+    action->setEnabled(false);
+    connect(action, &QAction::triggered, this, &FITSViewer::showBlinkFiles);
+
     action = actionCollection()->addAction("zoom_all_in");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     actionCollection()->setDefaultShortcut(action, QKeySequence(QKeyCombination(Qt::CTRL | Qt::ALT, Qt::Key_Plus)));
@@ -344,7 +371,7 @@ FITSViewer::FITSViewer(QWidget *parent, Mode mode) : KXmlGuiWindow(parent), m_Mo
     action->setCheckable(true);
     connect(action, &QAction::triggered, this, &FITSViewer::toggleStars);
 
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
     action = actionCollection()->addAction("toggle_3D_graph");
     action->setIcon(QIcon::fromTheme("star_profile", QIcon(":/icons/star_profile.svg")));
     action->setText(i18n("View 3D Graph"));
@@ -542,7 +569,9 @@ bool FITSViewer::addFITSCommon(const QPointer<FITSTab> &tab, const QUrl &imageNa
     if (tabIndex != -1)
         return false;
 
-    if (!imageName.isValid())
+    // Open Image and Blink Directory start in the folder of the last image shown, however it was opened (file
+    // manager, D-Bus, Ekos). Not for images without a file or Ekos previews in the temporary directory.
+    if (imageName.isLocalFile() && !imageName.toLocalFile().startsWith(QDir::tempPath()))
         lastURL = QUrl(imageName.url(QUrl::RemoveFilename));
 
     if (mode != FITS_LIVESTACKING)
@@ -613,8 +642,7 @@ bool FITSViewer::addFITSCommon(const QPointer<FITSTab> &tab, const QUrl &imageNa
 
     tab->getView()->setCursorMode(FITSView::dragCursor);
 
-    actionCollection()->action("next_blink")->setEnabled(tab->blinkFilenames().size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(tab->blinkFilenames().size() > 1);
+    updateFileActions(tab);
 
     updateWCSFunctions();
 
@@ -650,11 +678,11 @@ void FITSViewer::loadFiles()
 
     m_Tabs.push_back(tab);
 
-    connect(tab, &FITSTab::failed, this, [ this ](const QString & errorMessage)
+    connect(tab, &FITSTab::failed, this, [ this, tab ](const QString & errorMessage)
     {
         QApplication::restoreOverrideCursor();
         led.setColor(Qt::red);
-        m_Tabs.removeLast();
+        m_Tabs.removeOne(tab);
         Q_EMIT failed(errorMessage);
         if (m_Tabs.size() == 0)
         {
@@ -668,16 +696,25 @@ void FITSViewer::loadFiles()
 
     connect(tab, &FITSTab::loaded, this, [ = ]()
     {
-        if (addFITSCommon(m_Tabs.last(), imageName, FITS_NORMAL, ""))
+        if (addFITSCommon(tab, imageName, FITS_NORMAL, ""))
+        {
             Q_EMIT loaded(fitsID++);
+            Q_EMIT fileLoaded(imageName);
+        }
         else
-            m_Tabs.removeLast();
+            m_Tabs.removeOne(tab);
 
         if (m_urls.size() > 0)
             loadFiles();
     });
 
     tab->loadFile(imageName, FITS_NORMAL, FITS_NONE);
+}
+
+void FITSViewer::openFiles(const QList<QUrl> &urls)
+{
+    m_urls = m_urls + urls;
+    loadFiles();
 }
 
 int FITSViewer::loadFile(const QUrl &imageName, FITSMode mode, FITSScale filter, const QString &previewText)
@@ -689,12 +726,14 @@ int FITSViewer::loadFile(const QUrl &imageName, FITSMode mode, FITSScale filter,
 
     m_Tabs.push_back(tab);
     const int id = fitsID;
+    // Several images can load at the same time (e.g. opened together from a file manager): the handlers below work
+    // on their own tab, not on the last one in m_Tabs
 
-    connect(tab, &FITSTab::failed, this, [ this ](const QString & errorMessage)
+    connect(tab, &FITSTab::failed, this, [ this, tab ](const QString & errorMessage)
     {
         QApplication::restoreOverrideCursor();
         led.setColor(Qt::red);
-        m_Tabs.removeLast();
+        m_Tabs.removeOne(tab);
         Q_EMIT failed(errorMessage);
         if (m_Tabs.size() == 0)
         {
@@ -705,10 +744,13 @@ int FITSViewer::loadFile(const QUrl &imageName, FITSMode mode, FITSScale filter,
 
     connect(tab, &FITSTab::loaded, this, [ = ]()
     {
-        if (addFITSCommon(m_Tabs.last(), imageName, mode, previewText))
+        if (addFITSCommon(tab, imageName, mode, previewText))
+        {
             Q_EMIT loaded(fitsID++);
+            Q_EMIT fileLoaded(imageName);
+        }
         else
-            m_Tabs.removeLast();
+            m_Tabs.removeOne(tab);
     });
 
     tab->loadFile(imageName, mode, filter);
@@ -849,8 +891,7 @@ bool FITSViewer::updateFITSCommon(const QPointer<FITSTab> &tab, const QUrl &imag
 
     updateStatusBar(HFRClipString(tab->getView().get()), FITS_CLIP);
 
-    actionCollection()->action("next_blink")->setEnabled(tab->blinkFilenames().size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(tab->blinkFilenames().size() > 1);
+    updateFileActions(tab);
 
     return true;
 }
@@ -928,8 +969,7 @@ void FITSViewer::tabFocusUpdated(int currentIndex)
         updateButtonStatus("view_hips_overlay", i18n("HiPS Overlay"), currentView->isHiPSOverlayShown());
     }
 
-    actionCollection()->action("next_blink")->setEnabled(m_Tabs[currentIndex]->blinkFilenames().size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(m_Tabs[currentIndex]->blinkFilenames().size() > 1);
+    updateFileActions(m_Tabs[currentIndex]);
 
     updateScopeButton();
     updateWCSFunctions();
@@ -941,43 +981,12 @@ void FITSViewer::starProfileButtonOff()
 }
 
 
-QList<QString> findAllImagesBelowDir(const QDir &topDir)
-{
-    QList<QString> result;
-    QList<QString> nameFilter = { "*" };
-    QDir::Filters filter = QDir::AllDirs | QDir::NoDotAndDotDot | QDir::Files | QDir::NoSymLinks;
-
-    QList<QDir> dirs;
-    dirs.push_back(topDir);
-
-    QRegularExpression re(".*(fits|fits.fz|fit|fts|xisf|jpg|jpeg|png|gif|bmp|cr2|cr3|crw|nef|raf|dng|arw|orf)$");
-    while (!dirs.empty())
-    {
-        auto dir = dirs.back();
-        dirs.removeLast();
-        auto list = dir.entryInfoList( nameFilter, filter );
-        for (auto entry : list)
-        {
-            if( entry.isDir() )
-                dirs.push_back(entry.filePath());
-            else
-            {
-                const QString suffix = entry.completeSuffix();
-                QRegularExpressionMatch match = re.match(suffix);
-                if (match.hasMatch())
-                    result.append(entry.absoluteFilePath());
-            }
-        }
-    }
-    return result;
-}
-
 void FITSViewer::blink()
 {
     if (m_BlinkBusy)
         return;
     m_BlinkBusy = true;
-    QFileDialog dialog(KStars::Instance(), i18nc("@title:window", "Blink Top Directory"));
+    QFileDialog dialog(this, i18nc("@title:window", "Blink Top Directory"));
     dialog.setFileMode(QFileDialog::Directory);
     dialog.setDirectoryUrl(lastURL);
 
@@ -992,131 +1001,368 @@ void FITSViewer::blink()
         m_BlinkBusy = false;
         return;
     }
-    QString topDir = selected[0];
 
-    auto allImages = findAllImagesBelowDir(QDir(topDir));
-    if (allImages.size() == 0)
+    loadBlinkDirectory(selected[0]);
+}
+
+void FITSViewer::blinkDirectory(const QString &topDirPath)
+{
+    if (m_BlinkBusy)
+        return;
+    m_BlinkBusy = true;
+
+    loadBlinkDirectory(topDirPath);
+}
+
+void FITSViewer::loadBlinkDirectory(const QString &topDir)
+{
+    const BlinkList::ScanResult scan = BlinkList::scanDirectory(topDir);
+    if (scan.files.isEmpty())
     {
         m_BlinkBusy = false;
         return;
     }
 
-    const QUrl imageName(QUrl::fromLocalFile(allImages[0]));
+    const QUrl imageName(QUrl::fromLocalFile(scan.files[0]));
 
     led.setColor(Qt::yellow);
     QApplication::setOverrideCursor(Qt::WaitCursor);
 
     QPointer<FITSTab> tab(new FITSTab(this));
+    m_Tabs.push_back(tab);
+    tab->initBlink(topDir, scan);
 
-    int tabIndex = m_Tabs.size();
-    if (allImages.size() > 0)
+    // See showBlink()
+    auto destroyedConnection = std::make_shared<QMetaObject::Connection>();
+    *destroyedConnection = connect(tab, &QObject::destroyed, qApp, []()
     {
-        m_Tabs.push_back(tab);
-        tab->initBlink(allImages);
-        tab->setBlinkUpto(0);
-    }
-    QString tabName = QString("%1/%2 %3")
-                      .arg(1).arg(allImages.size()).arg(QFileInfo(allImages[0]).fileName());
-    connect(tab, &FITSTab::failed, this, [ this, tab ](const QString & errorMessage)
-    {
-        Q_UNUSED(errorMessage);
-        if (tab)
-            tab->disconnect(this);
-        QApplication::restoreOverrideCursor();
-        led.setColor(Qt::red);
         m_BlinkBusy = false;
     });
 
-    connect(tab, &FITSTab::loaded, this, [ this, tab, imageName, tabIndex, tabName ]()
+    connect(tab, &FITSTab::failed, this, [ this, tab, destroyedConnection ](const QString & errorMessage)
     {
+        Q_UNUSED(errorMessage);
+        QObject::disconnect(*destroyedConnection);
+        QApplication::restoreOverrideCursor();
+        led.setColor(Qt::red);
+        // The tab never got into the tab widget: drop it, or m_Tabs and the tab widget get out of step
         if (tab)
         {
             tab->disconnect(this);
-            addFITSCommon(m_Tabs.last(), imageName, FITS_NORMAL, "");
-            //fitsTabWidget->tabBar()->setTabTextColor(tabIndex, Qt::red);
-            fitsTabWidget->setTabText(tabIndex, tabName);
+            m_Tabs.removeOne(tab);
+            tab->deleteLater();
         }
         m_BlinkBusy = false;
     });
 
-    actionCollection()->action("next_blink")->setEnabled(allImages.size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(allImages.size() > 1);
+    connect(tab, &FITSTab::loaded, this, [ this, tab, imageName, destroyedConnection, topDir ]()
+    {
+        QObject::disconnect(*destroyedConnection);
+        if (tab)
+        {
+            // addFITSCommon() replaces these two load connections with the regular ones of a tab
+            addFITSCommon(tab, imageName, FITS_NORMAL, "");
+            // The next dialog starts in the blinked folder, not in the sub-folder of its first image
+            lastURL = QUrl::fromLocalFile(topDir);
+            connectBlinkTab(tab);
+            updateBlinkTitle(tab);
+            updateFileActions(tab);
+            // So the arrow keys step through the images right away
+            tab->getView()->setFocus();
+        }
+        m_BlinkBusy = false;
+    });
 
     tab->loadFile(imageName, FITS_NORMAL, FITS_NONE);
 }
 
-
-void FITSViewer::changeBlink(bool increment)
+void FITSViewer::connectBlinkTab(const QPointer<FITSTab> &tab)
 {
-    if (m_Tabs.empty() || m_BlinkBusy)
+    connect(tab, &FITSTab::blinkStepRequested, this, [this, tab](int steps)
+    {
+        stepBlink(tab, steps);
+    });
+    connect(tab, &FITSTab::blinkFileSelected, this, [this, tab](int index)
+    {
+        showBlink(tab, index);
+    });
+    connect(tab, &FITSTab::blinkFileContextMenuRequested, this, [this, tab](int row, const QPoint & globalPos)
+    {
+        showBlinkFileMenu(tab, row, globalPos);
+    });
+    connect(tab, &FITSTab::blinkListChanged, this, [this, tab]()
+    {
+        if (!tab)
+            return;
+        updateBlinkTitle(tab);
+        updateFileActions(tab);
+        // The image shown was deleted or renamed outside KStars: show the one that took its place
+        const QString current = tab->blinkList().currentFile();
+        if (!current.isEmpty() && current != tab->getCurrentURL()->toLocalFile())
+            showBlink(tab, tab->blinkUpto());
+    });
+}
+
+void FITSViewer::updateBlinkTitle(const QPointer<FITSTab> &tab)
+{
+    const int tabIndex = fitsTabWidget->indexOf(tab);
+    if (tabIndex < 0 || tab->blinkList().isEmpty())
+        return;
+
+    const QString tabName = QString("%1/%2 %3").arg(tab->blinkUpto() + 1).arg(tab->blinkFilenames().size())
+                            .arg(QFileInfo(tab->blinkList().currentFile()).fileName());
+    fitsTabWidget->setTabText(tabIndex, tabName);
+}
+
+void FITSViewer::stepBlink(const QPointer<FITSTab> &tab, int steps)
+{
+    if (!tab || !tab->isBlinkTab() || m_BlinkBusy)
+        return;
+
+    // Pick up images added since the last scan. On the last image, Next then shows a new one instead of
+    // wrapping around to the first.
+    tab->rescanBlink(BLINK_STEP_RESCAN_MS);
+    if (tab->blinkFilenames().size() <= 1)
+        return;
+
+    showBlink(tab, tab->blinkList().stepIndex(steps));
+}
+
+void FITSViewer::showBlink(const QPointer<FITSTab> &tab, int index)
+{
+    if (!tab)
+        return;
+
+    if (m_BlinkBusy)
+    {
+        // Keep the Blink Files list on the image that is loading
+        tab->setBlinkUpto(tab->blinkUpto());
+        return;
+    }
+
+    const QStringList &filenames = tab->blinkFilenames();
+    if (index < 0 || index >= filenames.size())
         return;
 
     m_BlinkBusy = true;
-    const int tabIndex = fitsTabWidget->currentIndex();
-    if (tabIndex >= m_Tabs.count() || tabIndex < 0)
+    const QString nextFilename = filenames[index];
+
+    // Connections for this load only: the regular connections of the tab (status bar, tab status, ...) stay.
+    auto loadedConnection = std::make_shared<QMetaObject::Connection>();
+    auto failedConnection = std::make_shared<QMetaObject::Connection>();
+    auto destroyedConnection = std::make_shared<QMetaObject::Connection>();
+    auto disconnectLoad = [loadedConnection, failedConnection, destroyedConnection]()
+    {
+        QObject::disconnect(*loadedConnection);
+        QObject::disconnect(*failedConnection);
+        QObject::disconnect(*destroyedConnection);
+    };
+
+    // A tab closed while its image loads never reports back. m_BlinkBusy is shared by all viewers, so don't
+    // leave it set. (Not connected to this: closeTab() disconnects the tab from the viewer first.)
+    *destroyedConnection = connect(tab, &QObject::destroyed, qApp, []()
     {
         m_BlinkBusy = false;
-        return;
-    }
-    auto tab = m_Tabs[tabIndex];
-    const QList<QString> &filenames = tab->blinkFilenames();
-    if (filenames.size() <= 1)
-    {
-        m_BlinkBusy = false;
-        return;
-    }
+    });
 
-    int blinkIndex = tab->blinkUpto() + (increment ? 1 : -1);
-    if (blinkIndex >= filenames.size())
-        blinkIndex = 0;
-    else if (blinkIndex < 0)
-        blinkIndex = filenames.size() - 1;
-
-    QString nextFilename = filenames[blinkIndex];
-    QString tabName = QString("%1/%2 %3")
-                      .arg(blinkIndex + 1).arg(filenames.size()).arg(QFileInfo(nextFilename).fileName());
-    tab->disconnect(this);
-    connect(tab, &FITSTab::failed, this, [ this, tab, nextFilename ](const QString & errorMessage)
+    *failedConnection = connect(tab, &FITSTab::failed, this, [ this, disconnectLoad ](const QString & errorMessage)
     {
         Q_UNUSED(errorMessage);
-        if (tab)
-            tab->disconnect(this);
+        disconnectLoad();
         QApplication::restoreOverrideCursor();
         led.setColor(Qt::red);
         m_BlinkBusy = false;
     });
 
-    connect(tab, &FITSTab::loaded, this, [ this, tab, nextFilename, tabIndex, tabName ]()
+    *loadedConnection = connect(tab, &FITSTab::loaded, this, [ this, tab, nextFilename, disconnectLoad ]()
     {
+        disconnectLoad();
         if (tab)
         {
-            tab->disconnect(this);
             updateFITSCommon(tab, QUrl::fromLocalFile(nextFilename));
-            fitsTabWidget->setTabText(tabIndex, tabName);
+            updateBlinkTitle(tab);
         }
         m_BlinkBusy = false;
     });
 
-    tab->setBlinkUpto(blinkIndex);
+    tab->setBlinkUpto(index);
     tab->loadFile(QUrl::fromLocalFile(nextFilename), FITS_NORMAL, FITS_NONE);
 }
 
 void FITSViewer::nextBlink()
 {
-    changeBlink(true);
+    const int tabIndex = fitsTabWidget->currentIndex();
+    if (tabIndex >= 0 && tabIndex < m_Tabs.size())
+        stepBlink(m_Tabs[tabIndex], 1);
 }
 
 void FITSViewer::previousBlink()
 {
-    changeBlink(false);
+    const int tabIndex = fitsTabWidget->currentIndex();
+    if (tabIndex >= 0 && tabIndex < m_Tabs.size())
+        stepBlink(m_Tabs[tabIndex], -1);
+}
+
+void FITSViewer::showBlinkFiles(bool shown)
+{
+    const int tabIndex = fitsTabWidget->currentIndex();
+    if (tabIndex >= 0 && tabIndex < m_Tabs.size() && m_Tabs[tabIndex])
+        m_Tabs[tabIndex]->setBlinkFilesShown(shown);
+}
+
+QString FITSViewer::trashableFile(const QPointer<FITSTab> &tab) const
+{
+    // Only images the user opened: not the Ekos focus/guide/align views, not data without a file. Frames Ekos hands
+    // over as data (loadData()/updateData()), e.g. captures, have no URL in their tab even when Capture saved them
+    // (FITSTab::loadData() clears it), so they can't be trashed: that would lose a frame of the session.
+    if (!tab || tab->getView().isNull() || tab->getView()->getMode() != FITS_NORMAL)
+        return QString();
+
+    const QString filename = tab->isBlinkTab() ? tab->blinkList().currentFile() : tab->getCurrentURL()->toLocalFile();
+    if (filename.isEmpty() || !QFileInfo(filename).isFile())
+        return QString();
+
+    // Ekos previews are temporary files
+    if (QFileInfo(filename).absoluteFilePath().startsWith(QDir::tempPath() + QLatin1Char('/')))
+        return QString();
+
+    return filename;
+}
+
+void FITSViewer::updateFileActions(const QPointer<FITSTab> &tab)
+{
+    // Only the tab that is shown sets the actions
+    if (!tab || fitsTabWidget->currentWidget() != tab)
+        return;
+
+    actionCollection()->action("next_blink")->setEnabled(tab->blinkFilenames().size() > 1);
+    actionCollection()->action("previous_blink")->setEnabled(tab->blinkFilenames().size() > 1);
+    actionCollection()->action("blink_files")->setEnabled(tab->isBlinkTab());
+    actionCollection()->action("blink_files")->setChecked(tab->isBlinkFilesShown());
+    const bool trashable = !trashableFile(tab).isEmpty();
+    actionCollection()->action(KStandardAction::name(KStandardAction::MoveToTrash))->setEnabled(trashable);
+    actionCollection()->action("move_to_trash_now")->setEnabled(trashable);
+}
+
+void FITSViewer::moveToTrash()
+{
+    const int tabIndex = fitsTabWidget->currentIndex();
+    if (tabIndex >= 0 && tabIndex < m_Tabs.size())
+        trashShownImage(m_Tabs[tabIndex], true);
+}
+
+void FITSViewer::moveToTrashWithoutConfirmation()
+{
+    const int tabIndex = fitsTabWidget->currentIndex();
+    if (tabIndex >= 0 && tabIndex < m_Tabs.size())
+        trashShownImage(m_Tabs[tabIndex], false);
+}
+
+void FITSViewer::afterBlinkLoad(const std::function<void()> &action, int attempts)
+{
+    if (!m_BlinkBusy)
+    {
+        action();
+        return;
+    }
+    // Gives up after attempts x 100 ms, in case a load never reports back
+    if (attempts <= 0)
+        return;
+    QTimer::singleShot(100, this, [this, action, attempts]()
+    {
+        afterBlinkLoad(action, attempts - 1);
+    });
+}
+
+void FITSViewer::showBlinkFileMenu(const QPointer<FITSTab> &tab, int row, const QPoint &globalPos)
+{
+    if (!tab || row < 0 || row >= tab->blinkFilenames().size())
+        return;
+
+    // Right-clicking an entry shows its image, as a click does. The menu opens once it is shown, so it is clear
+    // which image the entries remove.
+    const QString file = tab->blinkFilenames()[row];
+    if (row != tab->blinkUpto())
+        showBlink(tab, row);
+
+    afterBlinkLoad([this, tab, file, globalPos]()
+    {
+        if (!tab || tab->blinkList().currentFile() != file || tab->getCurrentURL()->toLocalFile() != file)
+            return;
+
+        // The viewer's trash actions, with their keys shown as QMenu shows shortcuts (after a tab)
+        QMenu menu(this);
+        QAction *withQuestion = nullptr;
+        const QStringList names = { QString(KStandardAction::name(KStandardAction::MoveToTrash)),
+                                    QStringLiteral("move_to_trash_now")
+                                  };
+        for (const QString &name : names)
+        {
+            const QAction *source = actionCollection()->action(name);
+            const QString keys = source->shortcut().toString(QKeySequence::NativeText);
+            QAction *entry = menu.addAction(source->icon(), source->text() + QLatin1Char('\t') + keys);
+            entry->setEnabled(source->isEnabled());
+            if (withQuestion == nullptr)
+                withQuestion = entry;
+        }
+
+        QAction *chosen = menu.exec(globalPos);
+        if (chosen != nullptr)
+            trashShownImage(tab, chosen == withQuestion);
+    });
+}
+
+void FITSViewer::trashShownImage(const QPointer<FITSTab> &tab, bool confirm)
+{
+    // Not while another image loads: the image shown would not be the one removed
+    if (m_BlinkBusy)
+        return;
+
+    const QString filename = trashableFile(tab);
+    if (filename.isEmpty())
+        return;
+
+    if (confirm)
+    {
+        const auto answer = KMessageBox::warningContinueCancel(this,
+                            i18n("Move %1 to the trash?", filename),
+                            i18nc("@title:window", "Move to Trash"),
+                            KGuiItem(i18nc("@action:button", "Move to Trash"), QStringLiteral("trash-empty")),
+                            KStandardGuiItem::cancel(), QStringLiteral("fits_viewer_move_to_trash"));
+        // The question ran an event loop: the tab may be gone, or a rescan may have changed its image
+        if (answer != KMessageBox::Continue || !tab || m_BlinkBusy || trashableFile(tab) != filename)
+            return;
+    }
+
+    if (!QFile::moveToTrash(filename))
+    {
+        qCWarning(KSTARS_FITS) << "Moving" << filename << "to the trash failed";
+        KMessageBox::error(this, i18n("Could not move %1 to the trash.", filename));
+        return;
+    }
+    qCInfo(KSTARS_FITS) << filename << "moved to the trash";
+    tab->forgetRecentFile(filename);
+
+    if (tab->isBlinkTab())
+    {
+        tab->removeCurrentBlink();
+        if (!tab->blinkList().isEmpty())
+        {
+            showBlink(tab, tab->blinkUpto());
+            updateFileActions(tab);
+            return;
+        }
+    }
+
+    closeTab(m_Tabs.indexOf(tab));
 }
 
 void FITSViewer::openFile()
 {
-    QFileDialog dialog(KStars::Instance(), i18nc("@title:window", "Open Image"));
+    QFileDialog dialog(this, i18nc("@title:window", "Open Image"));
     dialog.setFileMode(QFileDialog::ExistingFiles);
     dialog.setDirectoryUrl(lastURL);
-    dialog.setNameFilter("Images (*.fits *.fits.fz *.fits.gz *.fit *.fts *.xisf *.xisf.gz"
+    dialog.setNameFilter("Images (*.fits *.fits.fz *.fits.gz *.fit *.fts *.xisf *.xisf.gz "
                          "*.jpg *.jpeg *.png *.gif *.bmp "
                          "*.cr2 *.cr3 *.crw *.nef *.raf *.dng *.arw *.orf)");
     if (!dialog.exec())
@@ -1496,6 +1742,12 @@ void FITSViewer::closeTab(int index)
     {
         saveFileAction->setEnabled(false);
         saveFileAsAction->setEnabled(false);
+        actionCollection()->action("next_blink")->setEnabled(false);
+        actionCollection()->action("previous_blink")->setEnabled(false);
+        actionCollection()->action("blink_files")->setEnabled(false);
+        actionCollection()->action("blink_files")->setChecked(false);
+        actionCollection()->action(KStandardAction::name(KStandardAction::MoveToTrash))->setEnabled(false);
+        actionCollection()->action("move_to_trash_now")->setEnabled(false);
     }
 
     Q_EMIT closed(UID);
@@ -1799,8 +2051,7 @@ void FITSViewer::nextTab()
         index = 0;
     fitsTabWidget->setCurrentIndex(index);
 
-    actionCollection()->action("next_blink")->setEnabled(m_Tabs[index]->blinkFilenames().size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(m_Tabs[index]->blinkFilenames().size() > 1);
+    updateFileActions(m_Tabs[index]);
 }
 
 void FITSViewer::previousTab()
@@ -1813,8 +2064,7 @@ void FITSViewer::previousTab()
         index = m_Tabs.count() - 1;
     fitsTabWidget->setCurrentIndex(index);
 
-    actionCollection()->action("next_blink")->setEnabled(m_Tabs[index]->blinkFilenames().size() > 1);
-    actionCollection()->action("previous_blink")->setEnabled(m_Tabs[index]->blinkFilenames().size() > 1);
+    updateFileActions(m_Tabs[index]);
 
 }
 

@@ -84,6 +84,35 @@ class TestEkosSimulator : public QObject
 
         void testColorSchemes_data();
         void testColorSchemes();
+
+        /** Regression test for crash in INDIListener::removeClient -> QObject::disconnect
+         *  when DriverInfo::clientManager held a stale pointer after cleanup.
+         *  Calling Manager::stop() directly (as EkosLive does) a second time must not crash. */
+        void testProfileStopClearsDriverManager();
+
+        /** Regression test for crash in ServerManager::~ServerManager() (SIGSEGV in
+         *  std::__atomic_base<T>::fetch_sub) when a QtConcurrent-dispatched
+         *  startDriver()/stopDriver() call was still in flight while the
+         *  ServerManager was destroyed. Reproduced by calling Manager::start()
+         *  then immediately Manager::stop(), before the drivers finish connecting. */
+        void testRapidProfileStartStop();
+
+        /** Regression test for a crash (use after free) when the INDI server drops during a capture: Ekos deleted the
+         *  Capture module while its capture countdown kept running and dereferenced the deleted module every second. */
+        void testServerDropDuringCapture();
+
+        /** Regression test for a crash (use after free, bug 530947) when Ekos stops while the Push-To Assistant repeats
+         *  plate solves: the repeat timer kept running and reached the deleted Align module. */
+        void testPushToStopWhileRepeating();
+
+        /** Regression test for bug 530947: after an Ekos restart, a single plate solve requested by the Push-To Assistant
+         *  must reach the current Align module only, and not the deleted one of the previous run. */
+        void testPushToSolveAfterRestart();
+
+        /** Regression test for a crash (use after free) when Ekos restarts a driver, e.g. after a capture timeout
+         *  (Sentry KSTARS-14V): the driver was passed down by a reference into the device that the restart removes.
+         *  Keep this test last: Ekos does not start all devices again after a driver was restarted. */
+        void testRestartDriver();
 };
 
 #endif // HAVE_INDI

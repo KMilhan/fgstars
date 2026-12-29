@@ -12,6 +12,7 @@
 #include "fitsview.h"
 #include "fitsviewer.h"
 #include "fitsmemmonitor.h"
+#include "auxiliary/cdsmirrors.h"
 #include "ksnotification.h"
 #include "kstars.h"
 #include "Options.h"
@@ -22,8 +23,12 @@
 #include "skymap.h"
 #include <KMessageBox>
 #include <QFileDialog>
+#include <QFileSystemWatcher>
 #include <QClipboard>
 #include <QIcon>
+#include <QSignalBlocker>
+
+#include <algorithm>
 
 #include <fits_debug.h>
 #include "fitscommon.h"
@@ -33,6 +38,12 @@
 #include <KLocalizedString>
 
 constexpr int CAT_OBJ_SORT_ROLE = Qt::UserRole + 1;
+// Width of an opened side panel, as before for the tool box
+constexpr int SIDE_PANEL_WIDTH = 200;
+// A new blink image modified less than this long ago may still be being written: a later scan adds it.
+constexpr int BLINK_MIN_FILE_AGE_MS = 2000;
+// Delay from a change in a watched blink directory to the rescan.
+constexpr int BLINK_RESCAN_DELAY_MS = 1500;
 const auto TEXT_START = ki18n("Start");
 const auto TEXT_STOP = ki18n("Stop");
 const auto TEXT_STOPPING = ki18n("Stopping...");
@@ -114,6 +125,184 @@ void FITSTab::clearRecentFITS()
     connect(recentImages, &QListWidget::currentRowChanged, this, &FITSTab::selectRecentFITS);
 }
 
+void FITSTab::forgetRecentFile(const QString &filename)
+{
+    if (!recentImages)
+        return;
+
+    // Removing the current row must not load another image
+    const QSignalBlocker blocker(recentImages);
+    const QList<QListWidgetItem *> items = recentImages->findItems(filename, Qt::MatchExactly);
+    for (QListWidgetItem *item : items)
+        delete item;
+}
+
+void FITSTab::initBlink(const QString &topDir, const BlinkList::ScanResult &scan)
+{
+    m_BlinkTopDir = QDir(topDir).absolutePath();
+    m_Blink.setFiles(scan.files);
+    m_BlinkLastScan.start();
+
+    if (m_BlinkWatcher == nullptr)
+    {
+        // A change in a watched directory starts one rescan a little later, so a burst of changes
+        // (a whole sequence being copied, say) causes a single scan.
+        m_BlinkWatcher = new QFileSystemWatcher(this);
+        connect(m_BlinkWatcher, &QFileSystemWatcher::directoryChanged, this, [this]()
+        {
+            if (!m_BlinkRescanTimer.isActive())
+                m_BlinkRescanTimer.start(BLINK_RESCAN_DELAY_MS);
+        });
+        m_BlinkRescanTimer.setSingleShot(true);
+        connect(&m_BlinkRescanTimer, &QTimer::timeout, this, [this]()
+        {
+            rescanBlink();
+        });
+    }
+    watchBlinkDirs(scan.dirs);
+
+    // The panel exists already when the tab is set up again; setupBlinkPanel() then does nothing
+    setupBlinkPanel();
+    refreshBlinkPanel();
+}
+
+void FITSTab::setBlinkUpto(int index)
+{
+    m_Blink.setCurrent(index);
+    selectBlinkRow();
+}
+
+bool FITSTab::rescanBlink(qint64 ifOlderThanMs)
+{
+    if (!isBlinkTab())
+        return false;
+    if (ifOlderThanMs > 0 && m_BlinkLastScan.isValid() && m_BlinkLastScan.elapsed() < ifOlderThanMs)
+        return false;
+
+    const BlinkList::ScanResult scan = BlinkList::scanDirectory(m_BlinkTopDir, BLINK_MIN_FILE_AGE_MS);
+    m_BlinkLastScan.start();
+    watchBlinkDirs(scan.dirs);
+
+    // A new image that may still be being written is added by another scan once it is old enough
+    const bool newYoungFile = std::any_of(scan.youngFiles.cbegin(), scan.youngFiles.cend(),
+                                          [this](const QString & file)
+    {
+        return !m_Blink.files().contains(file);
+    });
+    if (newYoungFile && !m_BlinkRescanTimer.isActive())
+        m_BlinkRescanTimer.start(BLINK_MIN_FILE_AGE_MS);
+
+    if (!m_Blink.update(scan))
+        return false;
+
+    refreshBlinkPanel();
+    Q_EMIT blinkListChanged();
+    return true;
+}
+
+void FITSTab::removeCurrentBlink()
+{
+    m_Blink.removeCurrent();
+    refreshBlinkPanel();
+}
+
+void FITSTab::watchBlinkDirs(const QStringList &dirs)
+{
+    if (m_BlinkWatcher == nullptr)
+        return;
+
+    const QStringList watched = m_BlinkWatcher->directories();
+    QStringList added, removed;
+    for (const QString &dir : dirs)
+    {
+        if (!watched.contains(dir))
+            added.append(dir);
+    }
+    for (const QString &dir : watched)
+    {
+        if (!dirs.contains(dir))
+            removed.append(dir);
+    }
+    if (!removed.isEmpty())
+        m_BlinkWatcher->removePaths(removed);
+    if (!added.isEmpty())
+    {
+        // Without a watch (network share, inotify limit) new images still show up: the viewer rescans
+        // before it steps to another image.
+        const QStringList failed = m_BlinkWatcher->addPaths(added);
+        if (!failed.isEmpty())
+            qCDebug(KSTARS_FITS) << "Blink: cannot watch" << failed;
+    }
+}
+
+void FITSTab::setupBlinkPanel()
+{
+    if (!fitsSplitter || m_BlinkPanel || !isBlinkTab())
+        return;
+
+    // A panel of its own right of the image, shown when the tab opens, File > Blink File List hides and shows it.
+    // Not a page of the tool box, so it can stay open next to e.g. the FITS Header.
+    m_BlinkPanel = new QWidget();
+    QVBoxLayout *layout = new QVBoxLayout(m_BlinkPanel);
+    QLabel *topDirLabel = new QLabel(m_BlinkTopDir, m_BlinkPanel);
+    topDirLabel->setWordWrap(true);
+    topDirLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(topDirLabel);
+    m_BlinkFiles = new QListWidget(m_BlinkPanel);
+    m_BlinkFiles->setObjectName(QStringLiteral("blinkFiles"));
+    layout->addWidget(m_BlinkFiles);
+    m_BlinkPanel->hide();
+    fitsSplitter->addWidget(m_BlinkPanel);
+    // Dragging the handle can't make it disappear while the menu entry says it is shown
+    fitsSplitter->setCollapsible(fitsSplitter->indexOf(m_BlinkPanel), false);
+    // When the window is resized the image takes the change, the side panels keep their width
+    fitsSplitter->setStretchFactor(fitsSplitter->indexOf(m_View.get()), 1);
+
+    connect(m_BlinkFiles, &QListWidget::currentRowChanged, this, [this](int row)
+    {
+        if (row >= 0)
+            Q_EMIT blinkFileSelected(row);
+    });
+    m_BlinkFiles->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_BlinkFiles, &QListWidget::customContextMenuRequested, this, [this](const QPoint & pos)
+    {
+        if (QListWidgetItem *item = m_BlinkFiles->itemAt(pos))
+            Q_EMIT blinkFileContextMenuRequested(m_BlinkFiles->row(item), m_BlinkFiles->viewport()->mapToGlobal(pos));
+    });
+
+    m_View->setBlinkStepKeys(true);
+    connect(m_View.get(), &FITSView::blinkStepRequested, this, &FITSTab::blinkStepRequested);
+
+    refreshBlinkPanel();
+    setBlinkFilesShown(true);
+}
+
+void FITSTab::refreshBlinkPanel()
+{
+    if (!m_BlinkFiles)
+        return;
+
+    const QSignalBlocker blocker(m_BlinkFiles);
+    m_BlinkFiles->clear();
+    const QDir topDir(m_BlinkTopDir);
+    for (const QString &file : m_Blink.files())
+    {
+        QListWidgetItem *item = new QListWidgetItem(topDir.relativeFilePath(file), m_BlinkFiles);
+        item->setToolTip(file);
+    }
+    selectBlinkRow();
+}
+
+void FITSTab::selectBlinkRow()
+{
+    if (!m_BlinkFiles || m_Blink.isEmpty())
+        return;
+
+    const QSignalBlocker blocker(m_BlinkFiles);
+    m_BlinkFiles->setCurrentRow(m_Blink.current());
+    m_BlinkFiles->scrollToItem(m_BlinkFiles->currentItem());
+}
+
 bool FITSTab::setupView(FITSMode mode, FITSScale filter)
 {
     if (m_View.isNull())
@@ -193,6 +382,9 @@ bool FITSTab::setupView(FITSMode mode, FITSScale filter)
 
         //This code allows the fitsTools to start in a closed state
         fitsSplitter->setSizes(QList<int>() << 0 << m_View->width() );
+
+        // Blink tabs (initBlink() is called before the first image is loaded) also get the Blink Files panel
+        setupBlinkPanel();
 
         vlayout->addWidget(fitsSplitter);
 
@@ -318,7 +510,17 @@ void FITSTab::processData()
         qCDebug(KSTARS_FITS) << "FITS HFR:" << imageData->getHFR();
     }
 
-    displayStats();
+    // If the selection rectangle is active, recalculate ROI statistics
+    // for the new image data and display ROI stats instead of full-image stats.
+    if (m_View->isSelectionRectShown())
+    {
+        QRect roiRect = m_View->getSelectionRegion();
+        if (roiRect.isValid())
+            imageData->makeRoiBuffer(roiRect);
+        displayStats(true);
+    }
+    else
+        displayStats();
 
     loadFITSHeader();
 
@@ -426,11 +628,53 @@ void FITSTab::copyFITS()
 
 void FITSTab::histoFITS()
 {
-    fitsTools->setCurrentIndex(1);
-    if(m_View->width() > 200)
-        fitsSplitter->setSizes(QList<int>() << 200 << m_View->width() - 200);
+    toggleToolPage(m_HistogramEditor);
+}
+
+bool FITSTab::toggleToolPage(QWidget *page)
+{
+    if (!fitsTools || !fitsSplitter || !page)
+        return false;
+
+    // Clicking the action of the page that is shown closes the panel again
+    const bool open = fitsSplitter->sizes().value(0) > 0;
+    if (open && fitsTools->currentWidget() == page)
+    {
+        QList<int> sizes = fitsSplitter->sizes();
+        const int viewIndex = fitsSplitter->indexOf(m_View.get());
+        sizes[viewIndex] += sizes[0];
+        sizes[0] = 0;
+        fitsSplitter->setSizes(sizes);
+        return false;
+    }
+
+    openToolPage(page);
+    return true;
+}
+
+void FITSTab::openToolPage(QWidget *page)
+{
+    if (!fitsTools || !fitsSplitter || !page)
+        return;
+
+    fitsTools->setCurrentWidget(page);
+
+    // Only the tool box and the image change, any other panel keeps its width
+    QList<int> sizes = fitsSplitter->sizes();
+    const int viewIndex = fitsSplitter->indexOf(m_View.get());
+    const int width = sizes.value(0) + sizes.value(viewIndex);
+    if (width > SIDE_PANEL_WIDTH)
+    {
+        sizes[0] = SIDE_PANEL_WIDTH;
+        sizes[viewIndex] = width - SIDE_PANEL_WIDTH;
+    }
     else
-        fitsSplitter->setSizes(QList<int>() << 50 << 50);
+    {
+        // Not laid out yet or very narrow: half each (the splitter scales the sizes)
+        sizes[0] = 50;
+        sizes[viewIndex] = 50;
+    }
+    fitsSplitter->setSizes(sizes);
 }
 
 void FITSTab::displayStats(bool roi)
@@ -486,12 +730,8 @@ void FITSTab::displayStats(bool roi)
 
 void FITSTab::statFITS()
 {
-    fitsTools->setCurrentIndex(0);
-    if(m_View->width() > 200)
-        fitsSplitter->setSizes(QList<int>() << 200 << m_View->width() - 200);
-    else
-        fitsSplitter->setSizes(QList<int>() << 50 << 50);
-    displayStats();
+    if (toggleToolPage(statWidget))
+        displayStats(m_View->isSelectionRectShown());
 }
 
 void FITSTab::loadFITSHeader()
@@ -636,13 +876,7 @@ void FITSTab::queriedCatalogObjects()
 {
     // Show the Catalog Objects item (unless already shown)
     if (fitsTools->currentIndex() != m_CatalogObjectItem)
-    {
-        fitsTools->setCurrentIndex(m_CatalogObjectItem);
-        if(m_View->width() > 200)
-            fitsSplitter->setSizes(QList<int>() << 200 << m_View->width() - 200);
-        else
-            fitsSplitter->setSizes(QList<int>() << 50 << 50);
-    }
+        openToolPage(m_CatalogObjectWidget);
 
     m_CatalogObjectUI.status->setText(i18n("Simbad query in progress..."));
 }
@@ -766,7 +1000,7 @@ void FITSTab::showCatObjNames(bool enabled)
 
 void FITSTab::launchSimbad(QString name)
 {
-    QUrl url = QUrl("https://simbad.u-strasbg.fr/simbad/sim-id");
+    QUrl url = CDSMirrors::simbadUrl(CDSMirrors::preferredBaseUrl(CDSMirrors::Service::Simbad), "/simbad/sim-id");
     QString ident = QString("Ident=%1").arg(name);
     ident.replace("+", "%2B");
     ident.remove(QRegularExpression("[\\[\\]]+"));
@@ -778,7 +1012,7 @@ void FITSTab::launchSimbad(QString name)
 
 void FITSTab::launchCDS(QString name)
 {
-    QUrl url = QUrl("https://cdsportal.u-strasbg.fr/");
+    QUrl url = QUrl("https://cdsportal.cds.unistra.fr/");
     QString ident = QString("target=%1").arg(name);
     ident.replace("+", "%2B");
     ident.remove(QRegularExpression("[\\[\\]]+"));
@@ -1133,9 +1367,9 @@ void FITSTab::saveSettings()
     qCDebug(KSTARS_FITS) << "Live Stacker settings saved";
 }
 
-LiveStackData FITSTab::getAllSettings()
+StackData FITSTab::getAllSettings()
 {
-    LiveStackData data;
+    StackData data;
     data.calcSNR = m_LiveStackingUI.CalcSNR->isChecked();
     if (!m_StackMultiC)
     {
@@ -1157,12 +1391,12 @@ LiveStackData FITSTab::getAllSettings()
     data.hotPixels = m_LiveStackingUI.HotPixels->isChecked();
     data.coldPixels = m_LiveStackingUI.ColdPixels->isChecked();
     data.alignMaster = m_LiveStackingUI.AlignMaster->text();
-    data.alignMethod = static_cast<LiveStackAlignMethod>(m_LiveStackingUI.AlignMethod->currentIndex());
+    data.alignMethod = static_cast<StackAlignMethod>(m_LiveStackingUI.AlignMethod->currentIndex());
     data.numInMem = m_LiveStackingUI.NumInMem->value();
-    data.downscale = static_cast<LiveStackDownscale>(m_LiveStackingUI.LSDownscale->currentIndex());
-    data.weighting = static_cast<LiveStackFrameWeighting>(m_LiveStackingUI.Weighting->currentIndex());
-    data.normalization = static_cast<LiveStackNormalization>(m_LiveStackingUI.Normalization->currentIndex());
-    data.stackingMethod = static_cast<LiveStackStackingMethod>(m_LiveStackingUI.StackingMethod->currentIndex());
+    data.downscale = static_cast<StackDownscale>(m_LiveStackingUI.LSDownscale->currentIndex());
+    data.weighting = static_cast<StackFrameWeighting>(m_LiveStackingUI.Weighting->currentIndex());
+    data.normalization = static_cast<StackNormalization>(m_LiveStackingUI.Normalization->currentIndex());
+    data.stackingMethod = static_cast<StackingMethod>(m_LiveStackingUI.StackingMethod->currentIndex());
     data.lowSigma = m_LiveStackingUI.LowSigma->value();
     data.highSigma = m_LiveStackingUI.HighSigma->value();
     data.windsorCutoff = m_LiveStackingUI.WinsorCutoff->value();
@@ -1175,9 +1409,9 @@ LiveStackData FITSTab::getAllSettings()
     return data;
 }
 
-LiveStackPPData FITSTab::getPPSettings()
+StackPPData FITSTab::getPPSettings()
 {
-    LiveStackPPData data;
+    StackPPData data;
     data.postProcess = m_LiveStackingUI.PostProcGroupBox->isChecked();
     data.gradientAmt = m_LiveStackingUI.GradientAmt->value() / 100.0;
     data.deconvAmt = m_LiveStackingUI.DeconvAmt->value();
@@ -1191,9 +1425,9 @@ LiveStackPPData FITSTab::getPPSettings()
 
 void FITSTab::stackMethodChanged(int index)
 {
-    switch (static_cast<LiveStackStackingMethod>(index))
+    switch (static_cast<StackingMethod>(index))
     {
-        case LiveStackStackingMethod::MEAN:
+        case StackingMethod::MEAN:
             m_LiveStackingUI.LowSigma->hide();
             m_LiveStackingUI.LowSigmaLabel->hide();
             m_LiveStackingUI.HighSigma->hide();
@@ -1211,7 +1445,7 @@ void FITSTab::stackMethodChanged(int index)
             m_LiveStackingUI.PSFUpdate->hide();
             m_LiveStackingUI.PSFUpdateLabel->hide();
             break;
-        case LiveStackStackingMethod::SIGMA:
+        case StackingMethod::SIGMA:
             m_LiveStackingUI.LowSigma->show();
             m_LiveStackingUI.LowSigmaLabel->show();
             m_LiveStackingUI.HighSigma->show();
@@ -1229,7 +1463,7 @@ void FITSTab::stackMethodChanged(int index)
             m_LiveStackingUI.PSFUpdate->hide();
             m_LiveStackingUI.PSFUpdateLabel->hide();
             break;
-        case LiveStackStackingMethod::WINDSOR:
+        case StackingMethod::WINDSOR:
             m_LiveStackingUI.LowSigma->show();
             m_LiveStackingUI.LowSigmaLabel->show();
             m_LiveStackingUI.HighSigma->show();
@@ -1247,7 +1481,7 @@ void FITSTab::stackMethodChanged(int index)
             m_LiveStackingUI.PSFUpdate->hide();
             m_LiveStackingUI.PSFUpdateLabel->hide();
             break;
-        case LiveStackStackingMethod::IMAGEMM:
+        case StackingMethod::IMAGEMM:
             m_LiveStackingUI.LowSigma->hide();
             m_LiveStackingUI.LowSigmaLabel->hide();
             m_LiveStackingUI.HighSigma->hide();
@@ -1313,7 +1547,7 @@ void FITSTab::launchLiveStackWebcast()
 
 void FITSTab::selectLiveStack(QLineEdit *targetEdit, const QString &title)
 {
-    QFileDialog dialog(KStars::Instance(), i18nc("@title:window", "%1", title));
+    QFileDialog dialog(this, i18nc("@title:window", "%1", title));
     dialog.setFileMode(QFileDialog::Directory);
     dialog.setDirectory(m_CurrentStackDir);
 
@@ -1536,11 +1770,35 @@ void FITSTab::typeFilterItemChanged(QTreeWidgetItem *item, int column)
 
 void FITSTab::headerFITS()
 {
-    fitsTools->setCurrentIndex(2);
-    if(m_View->width() > 200)
-        fitsSplitter->setSizes(QList<int>() << 200 << m_View->width() - 200);
-    else
-        fitsSplitter->setSizes(QList<int>() << 50 << 50);
+    toggleToolPage(fitsHeaderDialog);
+}
+
+bool FITSTab::isBlinkFilesShown() const
+{
+    return m_BlinkPanel && !m_BlinkPanel->isHidden();
+}
+
+void FITSTab::setBlinkFilesShown(bool shown)
+{
+    if (!m_BlinkPanel || !fitsSplitter || shown == isBlinkFilesShown())
+        return;
+
+    if (!shown)
+    {
+        m_BlinkPanel->hide();
+        return;
+    }
+
+    // The width for the panel comes from the image, the tool box keeps its width. Before the tab is laid out the
+    // sizes are only placeholders: the image, the only part that stretches, then gets the rest.
+    QList<int> sizes = fitsSplitter->sizes();
+    const int viewIndex = fitsSplitter->indexOf(m_View.get());
+    const int panelIndex = fitsSplitter->indexOf(m_BlinkPanel);
+    m_BlinkPanel->show();
+    sizes[panelIndex] = SIDE_PANEL_WIDTH;
+    sizes[viewIndex] = std::max(sizes.value(viewIndex) - SIDE_PANEL_WIDTH, SIDE_PANEL_WIDTH);
+    fitsSplitter->setSizes(sizes);
+    selectBlinkRow();
 }
 
 bool FITSTab::saveFile()
@@ -1561,11 +1819,11 @@ bool FITSTab::saveFile()
         QString selectedFilter;
 #ifdef Q_OS_MACOS //For some reason, the other code caused KStars to crash on MacOS
         currentURL =
-            QFileDialog::getSaveFileUrl(KStars::Instance(), i18nc("@title:window", "Save FITS"), currentDir,
+            QFileDialog::getSaveFileUrl(this, i18nc("@title:window", "Save FITS"), currentDir,
                                         "Images (*.fits *.fits.gz *.fit *.xisf *.jpg *.jpeg *.png)");
 #else
         currentURL =
-            QFileDialog::getSaveFileUrl(KStars::Instance(), i18nc("@title:window", "Save FITS"), currentDir,
+            QFileDialog::getSaveFileUrl(this, i18nc("@title:window", "Save FITS"), currentDir,
                                         "FITS (*.fits *.fits.gz *.fit);;XISF (*.xisf);;JPEG (*.jpg *.jpeg);;PNG (*.png)", &selectedFilter);
 #endif
         // if user presses cancel
@@ -1730,7 +1988,7 @@ void FITSTab::liveStack()
         m_LiveStackingUI.SubsSNR->setText("0 / 0 / 0");
         m_LiveStackingUI.ImageSNR->setText("0");
         viewer->restack(getUID());
-        LiveStackData lsd = getAllSettings();
+        StackData lsd = getAllSettings();
         m_View->loadStack(m_liveStackDir, lsd);
 
         LiveStackWebcast *LSWebcast = viewer->getLiveStackWebcast();
@@ -1742,17 +2000,17 @@ void FITSTab::liveStack()
                 << " | Dir(s): " << m_liveStackDir.join(", ")
                 << " | Calc SNR: " << (lsd.calcSNR ? "On" : "Off")
                 << " | AlignMaster: " << (lsd.alignMaster.isEmpty() ? "None" : lsd.alignMaster)
-                << " | AlignMethod: " << LiveStackAlignMethodNames.value(lsd.alignMethod)
+                << " | AlignMethod: " << StackAlignMethodNames.value(lsd.alignMethod)
                 << " | MasterDark(s): " << (lsd.masterDark.isEmpty() ? "None" :
                                             QStringList::fromVector(lsd.masterDark).join(", "))
                 << " | MasterFlat(s): " << (lsd.masterFlat.isEmpty() ? "None" :
                                             QStringList::fromVector(lsd.masterFlat).join(", "))
                 << " | Hot Pixels: " << (lsd.hotPixels ? "On" : "Off")
                 << " | Cold Pixels: " << (lsd.coldPixels ? "On" : "Off")
-                << " | Downscale: " << LiveStackDownscaleNames.value(lsd.downscale)
-                << " | Weighting: " << LiveStackFrameWeightingNames.value(lsd.weighting)
-                << " | Normalization: " << LiveStackNormalizationNames.value(lsd.normalization)
-                << " | StackMethod: " << LiveStackStackingMethodNames.value(lsd.stackingMethod)
+                << " | Downscale: " << StackDownscaleNames.value(lsd.downscale)
+                << " | Weighting: " << StackFrameWeightingNames.value(lsd.weighting)
+                << " | Normalization: " << StackNormalizationNames.value(lsd.normalization)
+                << " | StackMethod: " << StackingMethodNames.value(lsd.stackingMethod)
                 << " | Sigma(low/high): " << lsd.lowSigma << "/" << lsd.highSigma
                 << " | WindsorCutoff: " << lsd.windsorCutoff
                 << " | Iterations: " << lsd.iterations
@@ -1786,11 +2044,14 @@ void FITSTab::liveStack()
 
 // Plate solve the sub. May require 2 runs; firstly to get stars (if needed) and then to actually plate solve
 // Also, we assume that once the first sub is solved subsequent subs can be solved on just the same index and HEALPix
-// This significantly speeds up plate solving but if that solve fails... we widen the criteria and try again
-// before completely giving up on the sub
+// This significantly speeds up plate solving but if that solve fails... we widen the criteria and try again,
+// and then once more without the scale hint (as Align's blind scale pass does) before completely giving up on the sub.
+// The scale hint comes from the sub's header, which is wrong when the camera reports the wrong pixel size (e.g. a
+// binned readout mode reported as unbinned). A blind scale solve finds the real scale, and the solution stored by
+// PlateSolve (setStackSubSolution) then gives the following subs a correct hint.
 #if !defined (KSTARS_LITE)
 void FITSTab::plateSolveSub(const double ra, const double dec, const double pixScale, const int index,
-                            const int healpix, const LiveStackFrameWeighting &weighting)
+                            const int healpix, const StackFrameWeighting &weighting)
 {
     connect(m_PlateSolve.data(), &PlateSolve::subExtractorSuccess, this, [this, ra, dec, pixScale, index, healpix]
             (double medianHFR, int numStars)
@@ -1818,14 +2079,21 @@ void FITSTab::plateSolveSub(const double ra, const double dec, const double pixS
     {
         disconnect(m_PlateSolve.data(), &PlateSolve::subExtractorSuccess, nullptr, nullptr);
         disconnect(m_PlateSolve.data(), &PlateSolve::subExtractorFailed, nullptr, nullptr);
-        if (m_StackExtendedPlateSolve)
+        if (m_StackExtendedPlateSolve && m_StackBlindScalePlateSolve)
         {
-            // Failed to plate solve on extended criteria so just fail
+            // Failed to plate solve without a scale hint as well so just fail
             disconnect(m_PlateSolve.data(), &PlateSolve::subSolverSuccess, nullptr, nullptr);
             disconnect(m_PlateSolve.data(), &PlateSolve::subSolverFailed, nullptr, nullptr);
             const bool timedOut = false;
             const bool success = false;
             m_View->imageData()->solverDone(timedOut, success, m_StackMedianHFR, m_StackNumStars);
+        }
+        else if (m_StackExtendedPlateSolve)
+        {
+            // Failed on extended criteria, so the scale hint may be wrong: retry with a blind scale
+            m_StackBlindScalePlateSolve = true;
+            qCDebug(KSTARS_FITS) << "Plate solving failed with scale hint" << pixScale << "\"/px, retrying with blind scale...";
+            m_PlateSolve->plateSolveSub(m_View->imageData(), ra, dec, 0.0, -1, -1, SSolver::SOLVE);
         }
         else
         {
@@ -1848,14 +2116,15 @@ void FITSTab::plateSolveSub(const double ra, const double dec, const double pixS
 
     SSolver::ProcessType solveType;
 
-    if (weighting == LiveStackFrameWeighting::HFR)
+    if (weighting == StackFrameWeighting::HFR)
         solveType = SSolver::EXTRACT_WITH_HFR;
-    else if (weighting == LiveStackFrameWeighting::NUM_STARS)
+    else if (weighting == StackFrameWeighting::NUM_STARS)
         solveType = SSolver::EXTRACT;
     else
         solveType = SSolver::SOLVE;
 
     m_StackExtendedPlateSolve = (index == -1);
+    m_StackBlindScalePlateSolve = false;
     m_PlateSolve->plateSolveSub(m_View->imageData(), ra, dec, pixScale, index, healpix, solveType);
 }
 #endif // !KSTARS_LITE
@@ -1930,7 +2199,7 @@ void FITSTab::resetStack(const bool cancelled)
 ///////////////////////////////////////////////////////////////////////////////////////////
 ///
 ///////////////////////////////////////////////////////////////////////////////////////////
-void FITSTab::startProgrammatically(const QString &dir, const LiveStackData &params)
+void FITSTab::startProgrammatically(const QString &dir, const StackData &params)
 {
     // Update the stacking directory field in the GUI so it is visible to the user
     m_LiveStackingUI.Stack->setText(dir);

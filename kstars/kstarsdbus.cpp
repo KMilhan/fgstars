@@ -8,6 +8,7 @@
 
 #include "kstars.h"
 
+#include "auxiliary/ksutils.h"
 #include "colorscheme.h"
 #include "eyepiecefield.h"
 #include "imageexporter.h"
@@ -1071,11 +1072,39 @@ void KStars::printImage(bool usePrintDialog, bool useChartColors)
 
 void KStars::openFITS(const QUrl &imageURL)
 {
+    // From D-Bus, e.g. a script opening a series of images: the viewer doesn't take the focus each time
+    openFITS(imageURL, false);
+}
+
+void KStars::openFITS(const QUrl &imageURL, bool toFront)
+{
+#ifndef HAVE_CFITSIO
+    Q_UNUSED(imageURL);
+    Q_UNUSED(toFront);
+    qWarning() << "KStars does not support loading FITS. Please recompile KStars with FITS support.";
+#else
+    QSharedPointer<FITSViewer> fv = fitsViewerForOpenedImages(toFront);
+    fv->loadFile(imageURL);
+#endif
+}
+
+void KStars::openFITS(const QList<QUrl> &imageURLs)
+{
 #ifndef HAVE_CFITSIO
     qWarning() << "KStars does not support loading FITS. Please recompile KStars with FITS support.";
 #else
-    QSharedPointer<FITSViewer> fv = createFITSViewer();
-    fv->loadFile(imageURL);
+    QSharedPointer<FITSViewer> fv = fitsViewerForOpenedImages();
+    fv->openFiles(imageURLs);
+#endif
+}
+
+void KStars::openFITSDirectory(const QString &dirPath)
+{
+#ifndef HAVE_CFITSIO
+    qWarning() << "KStars does not support loading FITS. Please recompile KStars with FITS support.";
+#else
+    QSharedPointer<FITSViewer> fv = fitsViewerForOpenedImages();
+    fv->blinkDirectory(dirPath);
 #endif
 }
 
@@ -1205,4 +1234,9 @@ bool KStars::setToggleableActionState(const QString &actionName, const bool stat
     if (action->isChecked() != state)
         action->activate(QAction::Trigger);
     return true;
+}
+
+void KStars::setGlobalSettings(const QVariantMap &settings)
+{
+    KSUtils::setGlobalSettings(settings);
 }

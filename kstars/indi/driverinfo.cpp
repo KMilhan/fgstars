@@ -6,12 +6,15 @@
 
 #include "driverinfo.h"
 
+#include "clientmanager.h"
 #include "deviceinfo.h"
 #include "servermanager.h"
 
 #include <basedevice.h>
 
 #include <QDebug>
+
+#include <algorithm>
 
 DriverInfo::DriverInfo(const QString &inName)
 {
@@ -59,10 +62,33 @@ QSharedPointer<DriverInfo> DriverInfo::clone(bool resetClone)
     return clone;
 }
 
-DriverInfo::~DriverInfo()
+QStringList DriverInfo::missingDrivers(const QStringList &labels,
+                                       const QHash<QString, QSharedPointer<DriverInfo>> &knownDrivers,
+                                       const QList<QPair<QString, QString>> &devices)
 {
-    qDeleteAll(devices);
+    QStringList missing;
+
+    for (const auto &label : labels)
+    {
+        const auto known = knownDrivers.value(label);
+        const bool found = std::any_of(devices.cbegin(), devices.cend(), [&label, &known](const auto & device)
+        {
+            if (device.first == label)
+                return true;
+            if (known.isNull())
+                return false;
+            return (!known->getName().isEmpty() && device.first == known->getName())
+                   || (!known->getExecutable().isEmpty() && device.second == known->getExecutable());
+        });
+
+        if (!found)
+            missing << label;
+    }
+
+    return missing;
 }
+
+DriverInfo::~DriverInfo() = default;
 
 void DriverInfo::reset()
 {
@@ -106,20 +132,39 @@ void DriverInfo::setClientState(bool inState)
     Q_EMIT deviceStateChanged();
 }
 
-void DriverInfo::addDevice(DeviceInfo *idv)
+void DriverInfo::setServerManager(ServerManager *newServerManager)
+{
+    serverManager = newServerManager;
+}
+
+ServerManager * DriverInfo::getServerManager() const
+{
+    return serverManager;
+}
+
+void DriverInfo::setClientManager(ClientManager *newClientManager)
+{
+    clientManager = newClientManager;
+}
+
+ClientManager * DriverInfo::getClientManager() const
+{
+    return clientManager;
+}
+
+void DriverInfo::addDevice(const QSharedPointer<DeviceInfo> &idv)
 {
     devices.append(idv);
 }
 
-void DriverInfo::removeDevice(DeviceInfo *idv)
+void DriverInfo::removeDevice(const QSharedPointer<DeviceInfo> &idv)
 {
     devices.removeOne(idv);
-    delete (idv);
 }
 
-DeviceInfo *DriverInfo::getDevice(const QString &deviceName) const
+QSharedPointer<DeviceInfo> DriverInfo::getDevice(const QString &deviceName) const
 {
-    for (auto idv : devices)
+    for (auto &idv : devices)
     {
         if (idv->getDeviceName() == deviceName)
             return idv;

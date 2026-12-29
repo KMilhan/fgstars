@@ -207,6 +207,37 @@ class OpticalTrainManager : public QDialog, public Ui::OpticalTrain
          */
         QStringList getOpticalTrainObjectPaths() const;
 
+        /**
+         * @brief A stored train device reference that is not currently connected. May be a
+         * device that is only temporarily unavailable, or one that is gone for good - this
+         * cannot be determined from stored data alone, so it is left to the user to decide.
+         */
+        struct UnusedDevice
+        {
+            QString displayName;
+            QString subtitle;
+            QString trainName;
+            QString fieldName;
+        };
+
+        /**
+         * @brief getUnusedDevices Collect stored device references in the current profile's
+         * optical trains that match no currently-connected device.
+         */
+        QList<UnusedDevice> getUnusedDevices() const;
+
+        /**
+         * @brief removeUnusedDevice Clear a stale train field back to "--".
+         * @return True if the removal succeeded.
+         */
+        bool removeUnusedDevice(const UnusedDevice &device);
+
+        /**
+         * @brief cleanupUnusedDevices Remove all currently unused device references.
+         * @return The number of entries removed.
+         */
+        int cleanupUnusedDevices();
+
     Q_SIGNALS:
         void updated();
         void configurationRequested(bool show);
@@ -216,6 +247,8 @@ class OpticalTrainManager : public QDialog, public Ui::OpticalTrain
         QStringList getMissingDevices() const;
 
     private Q_SLOTS:
+        void refreshCleanupButtonState();
+        void openCleanupDialog();
         /**
          * @brief Update an element value in the currently selected optical train
          * @param cb combo box holding the new value

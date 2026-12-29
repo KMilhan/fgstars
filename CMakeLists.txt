@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.16.0 FATAL_ERROR)
 
 PROJECT(kstars
-        VERSION 3.8.3
+        VERSION 3.8.7
         DESCRIPTION "A capture-first astrophotography workspace"
         HOMEPAGE_URL "https://git.milhan.link/star-studio/star-studio"
         LANGUAGES CXX C)
@@ -90,6 +90,7 @@ include(ExternalProject)
 include(ProcessorCount)
 include(ECMInstallIcons)
 include(ECMAddAppIcon)
+include(ECMGenerateDBusServiceFile)
 include(KDEInstallDirs6)
 include(MacroBoolTo01)
 include(ECMQtDeclareLoggingCategory)
@@ -168,6 +169,7 @@ else()
 
     find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
         Config
+        ConfigWidgets
         Crash
         WidgetsAddons
         NewStuff
@@ -177,6 +179,13 @@ else()
         Plotting
         Notifications
     )
+
+    # KDBusService (single-instance support) is only used on Linux and macOS. On Windows,
+    # KStars::KStars() registers the org.kde.kstars service name itself.
+    if(NOT WIN32)
+        find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS DBusAddons)
+        set(HAVE_DBUSADDONS 1)
+    endif()
 endif()
 set(KFX_VERSION ${KF6_VERSION})
 
@@ -1082,9 +1091,20 @@ set_package_properties(StellarSolver PROPERTIES DESCRIPTION "Internal astrometri
 find_package(Xplanet)
 set_package_properties(Xplanet PROPERTIES DESCRIPTION "Renders an image of all the major planets and most satellites" URL "http://xplanet.sourceforge.net" TYPE RUNTIME PURPOSE "Gives KStars support for xplanet.")
 
-# Qt6 Data Visualization
-find_package(Qt6DataVisualization)
-MACRO_BOOL_TO_01(Qt6DataVisualization_FOUND HAVE_DATAVISUALIZATION)
+# Qt Graphs (successor to the deprecated Qt Data Visualization module)
+find_package(Qt6Graphs)
+find_package(Qt6GraphsWidgets)
+set_package_properties(Qt6Graphs PROPERTIES
+    DESCRIPTION "Qt Graphs 3D module (successor to the deprecated Qt Data Visualization)"
+    URL "https://doc.qt.io/qt-6/qtgraphs-index.html"
+    TYPE OPTIONAL
+    PURPOSE "Enables the Ekos Aberration Inspector and the FITS Viewer 3D star profile viewer.")
+if (Qt6Graphs_FOUND AND Qt6GraphsWidgets_FOUND)
+    set(HAVE_QTGRAPHS 1)
+else()
+    set(HAVE_QTGRAPHS 0)
+    message(STATUS "Qt6Graphs/Qt6GraphsWidgets not found - Aberration Inspector and 3D star profile viewer will be disabled.")
+endif()
 
 # LibXISF
 option(KSTARS_USE_VENDORED_LIBXISF
@@ -1311,7 +1331,13 @@ if(KSTARS_USE_VENDORED_OPENCV AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/opencv
     set(WITH_TIFF ${KSTARS_PREVIOUS_OPENCV_WITH_TIFF} CACHE BOOL "Build OpenCV TIFF support" FORCE)
     set(WITH_WEBP ${KSTARS_PREVIOUS_OPENCV_WITH_WEBP} CACHE BOOL "Build OpenCV WebP support" FORCE)
 else()
-    find_package(OpenCV 4.6.0 REQUIRED COMPONENTS core imgcodecs calib3d photo)
+    find_package(OpenCV 5 QUIET COMPONENTS core imgcodecs calib photo)
+    if(NOT OpenCV_FOUND)
+        find_package(OpenCV 4.6.0...<5.0 QUIET COMPONENTS core imgcodecs calib3d photo)
+    endif()
+    if(NOT OpenCV_FOUND)
+        message(FATAL_ERROR "OpenCV >= 4.6.0 (4.x or 5.x) is required but was not found.")
+    endif()
 endif()
 set_package_properties(OpenCV PROPERTIES DESCRIPTION "OpenCV library" URL "https://opencv.org" TYPE REQUIRED PURPOSE "Standard library of image processing functions.")
 include_directories(SYSTEM ${OpenCV_INCLUDE_DIRS})

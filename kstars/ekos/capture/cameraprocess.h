@@ -7,11 +7,15 @@
 #pragma once
 
 #include "camerastate.h"
+#include "flatbrightnesscalibration.h"
+#include "flatbrightnesswait.h"
+#include "flatcalibrationmethod.h"
 #include "sequencejob.h"
 
 #include "indiapi.h"
 
 #include <QObject>
+#include <QTimer>
 
 class FITSViewer;
 
@@ -20,6 +24,7 @@ namespace Ekos
 
 class CaptureDeviceAdaptor;
 class DarkProcessor;
+class StreamTracker;
 
 /**
  * @class CameraProcess
@@ -132,6 +137,28 @@ class CameraProcess : public QObject
 
 
         CameraProcess(QSharedPointer < CameraState > newModuleState, QSharedPointer < CaptureDeviceAdaptor > newDeviceAdaptor);
+
+        /**
+         * @brief captureTimeoutMS Time to wait for a capture before the capture timeout handling starts.
+         * @param exposure exposure time in seconds of a single frame
+         * @param frameCount number of frames of a video recording
+         * @param isVideo true for a video recording, which records all its frames in one go
+         * @return timeout in milliseconds, CAPTURE_TIMEOUT_THRESHOLD after the expected end of the capture
+         */
+        static int captureTimeoutMS(double exposure, int frameCount, bool isVideo);
+
+        /**
+         * @brief isFrameExpected Check whether a frame that arrives in the given capture state can belong to
+         * an exposure that capture has started. A single exposure delivers one frame while capturing (or while
+         * a pause is planned). Once that frame has been received, no further frame is expected until the next
+         * exposure starts, so a frame arriving then is a duplicate, e.g. from a second INDI client connected to
+         * the same server.
+         * @param state current capture state
+         * @param freeRunning true if the camera exposes on its own (fast exposure or framing), so frames may arrive
+         * in any state
+         * @return true if the frame should be processed
+         */
+        static bool isFrameExpected(CaptureState state, bool freeRunning);
 
         // ////////////////////////////////////////////////////////////////////
         // handle connectivity to modules and devices
@@ -251,8 +278,10 @@ class CameraProcess : public QObject
          * @brief stopCapturing Stopping the entire capturing state
          * (envelope for aborting, suspending, pausing, ...)
          * @param targetState state capturing should be having afterwards
+         * @param continueSequence true if the sequence continues right away with its next job,
+         * which leaves the calibration light as it is
          */
-        void stopCapturing(CaptureState targetState);
+        void stopCapturing(CaptureState targetState, bool continueSequence = false);
 
         /**
          * @brief pauseCapturing Pauses capturing as soon as the current
@@ -572,6 +601,95 @@ class CameraProcess : public QObject
         double calculateFlatExpTime(double currentADU);
 
         /**
+         * @brief checkFlatCalibrationBrightness reach the target ADU by adjusting the
+         * brightness of the light box while the camera exposure stays exactly as the
+         * user configured it.
+         *
+         * Only the generic light box interface is used: the brightness range, the
+         * current brightness and the request itself all go through
+         * {@see ISD::LightBox}. How the device achieves a requested brightness is the
+         * responsibility of its INDI driver alone.
+         * @param currentADU ADU of the last captured frame
+         * @param saturated true if the last frame is saturated
+         * @return false iff calibration has not been reached yet
+         */
+        bool checkFlatCalibrationBrightness(double currentADU, bool saturated);
+
+        /**
+         * @brief fallBackToExposureCalibration continue the calibration of the active job
+         * by adjusting the exposure, after the brightness range of the light box turned out
+         * not to reach the target ADU. The light box keeps the brightness that came closest
+         * to the target.
+         * @param currentBrightness brightness of the frame that was just measured
+         * @param currentADU ADU of that frame
+         * @param saturated true if that frame is saturated
+         * @return false, since the calibration has not been reached yet
+         */
+        bool fallBackToExposureCalibration(int currentBrightness, double currentADU, bool saturated);
+
+        /**
+         * @brief restoreFlatBrightness set the light box back to the brightness it had when
+         * the flat calibration of the job started, if the calibration changed it. A brightness
+         * that would switch the light off is not restored, @see FlatCalibrationMethod::restoreBrightness().
+         */
+        void restoreFlatBrightness();
+
+        /**
+         * @brief stopAtExposureLimit abort the flat calibration if the frame was taken at an
+         * exposure limit of the camera and the next exposure lies beyond it, since clamping
+         * it would repeat the same frame forever. Sky flats go on, the sky keeps changing.
+         * @param nextExposure exposure the calibration asks for next, before clamping
+         * @param minExposure shortest exposure the camera accepts
+         * @param maxExposure longest exposure the camera accepts
+         * @return true if the calibration has been aborted
+         */
+        bool stopAtExposureLimit(double nextExposure, double minExposure, double maxExposure);
+
+        /**
+         * @brief flatTargetADU target ADU of the active flat job: the target of the job, or
+         * the automatic target if the job's target is 0 (Auto), -1 until that is known.
+         */
+        double flatTargetADU();
+
+        /**
+         * @brief flatTargetTolerance accepted deviation from @see flatTargetADU().
+         */
+        double flatTargetTolerance();
+
+        /**
+         * @brief completeFlatCalibration mark the calibration of the active job as
+         * completed and prepare the capturing of the sequence itself.
+         */
+        void completeFlatCalibration(double currentADU);
+
+        /**
+         * @brief beginFlatBrightnessWait start waiting for the light source before the next
+         * calibration frame.
+         * @param requested true after a new brightness was sent to the light box, which then
+         * has to confirm it before the settle time starts. False before the first calibration
+         * frame of a job, when nothing was sent.
+         */
+        void beginFlatBrightnessWait(bool requested);
+
+        /**
+         * @brief armFlatBrightnessWait (re)start the timer for the next deadline of the wait.
+         */
+        void armFlatBrightnessWait();
+
+        /**
+         * @brief flatBrightnessUpdated the light box reported a brightness update.
+         * @param value brightness value reported by the device
+         * @param propertyState state of the brightness property
+         */
+        void flatBrightnessUpdated(uint16_t value, IPState propertyState);
+
+        /**
+         * @brief handleFlatBrightnessWait act on the outcome of the wait: keep waiting,
+         * capture the next calibration frame, or stop the capture.
+         */
+        void handleFlatBrightnessWait(FlatBrightnessWait::Result result);
+
+        /**
          * @brief clearFlatCache Clear the measured values for flat calibrations
          */
         void clearFlatCache();
@@ -735,23 +853,57 @@ class CameraProcess : public QObject
         void driverTimedout(const QString &deviceName);
         // new log text for the module log window
         void newLog(const QString &text);
+        // stream tracking state, see StreamTracker::stateName()
+        void newStreamTrackingState(const QString &state);
 
 
     private:
+        /**
+         * @brief updateStreamTracker Hand the current camera, mount and guider to the stream tracker.
+         */
+        void updateStreamTracker();
+
         QSharedPointer < CameraState > m_State;
         QSharedPointer < CaptureDeviceAdaptor > m_DeviceAdaptor;
         QPointer < DarkProcessor > m_DarkProcessor;
+        QPointer < StreamTracker > m_StreamTracker;
         QSharedPointer < FITSViewer > m_FITSViewerWindow;
         QSharedPointer < StreamWG > m_VideoWindow;
         FitsvViewerTabIDs m_fitsvViewerTabIDs = {-1, -1, -1, -1, -1};
         QElapsedTimer m_CaptureOperationsTimer;
+        // capturing has been refused after a failed meridian flip, and this has been logged
+        bool m_flipFailureLogged { false };
 
         // Pre-/post capture script process
         QProcess m_CaptureScript;
+        // The running pre-capture script was started while preparing the job, not before its next frame
+        bool m_PreCaptureScriptPreparesJob { false };
         QString m_Scope;
         // Flat field automation
         QVector < double > ExpRaw, ADURaw;
         ADUAlgorithm targetADUAlgorithm { ADU_LEAST_SQUARES };
+        // Flat field automation by light box brightness (fixed camera exposure)
+        FlatBrightnessCalibration m_FlatBrightnessCalibration;
+        // Waits for the light box to confirm a brightness and for the light to settle
+        FlatBrightnessWait m_FlatBrightnessWait;
+        QTimer m_FlatBrightnessWaitTimer;
+        QElapsedTimer m_FlatBrightnessClock;
+        // Brightness that has been requested from the light box, -1 if none is pending
+        int m_RequestedBrightness { -1 };
+        // Whether the flat calibration of the active job adjusts the brightness or the exposure
+        FlatCalibrationMethod::Method m_FlatMethod { FlatCalibrationMethod::METHOD_EXPOSURE };
+        // Light box brightness when the flat calibration of the job started, -1 if unknown
+        int m_FlatStartBrightness { -1 };
+        // Light box brightness when the wait before the current calibration frame ended, -1 if unknown
+        int m_FlatFrameBrightness { -1 };
+        // Calibration frames taken again in a row because the brightness changed during the frame
+        int m_FlatBrightnessRetakes { 0 };
+        // Exposure of the sequence after falling back from brightness control, -1 otherwise
+        double m_FlatSequenceExposure { -1 };
+        // Target ADU derived from the frame when the job's target is Auto, -1 until known
+        double m_FlatAutoTargetADU { -1 };
+        // Stops an exposure calibration whose ADU no longer follows the exposure
+        FlatCalibrationMethod::StallDetector m_FlatStallDetector;
 
 
         /**
@@ -828,5 +980,13 @@ class CameraProcess : public QObject
          * Check capture operations timeout
          */
         void checkCaptureOperationsTimeout(const std::function < void() > &slot);
+
+        /**
+         * @brief rejectUnexpectedFrame Ignore a received image if no exposure is running for it
+         * (@see isFrameExpected()). A rejected image is reported with processingFITSfinished(false).
+         * @param blobInfo description of the image for the log
+         * @return true if the image has been rejected
+         */
+        bool rejectUnexpectedFrame(const QString &blobInfo);
 };
 } // Ekos namespace

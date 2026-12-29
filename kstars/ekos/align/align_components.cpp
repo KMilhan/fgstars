@@ -45,7 +45,7 @@ void Align::setupPushToAssistant()
     PushToAssistant::Instance()->enableSolving(true);
     connect(this, &Align::newStatus, PushToAssistant::Instance(), &PushToAssistant::setAlignState);
     connect(this, &Align::newSolution, PushToAssistant::Instance(), &PushToAssistant::updateSolution);
-    connect(PushToAssistant::Instance(), &PushToAssistant::captureAndSolve, [this](bool initialCall)
+    connect(PushToAssistant::Instance(), &PushToAssistant::captureAndSolve, this, [this](bool initialCall)
     {
         setSolverAction(GOTO_SYNC);
         captureAndSolve(initialCall);
@@ -70,7 +70,7 @@ void Align::setupManualRotator()
         m_TargetPositionAngle = std::numeric_limits<double>::quiet_NaN();
         // If in progress stop it
         if (state > ALIGN_COMPLETE)
-            stop(ALIGN_IDLE);
+            stop(ALIGN_ABORTED);
     });
 }
 
@@ -128,7 +128,7 @@ void Align::processPAHStage(int stage)
         case PAA::PAH_THIRD_CAPTURE:
             if (alignSettlingTime->value() >= DELAY_THRESHOLD_NOTIFY)
                 Q_EMIT newLog(i18n("Settling..."));
-            m_CaptureTimer.start(alignSettlingTime->value());
+            scheduleCaptureAndSolve(alignSettlingTime->value());
             break;
 
         default:

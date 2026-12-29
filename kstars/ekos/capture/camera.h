@@ -17,6 +17,8 @@
 #include "../ekos.h"
 
 #include <ekos_capture_debug.h>
+#include <QPointer>
+#include <optional>
 #include <QString>
 
 // Logging macros, accessible by all camera_*.cpp files including this header
@@ -366,11 +368,6 @@ class Camera : public QWidget, public Ui::Camera
          */
         double currentAperture();
 
-        void setForceTemperature(bool enabled)
-        {
-            cameraTemperatureS->setChecked(enabled);
-        }
-
         // Propagate meridian flip state changes to the UI
         void updateMeridianFlipStage(MeridianFlipState::MFStage stage);
 
@@ -402,6 +399,21 @@ class Camera : public QWidget, public Ui::Camera
          * used after startup, it will have set more recent remembered values.
          */
         void onStandAloneShow(QShowEvent* event);
+
+        /**
+         * @brief Set up the target temperature spinbox from the camera limits remembered
+         * for the stand-alone editor.
+         *
+         * syncCameraInfo() does this from the live device, but the stand-alone editor has no
+         * camera attached, so it has to establish the "--" special value (no target temperature)
+         * itself. Without it TemperatureSpinSpecialValue keeps its INVALID_VALUE initializer and
+         * never matches the spinbox, so a field showing "--" would still be stored as a target
+         * temperature equal to @p min.
+         *
+         * @param min lowest temperature the camera accepts
+         * @param max highest temperature the camera accepts
+         */
+        void setStandAloneTemperatureRange(double min, double max);
 
         bool m_standAlone {false};
         void setStandAloneGain(double value);
@@ -467,10 +479,11 @@ class Camera : public QWidget, public Ui::Camera
         void newFilterStatus(FilterState state);
         void trainChanged();
         void newLog(const QString &text);
+        void newStreamTrackingState(const QString &state);
 
         // Signals for the Analyze tab.
-        void captureStarting(double exposureSeconds, const QString &filter);
-        void captureAborted(double exposureSeconds);
+        void captureStarting(double exposureSeconds, const QString &filter, const QString &trainname);
+        void captureAborted(double exposureSeconds, const QString &trainname);
 
         // communication with other modules
         void checkFocus(double, const QString &trainname);
@@ -847,8 +860,19 @@ class Camera : public QWidget, public Ui::Camera
         QSharedPointer<CameraProcess> m_cameraProcess;
         QSharedPointer<CameraState> m_cameraState;
 
+        // Camera whose device signals (cooler, property updates, ...) are currently
+        // connected in refreshCameraSettings(), so they can be disconnected when the
+        // active camera changes (e.g. optical train reselection in a multi-camera setup).
+        // QPointer so this safely clears itself if the device is destroyed elsewhere
+        // (e.g. removeDevice()) without going through another refreshCameraSettings() call.
+        QPointer<ISD::Camera> m_lastConnectedCamera;
+
         // Controls
         double GainSpinSpecialValue { INVALID_VALUE };
         double OffsetSpinSpecialValue { INVALID_VALUE };
+        double TemperatureSpinSpecialValue { INVALID_VALUE };
+        // Saved gain and offset that arrived before the camera's ranges were known, applied by syncCameraInfo()
+        std::optional<double> m_PendingGainSetting;
+        std::optional<double> m_PendingOffsetSetting;
 };
 } // namespace Ekos

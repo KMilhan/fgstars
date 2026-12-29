@@ -15,6 +15,7 @@
 #include "schedulertypes.h"
 #include "ekos/capture/capturetypes.h"
 #include <QDateTime>
+#include <QTimer>
 #include <QUrl>
 
 class SchedulerJob;
@@ -137,6 +138,11 @@ class SchedulerModuleState : public QObject
             return m_currentPosition;
         }
         void setCurrentPosition(int newCurrentPosition);
+        void emitCurrentPosition();
+        /**
+         * @brief flushCurrentPosition Emit a pending (debounced) position change immediately, if any.
+         */
+        void flushCurrentPosition();
 
         void setStartupState(StartupState state);
 
@@ -430,6 +436,19 @@ class SchedulerModuleState : public QObject
         }
         bool increaseCaptureFailureCount();
 
+        /**
+         * @brief Set when an interrupted capture has to resume its sequence instead of loading it again,
+         * e.g. while guiding is restarted after it aborted the capture. Cleared when a job run ends.
+         */
+        bool captureRestartPending() const
+        {
+            return m_captureRestartPending;
+        }
+        void setCaptureRestartPending(bool value)
+        {
+            m_captureRestartPending = value;
+        }
+
         uint8_t focusFailureCount(const QString &trainname) const
         {
             return m_focusFailureCount[trainname];
@@ -475,6 +494,20 @@ class SchedulerModuleState : public QObject
         }
         bool increaseAlignFailureCount();
 
+        uint8_t slewFailureCount() const
+        {
+            return m_slewFailureCount;
+        }
+        void resetSlewFailureCount()
+        {
+            m_slewFailureCount = 0;
+        }
+        /**
+         * @brief increaseSlewFailureCount Count a slew that was restarted because the mount was found not slewing
+         * @return true if the slew may be restarted again
+         */
+        bool increaseSlewFailureCount();
+
         int restartGuidingInterval() const
         {
             return m_restartGuidingInterval;
@@ -510,6 +543,23 @@ class SchedulerModuleState : public QObject
         void cancelGuidingTimer();
         bool isGuidingTimerActive();
         void startGuidingTimer(int milliseconds);
+
+        /**
+         * @brief startGuidingStageTimer Records the wall-clock time when the guiding stage
+         * was first entered for the current target. Unlike the restart timer, this is NOT
+         * reset on retries — it tracks total elapsed time in the guiding phase.
+         */
+        void startGuidingStageTimer();
+        /**
+         * @brief resetGuidingStageTimer Clears the guiding stage timer (called when moving
+         * to next job or when guiding succeeds and capture starts).
+         */
+        void resetGuidingStageTimer();
+        /**
+         * @brief guidingStageTotalMsec Returns milliseconds since the guiding stage was
+         * first entered for this target. Returns 0 if timer not started.
+         */
+        qint64 guidingStageTotalMsec() const;
 
         /** @brief Setter used in testing to fix the local time. Otherwise getter gets from KStars instance. */
         /** @{ */
@@ -734,6 +784,7 @@ class SchedulerModuleState : public QObject
         // current position on the job list - necessary if there is no line selected in the
         // UI, for example after deleting a row.
         int m_currentPosition { -1 };
+        QTimer m_currentPositionDebouncer;
         // Pre-shutdown script URL (before Ekos/INDI stop)
         QUrl m_preShutdownScriptURL;
         // Post-shutdown script URL (after Ekos/INDI stopped)
@@ -800,12 +851,16 @@ class SchedulerModuleState : public QObject
         uint16_t m_captureBatch { 0 };
         // Keep track of Ekos capture module failures
         uint8_t m_captureFailureCount { 0 };
+        // An interrupted capture resumes its sequence when it is started again
+        bool m_captureRestartPending { false };
         // Keep track of Ekos focus module failures
         QMap <QString, uint8_t> m_focusFailureCount;
         // Keep track of Ekos guide module failures
         uint8_t m_guideFailureCount { 0 };
         // Keep track of Ekos align module failures
         uint8_t m_alignFailureCount { 0 };
+        // Keep track of slews restarted because the mount was found not slewing
+        uint8_t m_slewFailureCount { 0 };
         // frames count for all signatures
         CapturedFramesMap m_CapturedFramesCount;
 
@@ -850,6 +905,11 @@ class SchedulerModuleState : public QObject
         // Delay for restarting the guider
         int m_restartGuidingInterval { -1 };
         KStarsDateTime m_restartGuidingTime;
+        // Wall-clock timestamp for when guiding was first attempted on the current target.
+        // Unlike currentOperationTime (which resets on each retry), this tracks the absolute
+        // start to detect infinite guide-retry loops (e.g. PHD2 calibration timeout cycles).
+        KStarsDateTime m_guidingStageStartTime;
+        bool m_guidingStageStarted { false };
         // Used in testing, instead of KStars::Instance() resources
         static KStarsDateTime *storedLocalTime;
         // The various preemptiveShutdown states are controlled by this one variable.

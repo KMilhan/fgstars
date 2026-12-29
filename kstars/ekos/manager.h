@@ -37,6 +37,11 @@ class Message;
 class Media;
 }
 
+namespace MCP
+{
+class Server;
+}
+
 class DriverInfo;
 class ProfileInfo;
 class KPageWidgetItem;
@@ -67,6 +72,7 @@ namespace Ekos
 
 class Analyze;
 class Capture;
+class DiagnosisManager;
 class Scheduler;
 class Focus;
 class FocusModule;
@@ -85,6 +91,8 @@ class Manager : public QDialog, public Ui::Manager
         Q_SCRIPTABLE Q_PROPERTY(Ekos::CommunicationStatus ekosStatus READ ekosStatus NOTIFY ekosStatusChanged)
         Q_SCRIPTABLE Q_PROPERTY(Ekos::CommunicationStatus settleStatus READ settleStatus NOTIFY settleStatusChanged)
         Q_SCRIPTABLE Q_PROPERTY(bool ekosLiveStatus READ ekosLiveStatus NOTIFY ekosLiveStatusChanged)
+        Q_SCRIPTABLE Q_PROPERTY(bool ekosLiveOnlineStatus READ ekosLiveOnlineStatus NOTIFY ekosLiveOnlineStatusChanged)
+        Q_SCRIPTABLE Q_PROPERTY(bool ekosLiveOfflineStatus READ ekosLiveOfflineStatus NOTIFY ekosLiveOfflineStatusChanged)
         Q_SCRIPTABLE Q_PROPERTY(Ekos::ExtensionState extensionStatus READ extensionStatus NOTIFY extensionStatusChanged)
         Q_SCRIPTABLE Q_PROPERTY(QStringList logText READ logText NOTIFY newLog)
 
@@ -102,6 +110,11 @@ class Manager : public QDialog, public Ui::Manager
         };
     public:
         static Manager *Instance();
+        /** @return true if the Ekos Manager exists, without creating it as Instance() would. */
+        static bool hasInstance()
+        {
+            return _Manager != nullptr;
+        }
         static void release();
 
         // No OP
@@ -112,8 +125,13 @@ class Manager : public QDialog, public Ui::Manager
         {
             ekosOptionsWidget = ops;
             opsEkos = opsEkosPtr;
+            updateMCPStatusLabel();
         }
         void addObjectToScheduler(SkyObject *object);
+
+        MCP::Server *mcpServer() const;
+        void ensureMCPServer();
+        void updateMCPStatusLabel();
 
         Scheduler *schedulerModule()
         {
@@ -130,6 +148,12 @@ class Manager : public QDialog, public Ui::Manager
         Mount *mountModule()
         {
             return mountProcess.get();
+        }
+
+        /** The failure diagnoses of the Ekos modules. Never null. */
+        DiagnosisManager *diagnosisManager() const
+        {
+            return m_DiagnosisManager.get();
         }
         FocusModule *focusModule()
         {
@@ -148,6 +172,10 @@ class Manager : public QDialog, public Ui::Manager
         void createFilterManager(ISD::FilterWheel *device);
         bool getFilterManager(const QString &name, QSharedPointer<FilterManager> &fm);
         bool getFilterManager(QSharedPointer<FilterManager> &fm);
+        const QMap<QString, QSharedPointer<FilterManager>> &filterManagers() const
+        {
+            return m_FilterManagers;
+        }
 
         // Rotator Control
         void createRotatorController(ISD::Rotator *device);
@@ -359,6 +387,20 @@ class Manager : public QDialog, public Ui::Manager
 
         /**
          * DBUS interface function.
+         * @return True if the ONLINE (ekoslive.com) server is connected, false otherwise.
+         * Unlike ekosLiveStatus(), this is not affected by the offline server state, so callers
+         * can distinguish which EkosLive server is actually down.
+         */
+        Q_SCRIPTABLE bool ekosLiveOnlineStatus();
+
+        /**
+         * DBUS interface function.
+         * @return True if the OFFLINE (local) EkosLive server is connected, false otherwise.
+         */
+        Q_SCRIPTABLE bool ekosLiveOfflineStatus();
+
+        /**
+         * DBUS interface function.
          * @return Settle status (0 EXTENSION_START_REQUESTED, 1 EXTENSION_STARTED, 2 EXTENSION_STOP_REQUESTED, 3 EXTENSION_STOPPED)
          */
         Q_SCRIPTABLE Ekos::ExtensionState extensionStatus()
@@ -387,9 +429,48 @@ class Manager : public QDialog, public Ui::Manager
         Q_SCRIPTABLE void setEkosLiveUser(const QString &username, const QString &password);
 
         /**
+         * @brief reloadEkosLiveCredentials Re-read device_secret / enrollment_token from disk and
+         * re-authenticate only the EkosLive servers that are currently disconnected.
+         * Call this after the StellarMate App writes a freshly-issued enrollment token so a running
+         * KStars picks it up immediately, without a restart and without dropping healthy connections.
+         */
+        Q_SCRIPTABLE void reloadEkosLiveCredentials();
+
+        /**
          * @brief acceptPortSelection Accept current port selection settings in the Selector Dialog
          */
         Q_SCRIPTABLE void acceptPortSelection();
+
+        /**
+         * DBUS interface function.
+         * The cached failure diagnoses of a module.
+         * @param module module key, e.g. "align". Empty for all modules.
+         * @return JSON array of diagnosis reports, as sent to EkosLive clients in ekos_diagnosis.
+         */
+        Q_SCRIPTABLE QString diagnosis(const QString &module);
+
+        /**
+         * DBUS interface function.
+         * Check the setup of a module when nothing failed. A failure report of the module is returned instead.
+         * @param module module key, e.g. "align"
+         * @return JSON array of diagnosis reports, as sent to EkosLive clients in ekos_diagnosis.
+         */
+        Q_SCRIPTABLE QString diagnosisCheckup(const QString &module);
+
+        /**
+         * DBUS interface function.
+         * Apply an auto item of a cached diagnosis. Progress is reported by the diagnosisUpdated signal.
+         * @return true if the item was applied or started, false if it was refused or failed.
+         */
+        Q_SCRIPTABLE bool applyDiagnosisItem(const QString &diagnosisId, const QString &itemId);
+
+        /**
+         * DBUS interface function.
+         * Mark an item of a cached diagnosis.
+         * @param action "done", "dismiss", "dismiss_forever" or "revert"
+         * @return true unless the request was refused.
+         */
+        Q_SCRIPTABLE bool markDiagnosisItem(const QString &diagnosisId, const QString &itemId, const QString &action);
 
     Q_SIGNALS:
         // Have to use full Ekos::CommunicationStatus for DBus signal to work
@@ -397,17 +478,25 @@ class Manager : public QDialog, public Ui::Manager
         void indiStatusChanged(Ekos::CommunicationStatus status);
         void settleStatusChanged(Ekos::CommunicationStatus status);
         void ekosLiveStatusChanged(bool status);
+        void ekosLiveOnlineStatusChanged(bool status);
+        void ekosLiveOfflineStatusChanged(bool status);
         void extensionStatusChanged(bool = true);
 
         void newLog(const QString &text);
         void newModule(const QString &name);
         void newDevice(const QString &name, int interface);
 
+        /** A module failed and its diagnosis is ready. json is the report, as in ekos_diagnosis. */
+        void newDiagnosis(const QString &module, const QString &json);
+        /** Progress of a diagnosis item, as in ekos_diagnosis_update. */
+        void diagnosisUpdated(const QString &json);
+
     protected:
         void closeEvent(QCloseEvent *event) override;
         void hideEvent(QHideEvent *) override;
         void showEvent(QShowEvent *) override;
         void resizeEvent(QResizeEvent *) override;
+        void keyPressEvent(QKeyEvent *event) override;
 
     public Q_SLOTS:
 
@@ -559,6 +648,11 @@ class Manager : public QDialog, public Ui::Manager
         void loadDrivers();
         void loadProfiles();
         /**
+         * @brief updateProfileButtons Enable editing and deleting the selected profile, except for the built-in
+         *        Simulators profile.
+         */
+        void updateProfileButtons();
+        /**
          * @brief syncProfilesFromWebManager Fetch all profiles from the INDI Web Manager and import
          *        any that do not already exist in the local KStars database. Profiles that exist in
          *        KStars (matched by name) are never overwritten — KStars takes precedence.
@@ -572,6 +666,19 @@ class Manager : public QDialog, public Ui::Manager
          * @return True if all INDI devices are connected and ready.
          */
         bool isINDIReady();
+
+        /**
+         * @brief updateConnectionControls Derive the enabled state of the Connect/Disconnect buttons
+         *        and the extension controls from the actual connection state of the profile's devices.
+         *
+         * This is the single writer for those controls. It is idempotent, so it may be called from
+         * any point where either the Ekos status or a device's connection state may have changed,
+         * without the callers needing to know how many devices are still to arrive. In particular a
+         * remote INDI server may publish more devices than the profile lists drivers (a single driver
+         * binary can serve several devices), so the number of devices still expected is not a usable
+         * basis for the button states.
+         */
+        void updateConnectionControls();
 
         // Connect Signals/Slots of Ekos modules
         void connectModules();
@@ -587,6 +694,16 @@ class Manager : public QDialog, public Ui::Manager
         }
         // Port Selector Save profile when connect all is pressed
         void setPortSelectionComplete();
+        // True while the port selector holds back module creation: it is enabled in the profile,
+        // it exists for this session, and it was neither accepted nor closed yet.
+        bool isPortSelectionPending() const;
+        // Create modules for, and bind, every connected and ready device that has none yet,
+        // unless the port selector is pending or devices are still expected. trigger is the
+        // device that just became ready, if any, and is bound even when no module is created.
+        void syncReadyDevices(ISD::GenericDevice *trigger);
+        // Run syncReadyDevices() if a connected and ready device has no modules yet, which happens
+        // when it became ready while the port selector was pending.
+        void syncPendingReadyDevices();
         // Check if the driver binary must be one only to avoid duplicate instances
         // Some driver binaries support multiple devices per binary
         // so we only need to start a single instance to handle them all.
@@ -601,6 +718,9 @@ class Manager : public QDialog, public Ui::Manager
         // All managed drivers
         QList<QSharedPointer<DriverInfo >> managedDrivers;
 
+        // Declared before the modules so it is destroyed after them
+        std::unique_ptr<DiagnosisManager> m_DiagnosisManager;
+
         // Smart pointers for the various Ekos Modules
         std::unique_ptr<Capture> captureProcess;
         std::unique_ptr<FocusModule> focusProcess;
@@ -611,6 +731,7 @@ class Manager : public QDialog, public Ui::Manager
         std::unique_ptr<Scheduler> schedulerProcess;
         std::unique_ptr<Observatory> observatoryProcess;
         std::unique_ptr<EkosLive::Client> ekosLiveClient;
+        std::unique_ptr<MCP::Server> m_MCPServer;
 
         bool m_LocalMode { true };
         bool m_isStarted { false };
@@ -651,6 +772,8 @@ class Manager : public QDialog, public Ui::Manager
         // Port Selector
         std::unique_ptr<Selector::Dialog> m_PortSelector;
         QTimer m_PortSelectorTimer;
+        // The port selector was closed without Connect All during this session.
+        bool m_PortSelectionDismissed { false };
 
         QMap<QString, QSharedPointer<FilterManager >> m_FilterManagers;
         QMap<QString, QSharedPointer<RotatorSettings >> m_RotatorControllers;

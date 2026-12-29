@@ -36,8 +36,6 @@ class SequenceJob : public QObject
         typedef enum
         {
             // Bool
-            SJ_EnforceTemperature,
-            // Bool
             // SJ_EnforceStartGuiderDrift, // no specific option
             // Bool
             SJ_GuiderActive,
@@ -94,7 +92,9 @@ class SequenceJob : public QObject
             // Bool
             SJ_DitherPerJobEnabled,
             // Bool
-            SJ_SkyFlat
+            SJ_SkyFlat,
+            // Int (0 = 8-bit, 1 = 16-bit) — stream depth for video sequences
+            SJ_StreamDepth
         } PropertyID;
 
         typedef enum
@@ -377,6 +377,10 @@ class SequenceJob : public QObject
             state->autoFocusReady = value;
         }
 
+        const QString  &getOpticalTrain() const
+        {
+            return state->m_CameraState->opticalTrain();
+        }
         // ////////////////////////////////////////////////////////////////////////////
         // Facade to devices
         // ////////////////////////////////////////////////////////////////////////////

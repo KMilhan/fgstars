@@ -19,6 +19,7 @@
 #include "ekos/auxiliary/opticaltrainmanager.h"
 #include "ekos/auxiliary/opticaltrainsettings.h"
 #include "ekos/auxiliary/profilesettings.h"
+#include "ekos/auxiliary/rotatorutils.h"
 #include "ekos/auxiliary/stellarsolverprofileeditor.h"
 #include "ekos/manager.h"
 #include "indi/indirotator.h"
@@ -34,6 +35,15 @@ namespace Ekos
 
 void Align::slotMountModel()
 {
+    ensureMountModelCreated();
+
+    m_MountModel->show();
+    m_MountModel->raise();
+    m_MountModel->activateWindow();
+}
+
+void Align::ensureMountModelCreated()
+{
     if (!m_MountModel)
     {
         m_MountModel = new MountModel(this);
@@ -45,11 +55,9 @@ void Align::slotMountModel()
             abort();
         });
         connect(this, &Ekos::Align::newStatus, m_MountModel, &Ekos::MountModel::setAlignStatus, Qt::UniqueConnection);
+        connect(m_MountModel, &Ekos::MountModel::progressUpdated, this, &Ekos::Align::mountModelProgressUpdated,
+                Qt::UniqueConnection);
     }
-
-    m_MountModel->show();
-    m_MountModel->raise();
-    m_MountModel->activateWindow();
 }
 
 void Align::refreshAlignOptions()
@@ -85,10 +93,7 @@ void Align::setupOptions()
     page = dialog->addPage(optionsProfileEditor, i18n("Align Options Profiles Editor"));
     connect(optionsProfileEditor, &StellarSolverProfileEditor::optionsProfilesUpdated, this, [this]()
     {
-        if(QFile(savedOptionsProfiles).exists())
-            m_StellarSolverProfiles = StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles);
-        else
-            m_StellarSolverProfiles = getDefaultAlignOptionsProfiles();
+        m_StellarSolverProfiles = loadAlignOptionsProfiles();
         opsAlign->reloadOptionsProfiles();
     });
     page->setIcon(QIcon::fromTheme("configure"));
@@ -101,6 +106,7 @@ void Align::setupOptions()
 
     opsAstrometryIndexFiles = new OpsAstrometryIndexFiles(this);
     connect(opsAstrometryIndexFiles, &OpsAstrometryIndexFiles::newDownloadProgress, this, &Align::newDownloadProgress);
+    connect(opsAstrometryIndexFiles, &OpsAstrometryIndexFiles::indexDownloadFinished, this, &Align::indexDownloadFinished);
     m_IndexFilesPage = dialog->addPage(opsAstrometryIndexFiles, i18n("Index Files"));
     m_IndexFilesPage->setIcon(QIcon::fromTheme("map-flat"));
 }
@@ -216,7 +222,7 @@ void Align::setupFilterManager()
         if (filterPositionPending)
         {
             appendLogText(i18n("Filter operation failed."));
-            abort();
+            stop(ALIGN_ABORTED, AlignFailReason::FilterChangeFailed);
         }
     });
 
@@ -320,6 +326,12 @@ void Align::refreshOpticalTrain()
 
         auto rotator = OpticalTrainManager::Instance()->getRotator(name);
         setRotator(rotator);
+        // RotatorUtils is a singleton shared across Capture and Align; make sure it's
+        // synced to whatever train Align is now pointing at (in particular m_Mount, which
+        // drives the flipped-mount/pierside logic used by the rotator angle math) rather
+        // than relying on Capture's rotator panel having already (re)initialized it for
+        // this train.
+        RotatorUtils::Instance()->initRotatorUtils(name);
 
         auto dustcap = OpticalTrainManager::Instance()->getDustCap(name);
         setDustCap(dustcap);
@@ -329,6 +341,7 @@ void Align::refreshOpticalTrain()
         // Load train settings
         OpticalTrainSettings::Instance()->setOpticalTrainID(id);
         auto settings = OpticalTrainSettings::Instance()->getOneSetting(OpticalTrainSettings::Align);
+        bool reported = false;
         if (settings.isValid())
         {
             auto map = settings.toJsonObject().toVariantMap();
@@ -336,10 +349,15 @@ void Align::refreshOpticalTrain()
             {
                 m_Settings.clear();
                 setAllSettings(map);
+                reported = true;
             }
         }
         else
             m_Settings = m_GlobalSettings;
+
+        // setAllSettings() reports the settings. Without it, report them here: the train itself has changed.
+        if (!reported)
+            Q_EMIT settingsUpdated(getAllSettings());
 
         // Need to save information used for Mosaic planner
         Options::setTelescopeFocalLength(m_FocalLength);
@@ -566,12 +584,15 @@ void Align::setAllSettings(const QVariantMap &settings)
     // performing the changes.
     disconnectSettings();
 
+    QSet<QString> comboKeys;
+
     for (auto &name : settings.keys())
     {
         // Combo
         auto comboBox = findChild<QComboBox*>(name);
         if (comboBox)
         {
+            comboKeys.insert(name);
             syncControl(settings, name, comboBox);
             continue;
         }
@@ -609,16 +630,31 @@ void Align::setAllSettings(const QVariantMap &settings)
         }
     }
 
-    // Sync to options
+    // Sync to options. KSUtils::comboValueForGlobalSettings() stores the combo index
+    // for integer-backed kcfg entries and the displayed text for String/Double entries
+    // (e.g. timeSource/locationSource/focusBinning/guideBinning/alignISO), so a
+    // text-valued option is never overwritten with a bare index.
+    QVariantMap optionValues = settings;
+    for (auto &key : comboKeys)
+    {
+        auto cb = findChild<QComboBox*>(key);
+        // Skip combos that aren't populated yet (e.g. device-dependent combos
+        // before the device connects). currentIndex() would be -1 in that
+        // case, which must not overwrite the persisted option.
+        if (!cb || cb->count() == 0 || cb->currentIndex() < 0)
+        {
+            optionValues.remove(key);
+            continue;
+        }
+        optionValues[key] = KSUtils::comboValueForGlobalSettings(cb);
+    }
+    KSUtils::setGlobalSettings(optionValues);
+
+    // m_Settings and m_GlobalSettings keep the original string values
     for (auto &key : settings.keys())
     {
-        auto value = settings[key];
-        // Save immediately
-        Options::self()->setProperty(key.toLatin1(), value);
-        Options::self()->save();
-
-        m_Settings[key] = value;
-        m_GlobalSettings[key] = value;
+        m_Settings[key] = settings[key];
+        m_GlobalSettings[key] = settings[key];
     }
 
     Q_EMIT settingsUpdated(getAllSettings());

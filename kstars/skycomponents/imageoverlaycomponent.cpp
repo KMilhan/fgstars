@@ -7,6 +7,7 @@
 #include "imageoverlaycomponent.h"
 
 #include "kstars.h"
+#include "kstars_debug.h"
 #include "Options.h"
 #include "skypainter.h"
 #include "skymap.h"
@@ -366,14 +367,7 @@ void ImageOverlayComponent::setWidgets(QTableWidget *table, QPlainTextEdit *stat
 
 void ImageOverlayComponent::initSolverProfiles()
 {
-    QString savedOptionsProfiles = QDir(KSPaths::writableLocation(
-                                            QStandardPaths::AppLocalDataLocation)).filePath("SavedAlignProfiles.ini");
-
-    QList<SSolver::Parameters> optionsList;
-    if(QFile(savedOptionsProfiles).exists())
-        optionsList = StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles);
-    else
-        optionsList = Ekos::getDefaultAlignOptionsProfiles();
+    const QList<SSolver::Parameters> optionsList = Ekos::loadAlignOptionsProfiles();
 
     m_SolverProfile->clear();
     for(auto &param : optionsList)
@@ -489,12 +483,22 @@ QSharedPointer<QImage> getQImage(const QString &filename)
     QSharedPointer<QImage> tempImage;
     QString suffix = QFileInfo(filename).suffix().toLower();
 
+    try
+    {
 #ifdef HAVE_CFITSIO
-    if (suffix == "fits" || suffix == "fit" || suffix == "fts")
-        tempImage.reset(new QImage(FITSData::FITSToImage(filename)));
-    else
+        if (suffix == "fits" || suffix == "fit" || suffix == "fts")
+            tempImage.reset(new QImage(FITSData::FITSToImage(filename)));
+        else
 #endif
-        tempImage.reset(new QImage(filename));
+            tempImage.reset(new QImage(filename));
+    }
+    catch (...)
+    {
+        // Some Qt image plugins (e.g. the LibRaw-backed RAW format plugin) can throw
+        // when probing a corrupt/truncated file instead of failing gracefully.
+        qCWarning(KSTARS) << "Exception caught while loading image overlay" << filename;
+        tempImage.reset();
+    }
     return tempImage;
 }
 }
@@ -624,11 +628,7 @@ void ImageOverlayComponent::solveImage(const QString &filename)
     m_SolveButton->setText(i18n("Abort"));
     const int solverTimeout = Options::imageOverlayTimeout();
 
-    QString savedOptionsProfiles = QDir(KSPaths::writableLocation(
-                                            QStandardPaths::AppLocalDataLocation)).filePath("SavedAlignProfiles.ini");
-    auto profiles = (QFile(savedOptionsProfiles).exists()) ?
-                    StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles) :
-                    Ekos::getDefaultAlignOptionsProfiles();
+    auto profiles = Ekos::loadAlignOptionsProfiles();
 
     const int index = m_SolverProfile->currentIndex();
     auto parameters = index < profiles.size() ? profiles.at(index) : profiles.at(0);
@@ -667,9 +667,9 @@ void ImageOverlayComponent::solveImage(const QString &filename)
 
     if (scaleOK)
     {
-        auto lowScale = scale * 0.75;
-        auto highScale = scale * 1.25;
-        m_Solver->useScale(true, lowScale, highScale);
+        // Search 25% around the scale
+        m_Solver->useScale(true, scale, scale);
+        m_Solver->setScaleTolerance(0.25);
     }
     if (raOK && decOK)
         m_Solver->usePosition(true, raDMS.Degrees(), decDMS.Degrees());

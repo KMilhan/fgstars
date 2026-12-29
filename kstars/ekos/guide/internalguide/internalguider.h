@@ -71,8 +71,36 @@ class InternalGuider : public GuideInterface
         bool setGuiderParams(double ccdPixelSizeX, double ccdPixelSizeY, double mountAperture,
                              double mountFocalLength) override;
 
+        /**
+         * @brief setGuideCamera The guide camera and its full chip size (unbinned). Recorded with a new
+         *        calibration; a saved calibration made with another camera, chip size, pixel size or focal
+         *        length is not reused.
+         */
+        void setGuideCamera(const QString &name, int chipWidth, int chipHeight);
+
+        /** @return the camera and optics the guider uses now, as compared with a calibration. */
+        Calibration::Optics currentOptics() const;
+
+        /**
+         * @return an empty string if the calibration in use fits the current camera and optics, otherwise what
+         *         differs (see Calibration::opticsMismatch()).
+         */
+        QString calibrationOpticsMismatch() const;
+
+        /**
+         * @return an empty string if there is no saved calibration to reuse (or it can't be read) or it fits the
+         *         current camera and optics, otherwise what differs. restoreCalibration() won't reuse it then.
+         */
+        QString savedCalibrationOpticsMismatch() const;
+
         // Set Star Position
         void setStarPosition(QVector3D &starCenter) override;
+
+        /**
+         * @brief Caches the mount pointing state (base class) and forwards it to the guide math,
+         *        where the AI feed-forward model uses it in preference to FITS header keywords.
+         */
+        void setMountCoords(const SkyPoint &position, ISD::Mount::PierSide side) override;
 
         // Select algorithm
         void setStarDetectionAlgorithm(int index);
@@ -110,6 +138,11 @@ class InternalGuider : public GuideInterface
         bool start();
 
         bool isGuiding(void) const;
+        /** @return true if guide frames are currently being skipped because guiding is suspended. */
+        bool isProcessingSuspended() const
+        {
+            return pmath && pmath->isSuspended();
+        }
         void setInterface(void);
 
         void setSubFramed(bool enable)
@@ -118,6 +151,13 @@ class InternalGuider : public GuideInterface
         }
 
         bool useSubFrame();
+
+        /**
+         * @brief setMultiStarLocalSearch With SEP MultiStar, search for the reference stars only
+         * around their expected positions while guiding (the Subframe option in the Guide module).
+         * Calibration, dithering, reacquiring and any failed search still use the full frame.
+         */
+        void setMultiStarLocalSearch(bool enable);
 
         const Calibration &getCalibration() const;
 
@@ -139,6 +179,21 @@ class InternalGuider : public GuideInterface
     public Q_SLOTS:
         void setDECSwap(bool enable);
 
+        // AI Guider accessor for EkosLive
+        MountSpecificGuider *getAIGuider()
+        {
+            return pmath ? pmath->getAIGuider() : nullptr;
+        }
+        const MountSpecificGuider *getAIGuider() const
+        {
+            return pmath ? pmath->getAIGuider() : nullptr;
+        }
+
+        // Live weight hot-reload, forwarded from Guide::reloadAIWeights() (DBus).
+        bool reloadAIWeights()
+        {
+            return pmath ? pmath->reloadAIWeights() : false;
+        }
 
     protected Q_SLOTS:
         void trackingStarSelected(int x, int y);
@@ -151,6 +206,8 @@ class InternalGuider : public GuideInterface
         void newSinglePulse(GuideDirection dir, int msecs, CaptureAfterPulses followWithCapture);
         //void newStarPosition(QVector3D, bool);
         void DESwapChanged(bool enable);
+        // Forwarded from cgmath: AI feed-forward lifecycle (state is AIGuideState cast to int).
+        void newAIState(int state, double confidence);
     private:
         // Guiding
         bool processGuiding();
@@ -173,11 +230,22 @@ class InternalGuider : public GuideInterface
         bool m_isSubFramed { false };
         bool m_isFirstFrame { false };
         int m_starLostCounter { 0 };
+        // Separate from m_starLostCounter (guiding/dithering's own counter, with its own
+        // reset points): calibration previously aborted unconditionally on the very first
+        // lost-star frame, discarding all progress (West/East/North/South steps already
+        // completed) even for a single transient blip. Reset at the start of each fresh
+        // calibration attempt; see iterateCalibration().
+        int m_calibrationStarLostCounter { 0 };
 
         // When true, the guide camera is streaming continuously.
         // In this mode processGuiding() must NOT emit frameCaptureRequested after sending pulses,
         // because the next frame will arrive on its own from the stream pipeline.
         bool m_StreamingMode { false };
+
+        // The guide camera and its full chip size, see setGuideCamera()
+        QString m_GuideCameraName;
+        int m_GuideChipWidth { 0 };
+        int m_GuideChipHeight { 0 };
 
         QFile logFile;
         uint32_t guideBoxSize { 32 };

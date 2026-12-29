@@ -137,6 +137,10 @@ Align::Align(const QSharedPointer<ProfileInfo> &activeProfile) : m_ActiveProfile
 
     connect(solveB, &QPushButton::clicked, this, [this]()
     {
+        // Clear any stale Load & Slew target PA so a manual
+        // Capture & Solve does not force an unwanted rotation.
+        m_TargetPositionAngle = std::numeric_limits<double>::quiet_NaN();
+        m_PreviousPAError = -1;
         captureAndSolve(true);
     });
 
@@ -180,6 +184,9 @@ Align::Align(const QSharedPointer<ProfileInfo> &activeProfile) : m_ActiveProfile
     m_RemoteAlignTimer.setSingleShot(true);
     m_RemoteAlignTimer.setInterval(Options::astrometryTimeout() * 1000);
     connect(&m_RemoteAlignTimer, &QTimer::timeout, this, &Ekos::Align::checkRemoteAlignmentTimeout);
+    m_SlewEndedIdleTimer.setSingleShot(true);
+    m_SlewEndedIdleTimer.setInterval(MAX_WAIT_FOR_TRACKING_MSEC);
+    connect(&m_SlewEndedIdleTimer, &QTimer::timeout, this, &Ekos::Align::checkSlewEndedIdle);
 
     pi.reset(new QProgressIndicator(this));
     stopLayout->addWidget(pi.get());
@@ -226,12 +233,7 @@ Align::Align(const QSharedPointer<ProfileInfo> &activeProfile) : m_ActiveProfile
     for (auto &button : qButtons)
         button->setAutoDefault(false);
 
-    savedOptionsProfiles = QDir(KSPaths::writableLocation(
-                                    QStandardPaths::AppLocalDataLocation)).filePath("SavedAlignProfiles.ini");
-    if(QFile(savedOptionsProfiles).exists())
-        m_StellarSolverProfiles = StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles);
-    else
-        m_StellarSolverProfiles = getDefaultAlignOptionsProfiles();
+    m_StellarSolverProfiles = loadAlignOptionsProfiles();
 
     // Initialize dynamic threshold after profiles are loaded
     resetDynamicThreshold();

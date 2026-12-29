@@ -8,6 +8,7 @@
 
 #include "kspaths.h"
 #include "scriptfunction.h"
+#include "auxiliary/ksutils.h"
 #include "kstars.h"
 #include "kstarsdata.h"
 #include "skymap.h"
@@ -908,7 +909,7 @@ void ScriptBuilder::slotSave()
 
 #ifndef _WIN32
         //set rwx for owner, rx for group, rx for other
-        chmod(fname.toLatin1(), S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
+        chmod(QFile::encodeName(fname).constData(), S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
 #endif
 
         if (tmpfile.fileName() == fname)
@@ -1001,8 +1002,7 @@ void ScriptBuilder::slotRunScript()
     env.insert("PATH", "/usr/local/bin:" + QCoreApplication::applicationDirPath() + ':' + path);
     p.setProcessEnvironment(env);
 #endif
-    QStringList arguments;
-    p.start(f.fileName(), arguments);
+    KSUtils::startProcess(p, f.fileName());
 
     if (!p.waitForStarted())
         qDebug() << Q_FUNC_INFO << "Process did not start.";
@@ -1605,8 +1605,10 @@ void ScriptBuilder::slotArgWidget()
         else if (sf->name() == "loadColorScheme")
         {
             sb->ArgStack->setCurrentWidget(argLoadColorScheme);
-            argLoadColorScheme->SchemeList->setCurrentItem(
-                argLoadColorScheme->SchemeList->findItems(sf->argVal(0).remove('\"'), Qt::MatchExactly).at(0));
+            // A newly added function has no scheme name yet, and a loaded script may name a
+            // scheme that no longer exists: select nothing in both cases.
+            const auto schemes = argLoadColorScheme->SchemeList->findItems(sf->argVal(0).remove('\"'), Qt::MatchExactly);
+            argLoadColorScheme->SchemeList->setCurrentItem(schemes.isEmpty() ? nullptr : schemes.first());
         }
         else if (sf->name() == "stop")
         {

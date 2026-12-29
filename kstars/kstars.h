@@ -26,6 +26,7 @@ class QDockWidget;
 class QPalette;
 class KActionMenu;
 class KConfigDialog;
+class KRecentFilesAction;
 
 class KStarsData;
 class SkyPoint;
@@ -180,6 +181,14 @@ class KStars : public KXmlGuiWindow
         //        void addFITSViewer(const QSharedPointer<FITSViewer> &fv);
         const QSharedPointer<FITSViewer> &genericFITSViewer();
         const QSharedPointer<FITSViewer> &createFITSViewer(const bool forceCreate = false);
+        /**
+         * @brief The viewer for images the user opens (file manager, File > Open, recent files, a drop, D-Bus).
+         * With "Single window open" (Options::singleWindowOpenedFITS()) they all go into one viewer, as new tabs;
+         * otherwise it is the viewer createFITSViewer() gives.
+         * @param toFront raise and activate the viewer, for images the user opened himself. Not for D-Bus: a script
+         * that opens a series of images would take the focus with each one.
+         */
+        QSharedPointer<FITSViewer> fitsViewerForOpenedImages(bool toFront = true);
         void clearAllViewers();
         const QList<QSharedPointer<FITSViewer >> &getFITSViewers() const
         {
@@ -535,6 +544,17 @@ class KStars : public KXmlGuiWindow
              * if the file is located at /home/john/m42.fits then the full URL is file:///home/john/m42.fits
              */
         Q_SCRIPTABLE Q_NOREPLY void openFITS(const QUrl &imageUrl);
+        /** Open a FITS image the user asked for (recent files, the command line, a second launch from a file
+             * manager), in front, or without taking the focus (toFront false), as over D-Bus. */
+        void openFITS(const QUrl &imageUrl, bool toFront);
+
+        /** Open a batch of FITS/image files as tabs of a single FITS Viewer window
+             * (e.g. from a multi-file drag & drop onto the sky map). */
+        void openFITS(const QList<QUrl> &imageUrls);
+
+        /** Open a directory of FITS/image files for blink comparison in the FITS Viewer
+             * (e.g. from a directory drag & drop onto the sky map). Bypasses the directory picker. */
+        void openFITSDirectory(const QString &dirPath);
 
         /** DBUS interface function. Return a list of SkyMap "View"s available
          */
@@ -605,6 +625,21 @@ class KStars : public KXmlGuiWindow
          * @return false if actionName does not match a toggleable (checkable) action
          */
         Q_SCRIPTABLE bool setToggleableActionState(const QString &actionName, const bool state);
+
+        /** DBUS interface function. Set one or more global (KConfigXT-backed) settings live, by
+         * property name, without requiring the GUI or an application restart -- e.g.
+         * {"RAGuidePulseAlgorithm": 4, "AIShadowMode": false}. Thin wrapper around the existing,
+         * already-used KSUtils::setGlobalSettings() (property names take either the raw
+         * lower-camel-case Options property name, e.g. "rAGuidePulseAlgorithm", or the kcfg_-
+         * prefixed .ui/.kcfg form, e.g. "kcfg_RAGuidePulseAlgorithm" -- both are accepted, see
+         * KSUtils::setGlobalSettings()). Persists to disk (Options::self()->save()) same as any
+         * other settings change, in addition to updating the live in-memory value immediately.
+         * @param settings map of property name -> new value.
+         * @note Deliberately generic (any KConfigXT setting, not just guide-related ones) --
+         * this reaches the same settings surface the GUI's various options dialogs do, so treat
+         * it with the same care: it is not scoped to "safe" settings only.
+         */
+        Q_SCRIPTABLE Q_NOREPLY void setGlobalSettings(const QVariantMap &settings);
 
         /** @}*/
 
@@ -811,6 +846,9 @@ class KStars : public KXmlGuiWindow
         void slotOpenFITS();
         void slotBlink();
 
+        /** Open a recently opened FITS image. */
+        void slotOpenRecent(const QUrl &imageURL);
+
         /** Open live stacking directory */
         void slotStack();
 
@@ -926,6 +964,9 @@ class KStars : public KXmlGuiWindow
         /** Load FOV information and repopulate menu. */
         void repopulateFOV();
 
+        /** Add a successfully opened FITS file to the recent files list. */
+        void addToRecentFiles(const QUrl &url);
+
         /**
          * @brief populateThemes Populate application themes
          */
@@ -955,6 +996,23 @@ class KStars : public KXmlGuiWindow
             return m_SkyMap != nullptr;
         }
 
+        /**
+         * @return true while the constructor loads the data and builds the main window.
+         * Loading processes events to show its progress, so other code can run in the meantime.
+         */
+        bool isLoading() const
+        {
+            return m_Loading;
+        }
+
+        /**
+         * @brief Open the files a second launch of KStars hands over in the FITS Viewer, which comes to the front.
+         * Without files, raise the main window.
+         * @param urls files to open in the FITS viewer, may be empty.
+         * @note While KStars is loading, the request waits until loading has finished.
+         */
+        void openRequestedFiles(const QList<QUrl> &urls);
+
         /** Was KStars started with the clock running, or paused? */
         bool isStartedWithClockRunning()
         {
@@ -981,9 +1039,16 @@ class KStars : public KXmlGuiWindow
         KActionMenu *viewsActionMenu { nullptr };
         KActionMenu *hipsActionMenu { nullptr };
         KActionMenu *orientationActionMenu { nullptr };
+        KRecentFilesAction *m_RecentFilesAction { nullptr };
 
         KStarsData *m_KStarsData { nullptr };
         SkyMap *m_SkyMap { nullptr };
+
+        // Loading state, see isLoading(). Requests to close or to open files while loading wait until it ends.
+        bool m_Loading { false };
+        bool m_CloseRequestedWhileLoading { false };
+        bool m_OpenRequestedWhileLoading { false };
+        QList<QUrl> m_PendingOpenRequests;
 
         // Widgets
         TimeStepBox *m_TimeStepBox { nullptr };

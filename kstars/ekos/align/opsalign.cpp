@@ -14,6 +14,7 @@
 #include "Options.h"
 #include "kspaths.h"
 #include "ekos/auxiliary/stellarsolverprofile.h"
+#include "ekos/auxiliary/rotatorutils.h"
 
 #include <KConfigDialog>
 #include <QProcess>
@@ -42,6 +43,16 @@ OpsAlign::OpsAlign(Align *parent) : QWidget(KStars::Instance())
     connect(m_ConfigDialog->button(QDialogButtonBox::Apply), SIGNAL(clicked()), SLOT(slotApply()));
     connect(m_ConfigDialog->button(QDialogButtonBox::Cancel), SIGNAL(clicked()), SLOT(slotApply()));
     connect(m_ConfigDialog->button(QDialogButtonBox::Ok), SIGNAL(clicked()), SLOT(slotApply()));
+
+    // An Alt-Az mount does not flip, so there is no flip policy
+    auto showFlipPolicy = [this](bool altAz)
+    {
+        label_3->setHidden(altAz);
+        kcfg_AstrometryFlipRotationAllowed->setHidden(altAz);
+        FlipRotationNotAllowed->setHidden(altAz);
+    };
+    connect(RotatorUtils::Instance(), &RotatorUtils::altAzChanged, this, showFlipPolicy);
+    showFlipPolicy(RotatorUtils::Instance()->isAltAz());
 }
 
 void OpsAlign::setFlipPolicy(const Ekos::OpsAlign::FlipPriority Priority)
@@ -56,14 +67,11 @@ void OpsAlign::setFlipPolicy(const Ekos::OpsAlign::FlipPriority Priority)
 
 void OpsAlign::reloadOptionsProfiles()
 {
-    QString savedOptionsProfiles = QDir(KSPaths::writableLocation(
-                                            QStandardPaths::AppLocalDataLocation)).filePath("SavedAlignProfiles.ini");
-
-    if(QFile(savedOptionsProfiles).exists())
-        optionsList = StellarSolver::loadSavedOptionsProfiles(savedOptionsProfiles);
-    else
-        optionsList = getDefaultAlignOptionsProfiles();
-    int currentIndex = kcfg_SolveOptionsProfile->currentIndex();
+    const int selectedIndex = Options::solveOptionsProfile();
+    optionsList = loadAlignOptionsProfiles();
+    // Loading may migrate the saved profiles, and the selected profile with them
+    int currentIndex = static_cast<int>(Options::solveOptionsProfile()) != selectedIndex ?
+                       static_cast<int>(Options::solveOptionsProfile()) : kcfg_SolveOptionsProfile->currentIndex();
     kcfg_SolveOptionsProfile->clear();
     for(auto &param : optionsList)
         kcfg_SolveOptionsProfile->addItem(param.listName);

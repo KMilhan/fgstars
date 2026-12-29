@@ -6,10 +6,13 @@
 
 #pragma once
 
+#include "blinklist.h"
 #include "fitscommon.h"
 #include "fitshistogrameditor.h"
 #include "fitsstackmonitor.h"
 
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QUndoStack>
 #include <QSplitter>
 #include <QToolBox>
@@ -31,6 +34,7 @@
 #include <QNetworkAccessManager>
 #include <QStandardItemModel>
 
+class QFileSystemWatcher;
 class FITSHistogramEditor;
 class FITSView;
 class FITSViewer;
@@ -77,23 +81,41 @@ class FITSTab : public QWidget
 
         // Methods to setup and control blinking--loading a directory of images one-by-one
         // into a single tab.
-        void initBlink(const QList<QString> &filenames)
+        /**
+         * @brief Makes this a blink tab for the images below topDir. The directories are watched, so new images
+         * are added to the list while the tab is open.
+         * @param topDir the directory the images were found in
+         * @param scan the scan of topDir: the images, in the order they are stepped through, and the directories
+         */
+        void initBlink(const QString &topDir, const BlinkList::ScanResult &scan);
+        const QStringList &blinkFilenames() const
         {
-            m_BlinkFilenames = filenames;
+            return m_Blink.files();
         }
-        const QList<QString> &blinkFilenames() const
+        const BlinkList &blinkList() const
         {
-            return m_BlinkFilenames;
+            return m_Blink;
+        }
+        bool isBlinkTab() const
+        {
+            return !m_BlinkTopDir.isEmpty();
         }
         int blinkUpto() const
         {
-            return m_BlinkIndex;
+            return m_Blink.current();
         };
-        void setBlinkUpto(int index)
-        {
-            if (index >= 0 && index < m_BlinkFilenames.size())
-                m_BlinkIndex = index;
-        };
+        /** @brief Makes the file at index the shown one, also in the Blink Files list. */
+        void setBlinkUpto(int index);
+        /**
+         * @brief Scans the blink directories again. New images still being written are left for a later scan.
+         * @param ifOlderThanMs if > 0, the scan is skipped when the last one is more recent than this
+         * @return true if the list changed (blinkListChanged() is emitted then as well)
+         */
+        bool rescanBlink(qint64 ifOlderThanMs = 0);
+        /** @brief Removes the shown file from the blink list, e.g. after it was moved to the trash. */
+        void removeCurrentBlink();
+        /** @brief Removes a file from the Recent Images list, e.g. after it was moved to the trash. */
+        void forgetRecentFile(const QString &filename);
 
         /**
          * @brief Initialise Live Stacking processing
@@ -153,6 +175,9 @@ class FITSTab : public QWidget
         void headerFITS();
         void histoFITS();
         void statFITS();
+        /** @brief Shows or hides the Blink Files panel right of the image (blink tabs only). */
+        void setBlinkFilesShown(bool shown);
+        bool isBlinkFilesShown() const;
 
         Q_SCRIPTABLE void setStretchValues(double shadows, double midtones, double highlights);
         Q_SCRIPTABLE void setAutoStretch();
@@ -188,7 +213,7 @@ class FITSTab : public QWidget
          * Updates the GUI (directory field, Start/Stop button, stats) to reflect the
          * running state and then starts the stacking pipeline with the given parameters.
          */
-        void startProgrammatically(const QString &dir, const LiveStackData &params);
+        void startProgrammatically(const QString &dir, const StackData &params);
 
         /**
          * @brief Stop live stacking programmatically, updating the GUI button state.
@@ -200,6 +225,10 @@ class FITSTab : public QWidget
 
     private:
         bool setupView(FITSMode mode, FITSScale filter);
+        // Opens the tool box left of the image on page.
+        void openToolPage(QWidget *page);
+        // Opens the tool box on page, or closes it if it shows page already. Returns true if it opened.
+        bool toggleToolPage(QWidget *page);
         void processData();
         void imageSolved(bool success);
 
@@ -294,14 +323,25 @@ class FITSTab : public QWidget
         int m_CatalogObjectItem { 0 };
         QStandardItemModel m_CatObjModel;
 
-        QList<QString> m_BlinkFilenames;
-        int m_BlinkIndex { 0 };
+        // Blink: the images stepped through, the directory they come from, the Blink Files list and the
+        // watcher that picks up new images.
+        void setupBlinkPanel();
+        void refreshBlinkPanel();
+        void selectBlinkRow();
+        void watchBlinkDirs(const QStringList &dirs);
+        BlinkList m_Blink;
+        QString m_BlinkTopDir;
+        QPointer<QWidget> m_BlinkPanel;
+        QPointer<QListWidget> m_BlinkFiles;
+        QFileSystemWatcher *m_BlinkWatcher { nullptr };
+        QTimer m_BlinkRescanTimer;
+        QElapsedTimer m_BlinkLastScan;
 
         QPointer<PlateSolve> m_PlateSolve;
 
         // Live Stacking
         void plateSolveSub(const double ra, const double dec, const double pixScale, const int index,
-                           const int healpix, const LiveStackFrameWeighting &weighting);
+                           const int healpix, const StackFrameWeighting &weighting);
         void stackInProgress();
         void alignMasterChosen(const QString &alignMaster);
         void stackUpdateStats(const bool ok, const int sub, const int total, const double meanSNR, const double minSNR,
@@ -310,8 +350,8 @@ class FITSTab : public QWidget
         void resetStack(const bool cancelled);
         void saveSettings();
         void initSettings();
-        LiveStackData getAllSettings();
-        LiveStackPPData getPPSettings();
+        StackData getAllSettings();
+        StackPPData getPPSettings();
         void stackMethodChanged(int index);
         void redoPostProcessing();
         void calcSNRChanged();
@@ -328,6 +368,8 @@ class FITSTab : public QWidget
         double m_StackMedianHFR { -1.0 };
         int m_StackNumStars { 0 };
         bool m_StackExtendedPlateSolve { false };
+        // Last resort, like Align's blind scale pass: solve without the scale hint
+        bool m_StackBlindScalePlateSolve { false };
         bool m_StackMultiC { true };
         QString m_StackDefTabName;
         QString m_StackLastFilter;
@@ -342,4 +384,12 @@ class FITSTab : public QWidget
         void loaded();
         void updated();
         void failed(const QString &errorMessage);
+        /** @brief The user picked the image at index in the Blink Files list. */
+        void blinkFileSelected(int index);
+        /** @brief The user right-clicked the entry at row of the Blink Files list (globalPos: screen position). */
+        void blinkFileContextMenuRequested(int row, const QPoint &globalPos);
+        /** @brief A rescan changed the blink list (new, removed or renamed images). */
+        void blinkListChanged();
+        /** @brief Left (-1) or Right (+1) was pressed in the image view of this blink tab. */
+        void blinkStepRequested(int steps);
 };

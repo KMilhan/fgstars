@@ -46,6 +46,8 @@
 #include <QStatusBar>
 #include <QMenu>
 #include <QThread>
+#include <QTimer>
+#include <QCloseEvent>
 
 #include <kstars_debug.h>
 
@@ -105,96 +107,28 @@ KStars::KStars(bool doSplash, bool clockrun, const QString &startdate, const boo
                                            "/../PlugIns/phonon4qt5_backend/phonon_vlc.so").absolutePath();
         qputenv("PHONON_BACKEND", phonon_backend_path.toLatin1());
 #endif
-
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        QString path            = env.value("PATH", "");
-        env.insert("PATH", "/usr/bin:/usr/local/bin:\"" + QCoreApplication::applicationDirPath() + "\":" + path);
-
-        qDebug("Trying to Setup DBus");
-
-        QProcess dbusCheck;
-        dbusCheck.setProcessEnvironment(env);
-
-        QString pluginsDir = QDir(QCoreApplication::applicationDirPath() + "/../PlugIns").absolutePath();
-        QString loadDBusPlist  = pluginsDir + "/dbus/org.freedesktop.dbus-kstars.plist";
-        QString destPath = QDir::homePath() + "/Library/LaunchAgents";
-        QString saveDBusPlist = destPath + "/org.freedesktop.dbus-kstars.plist";
-        QFile file(loadDBusPlist);
-        if (file.open(QIODevice::ReadOnly))
-        {
-            QTextStream in(&file);
-            QString pListText = in.readAll();
-            file.close();
-            int programArgsLeft         = pListText.indexOf("<key>ProgramArguments</key>");
-            int programArgsRight        = pListText.indexOf("</array>", programArgsLeft) + 8 - programArgsLeft;
-            QString currentProgramArgs  = pListText.mid(programArgsLeft, programArgsRight);
-            QString newProgramArguments = ""
-                                          "<key>ProgramArguments</key>\n"
-                                          "    <array>\n"
-                                          "        <string>" +
-                                          QCoreApplication::applicationDirPath() +
-            "/dbus-daemon</string>\n"
-            "        <string>--nofork</string>\n"
-            "        <string>--config-file=" +
-                                          pluginsDir +
-            "/dbus/kstars.conf</string>\n"
-            "    </array>";
-            pListText.replace(currentProgramArgs, newProgramArguments);
-            QDir destDir(destPath);
-            if(!destDir.exists())
-                destDir.mkpath(destPath);
-            QFile file2(saveDBusPlist);
-            if (file2.open(QIODevice::WriteOnly))
-            {
-                QTextStream stream(&file2);
-                stream << pListText;
-                file2.close();
-
-                if(dbusCheck.execute("chmod", QStringList() << "775" << saveDBusPlist ) != 0)
-                {
-                    qDebug() << "Attempted Command: chmod " << QStringList() << "775" << saveDBusPlist;
-                    qDebug("Error Code: %d", dbusCheck.exitCode());
-                    qDebug() << "Output: \n" << dbusCheck.readAllStandardOutput();
-                    exit(1);
-                }
-
-                qDebug("DBus Setup Succeeded.  Trying to Start DBus");
-
-                if(dbusCheck.execute("launchctl", QStringList() << "load" << "-w" << saveDBusPlist) != 0)
-                {
-                    qDebug() << "Attempted Command: launchctl " << QStringList() << "load" << "-w" << saveDBusPlist;
-                    qDebug("Error Code: %d", dbusCheck.exitCode());
-                    qDebug() << "Output: \n" << dbusCheck.readAllStandardOutput();
-                    exit(1);
-                }
-
-                qDebug("DBus Started");
-
-            }
-            else
-            {
-                qDebug("DBus File Write Error");
-            }
-        }
-        else
-        {
-            qDebug("DBus File Read Error");
-        }
     }
 #endif
 
     if (!liveStacker)
     {
+        // On Linux and macOS the "org.kde.kstars" service name is registered by KDBusService
+        // in main.cpp, which also provides single-instance behavior. Only the /KStars object is
+        // registered here so the D-Bus API remains reachable under that name.
         QDBusConnection::sessionBus().registerObject("/KStars", this);
+#ifndef HAVE_DBUSADDONS
         QDBusConnection::sessionBus().registerService("org.kde.kstars");
+#endif
     }
 
 #ifdef HAVE_CFITSIO
     m_GenericFITSViewer.clear();
 #endif
 
-    // Set pinstance to yourself
+    // Set pinstance to yourself. KStars::Instance() is reachable from now on, but KStars is loading
+    // until the end of this constructor.
     pinstance = this;
+    m_Loading = true;
 
     connect(qApp, SIGNAL(aboutToQuit()), this, SLOT(slotAboutToQuit()));
 
@@ -273,12 +207,54 @@ KStars::KStars(bool doSplash, bool clockrun, const QString &startdate, const boo
     OriginalPalette = QApplication::palette();
     */
 
-    //Initialize data.  When initialization is complete, it will run dataInitFinished()
-    if (!m_KStarsData->initialize())
+    // Initialize data, then build the main window in datainitFinished(). Both process events (progress
+    // messages, startup wizard), so the window can be closed meanwhile: closeEvent() defers that until here.
+    const bool initialized = m_KStarsData->initialize();
+    if (initialized)
+    {
+        delete splash;
+        if (!liveStacker)
+            datainitFinished();
+    }
+    m_Loading = false;
+
+    if (m_CloseRequestedWhileLoading)
+    {
+        qCInfo(KSTARS) << "Closing KStars, as requested while it was loading.";
+        QTimer::singleShot(0, this, &KStars::close);
         return;
-    delete splash;
-    if (!liveStacker)
-        datainitFinished();
+    }
+
+    if (initialized && m_OpenRequestedWhileLoading)
+    {
+        m_OpenRequestedWhileLoading = false;
+        const QList<QUrl> urls = m_PendingOpenRequests;
+        m_PendingOpenRequests.clear();
+        openRequestedFiles(urls);
+    }
+}
+
+void KStars::openRequestedFiles(const QList<QUrl> &urls)
+{
+    if (m_Loading)
+    {
+        m_OpenRequestedWhileLoading = true;
+        m_PendingOpenRequests.append(urls);
+        return;
+    }
+
+    // The files go to the FITS Viewer, which comes to the front. Only one window can take the focus the launcher
+    // passed on, so the main window is shown but only raised when there are no files.
+    show();
+    if (urls.isEmpty())
+    {
+        raise();
+        activateWindow();
+        return;
+    }
+
+    for (const QUrl &url : urls)
+        openFITS(url, true);
 }
 
 KStars *KStars::createInstance(bool doSplash, bool clockrun, const QString &startdate, const bool liveStacker)
@@ -368,8 +344,9 @@ void KStars::releaseResources()
 {
     bool ekosWasActive = false;
 #ifdef HAVE_INDI
-    // Check if Ekos was active before releasing its resources
-    if (Ekos::Manager::Instance())
+    // Check if Ekos was active before releasing its resources. Do not create the Ekos Manager
+    // here: KStars can be destroyed while its data is still loading, and the Manager needs it.
+    if (Ekos::Manager::hasInstance())
     {
         // Check if Ekos was successfully started
         if (Ekos::Manager::Instance()->ekosStatus() == Ekos::CommunicationStatus::Success)
@@ -749,12 +726,16 @@ const QSharedPointer<FITSViewer> &KStars::createFITSViewer(const bool forceCreat
         m_FITSViewers.append(newFITSViewer);
         connect(newFITSViewer.get(), &FITSViewer::terminated, this, [this]()
         {
+            // A viewer closed twice (clearAllViewers() then its owner) is no
+            // longer listed: removeIf() is then a no-op, where erasing
+            // remove_if()'s end() would assert.
             auto rawPointer = dynamic_cast<FITSViewer*>(sender());
-            m_FITSViewers.erase(std::remove_if(m_FITSViewers.begin(), m_FITSViewers.end(), [rawPointer](auto & viewer)
+            m_FITSViewers.removeIf([rawPointer](const auto & viewer)
             {
                 return viewer.get() == rawPointer;
-            }));
+            });
         });
+        connect(newFITSViewer.get(), &FITSViewer::fileLoaded, this, &KStars::addToRecentFiles);
         return m_FITSViewers.constLast();
     }
 }
@@ -770,15 +751,33 @@ const QSharedPointer<FITSViewer> &KStars::genericFITSViewer()
             m_FITSViewers.removeOne(m_GenericFITSViewer);
             m_GenericFITSViewer.clear();
         });
+        connect(m_GenericFITSViewer.get(), &FITSViewer::fileLoaded, this, &KStars::addToRecentFiles);
         m_FITSViewers.append(m_GenericFITSViewer);
     }
 
     return m_GenericFITSViewer;
 }
 
+QSharedPointer<FITSViewer> KStars::fitsViewerForOpenedImages(bool toFront)
+{
+    QSharedPointer<FITSViewer> viewer = Options::singleWindowOpenedFITS() ? genericFITSViewer() : createFITSViewer();
+    // The viewer may have been hidden (View > FITS Viewer)
+    viewer->show();
+    // The user asked for an image: show the viewer in front, also when it was behind other windows
+    if (toFront)
+    {
+        viewer->raise();
+        viewer->activateWindow();
+    }
+    return viewer;
+}
+
 void KStars::clearAllViewers()
 {
-    for (auto &fv : m_FITSViewers)
+    // Closing a viewer removes it from m_FITSViewers (its terminated()
+    // handler), so walk a copy.
+    const auto viewers = m_FITSViewers;
+    for (auto &fv : viewers)
         if (fv)
             fv->close();
 
@@ -788,6 +787,16 @@ void KStars::clearAllViewers()
 
 void KStars::closeEvent(QCloseEvent *event)
 {
+    // Closing deletes the window. While the constructor is still loading, that would delete KStars and
+    // its data under the running constructor, so the close waits until loading has finished.
+    if (m_Loading)
+    {
+        qCInfo(KSTARS) << "KStars is still loading, it will close when loading has finished.";
+        m_CloseRequestedWhileLoading = true;
+        event->ignore();
+        return;
+    }
+
 #ifdef HAVE_INDI
     if (Ekos::Manager::Instance() != nullptr && Ekos::Manager::Instance()->isVisible())
     {

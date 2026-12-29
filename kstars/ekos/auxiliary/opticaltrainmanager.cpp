@@ -7,6 +7,7 @@
 #include "opticaltrainmanager.h"
 #include "opticaltraindbusinterface.h"
 #include <kstars_debug.h>
+#include "ekos_debug.h"
 
 #include "ksnotification.h"
 #include "kstarsdata.h"
@@ -16,13 +17,16 @@
 #include "indi/indipropertyexporter.h"
 #include "indi/indicommon.h"
 #include "ekos/auxiliary/profilesettings.h"
+#include "ekos/auxiliary/devicecleanupdialog.h"
 #include "oal/equipmentwriter.h"
+#include "profileinfo.h"
 
 #include <QTimer>
 #include <QSqlTableModel>
 #include <QSqlDatabase>
 #include <QSqlRecord>
 #include <QJsonDocument>
+#include <QSet>
 
 #include <basedevice.h>
 
@@ -68,6 +72,8 @@ OpticalTrainManager::OpticalTrainManager() : QDialog(KStars::Instance())
     {
         Q_EMIT configurationRequested(false);
     });
+
+    connect(this, &OpticalTrainManager::updated, this, &OpticalTrainManager::refreshCleanupButtonState);
 
     // Mount Combo
     connect(mountComboBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this,
@@ -157,8 +163,6 @@ OpticalTrainManager::OpticalTrainManager() : QDialog(KStars::Instance())
         }
     });
 
-    connect(resetB, &QPushButton::clicked, this, &OpticalTrainManager::reset);
-
     connect(opticalElementsB, &QPushButton::clicked, this, [this]()
     {
         QScopedPointer<EquipmentWriter> writer(new EquipmentWriter());
@@ -166,6 +170,8 @@ OpticalTrainManager::OpticalTrainManager() : QDialog(KStars::Instance())
         writer->exec();
         refreshOpticalElements();
     });
+
+    connect(cleanupB, &QPushButton::clicked, this, &OpticalTrainManager::openCleanupDialog);
 
     connect(trainNamesList, &QListWidget::itemClicked, this, [this](QListWidgetItem * item)
     {
@@ -554,6 +560,13 @@ QString OpticalTrainManager::addOpticalTrain(uint8_t index, const QString &name)
 ////////////////////////////////////////////////////////////////////////////
 void OpticalTrainManager::addOpticalTrain(const QJsonObject &value)
 {
+    // EkosLive can send this as soon as Ekos started, before setProfile() is called once all devices are ready.
+    if (!m_Profile)
+    {
+        qCWarning(KSTARS_EKOS) << "Cannot add optical train" << value["name"].toString() << "before the profile is loaded.";
+        return;
+    }
+
     auto newTrain = value.toVariantMap();
     newTrain["profile"] = m_Profile->id;
     KStarsData::Instance()->userdb()->AddOpticalTrain(newTrain);
@@ -761,6 +774,8 @@ bool OpticalTrainManager::syncDelegatesToDevices()
     // Restore all signals
     for (auto &oneWidget : findChildren<QComboBox * >())
         oneWidget->blockSignals(false);
+
+    refreshCleanupButtonState();
 
     return changed;
 }
@@ -1382,6 +1397,102 @@ QStringList OpticalTrainManager::getMissingDevices() const
     }
 
     return missing;
+}
+
+////////////////////////////////////////////////////////////////////////////
+/// Collect stored device references, in the current profile's optical trains,
+/// that match no currently-connected device. Whether a match not being connected
+/// right now means "temporarily unavailable" or "gone for good" can't be
+/// determined from stored data alone, so that judgment call is left to the user.
+////////////////////////////////////////////////////////////////////////////
+QList<OpticalTrainManager::UnusedDevice> OpticalTrainManager::getUnusedDevices() const
+{
+    QList<UnusedDevice> result;
+
+    struct RoleField
+    {
+        QString field;
+        QString label;
+        const QStringList *liveNames;
+    };
+
+    const QList<RoleField> roleFields =
+    {
+        {"mount", i18n("Mount"), &m_MountNames},
+        {"camera", i18n("Camera"), &m_CameraNames},
+        {"focuser", i18n("Focuser"), &m_FocuserNames},
+        {"filterwheel", i18n("Filter wheel"), &m_FilterWheelNames},
+        {"rotator", i18n("Rotator"), &m_RotatorNames},
+        {"dustcap", i18n("Dust cap"), &m_DustCapNames},
+        {"lightbox", i18n("Light box"), &m_LightBoxNames},
+        {"guider", i18n("Guider"), &m_GuiderNames},
+    };
+
+    for (auto &train : m_OpticalTrains)
+    {
+        const QString trainName = train["name"].toString();
+
+        for (auto &role : roleFields)
+        {
+            const QString value = train[role.field].toString();
+            if (value.isEmpty() || value == "--")
+                continue;
+
+            if (role.liveNames->contains(value))
+                continue;
+
+            UnusedDevice device;
+            device.displayName = value;
+            device.subtitle = i18n("%1 - %2", trainName, role.label);
+            device.trainName = trainName;
+            device.fieldName = role.field;
+            result << device;
+        }
+    }
+
+    return result;
+}
+
+////////////////////////////////////////////////////////////////////////////
+///
+////////////////////////////////////////////////////////////////////////////
+bool OpticalTrainManager::removeUnusedDevice(const UnusedDevice &device)
+{
+    return setOpticalTrainValue(device.trainName, device.fieldName, "--");
+}
+
+////////////////////////////////////////////////////////////////////////////
+///
+////////////////////////////////////////////////////////////////////////////
+int OpticalTrainManager::cleanupUnusedDevices()
+{
+    int count = 0;
+    for (const auto &device : getUnusedDevices())
+    {
+        if (removeUnusedDevice(device))
+            count++;
+    }
+
+    refreshCleanupButtonState();
+    return count;
+}
+
+////////////////////////////////////////////////////////////////////////////
+///
+////////////////////////////////////////////////////////////////////////////
+void OpticalTrainManager::refreshCleanupButtonState()
+{
+    cleanupB->setEnabled(!getUnusedDevices().isEmpty());
+}
+
+////////////////////////////////////////////////////////////////////////////
+///
+////////////////////////////////////////////////////////////////////////////
+void OpticalTrainManager::openCleanupDialog()
+{
+    QScopedPointer<DeviceCleanupDialog> dialog(new DeviceCleanupDialog(this));
+    dialog->exec();
+    refreshCleanupButtonState();
 }
 
 ////////////////////////////////////////////////////////////////////////////

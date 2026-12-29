@@ -75,7 +75,28 @@ TARGET_LINK_LIBRARIES( testrectangleoverlap ${TEST_LIBRARIES})
 ADD_TEST( NAME TestRectangleOverlap COMMAND testrectangleoverlap )
 SET_TESTS_PROPERTIES( TestRectangleOverlap PROPERTIES LABELS "stable")
 
+ADD_EXECUTABLE( testksnotification testksnotification.cpp )
+TARGET_LINK_LIBRARIES( testksnotification ${TEST_LIBRARIES})
+ADD_TEST( NAME TestKSNotification COMMAND testksnotification )
+SET_TESTS_PROPERTIES( TestKSNotification PROPERTIES LABELS "stable")
+
 ADD_EXECUTABLE( testksalmanac testksalmanac.cpp )
 TARGET_LINK_LIBRARIES( testksalmanac ${TEST_LIBRARIES})
 ADD_TEST( NAME TestKSAlmanac COMMAND testksalmanac )
 SET_TESTS_PROPERTIES( TestKSAlmanac PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testkslogging testkslogging.cpp )
+TARGET_LINK_LIBRARIES( testkslogging ${TEST_LIBRARIES})
+ADD_TEST( NAME TestKSLogging COMMAND testkslogging )
+SET_TESTS_PROPERTIES( TestKSLogging PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testmpcparser testmpcparser.cpp )
+TARGET_LINK_LIBRARIES( testmpcparser ${TEST_LIBRARIES})
+ADD_TEST( NAME TestMPCParser COMMAND testmpcparser )
+SET_TESTS_PROPERTIES( TestMPCParser PROPERTIES LABELS "stable")
+
+ADD_EXECUTABLE( testcdsmirrors testcdsmirrors.cpp )
+target_include_directories( testcdsmirrors PRIVATE ${kstars_SOURCE_DIR}/kstars )
+TARGET_LINK_LIBRARIES( testcdsmirrors ${TEST_LIBRARIES} )
+ADD_TEST( NAME TestCDSMirrors COMMAND testcdsmirrors )
+SET_TESTS_PROPERTIES( TestCDSMirrors PROPERTIES LABELS "stable" )

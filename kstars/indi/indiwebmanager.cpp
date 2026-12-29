@@ -326,10 +326,18 @@ bool syncProfile(const QSharedPointer<ProfileInfo> &pi)
             profileScripts = doc.array();
     }
 
-    // Always update profile info with port and driver_source (include scripts if parsed successfully)
+    // Always update profile info with port, driver_source and autoconnect
+    // (include scripts if parsed successfully).
+    // autoconnect must be included so that the web manager can honour the
+    // KStars profile setting when it starts the INDI server.
+    // While the port selector is enabled the web manager must not connect the devices itself: it
+    // would connect them on the ports they last used, before the user selects any. Ekos connects
+    // them once the port selection is complete, or right away when there is nothing to select.
     url = QUrl(QString("http://%1:%2/api/profiles/%3").arg(pi->host).arg(QString::number(pi->INDIWebManagerPort)).arg(
                    pi->name));
-    QJsonObject profileObject{ { "port", pi->port }, {"driver_source", pi->driverSource} };
+    const bool webManagerAutoConnect = pi->autoConnect && pi->portSelector == false;
+    QJsonObject profileObject{ { "port", pi->port }, {"driver_source", pi->driverSource},
+        {"autoconnect", webManagerAutoConnect ? 1 : 0} };
     if (!profileScripts.isEmpty())
         profileObject["scripts"] = profileScripts;
 

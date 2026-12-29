@@ -95,15 +95,21 @@ void INDIListener::removeClient(ClientManager *cm)
         cm->removeManagedDriver(oneDriverInfo);
 }
 
-void INDIListener::processDevice(DeviceInfo *dv)
+void INDIListener::processDevice(const QSharedPointer<DeviceInfo> &dv)
 {
+    // newINDIDevice is a cross-thread queued connection: the ClientManager that emitted it
+    // may already have been destroyed (e.g. a rapid profile stop) by the time this slot runs.
+    // Qt safely returns nullptr from sender() in that case rather than a dangling pointer, so
+    // treat it the same as DriverManager::setClientStarted/setClientFailed/setClientTerminated
+    // already do: there is nothing meaningful left to do with a device from a defunct client.
     ClientManager *cm = qobject_cast<ClientManager *>(sender());
-    Q_ASSERT_X(cm, __FUNCTION__, "Client manager is not valid.");
+    if (cm == nullptr)
+        return;
 
     qCDebug(KSTARS_INDI) << "INDIListener: New device" << dv->getDeviceName();
 
     QSharedPointer<ISD::GenericDevice> gd;
-    gd.reset(new ISD::GenericDevice(*dv, cm, this));
+    gd.reset(new ISD::GenericDevice(dv, cm, this));
 
     auto isConnected = gd->isConnected();
     // If already connected, we need to process all the properties as well
@@ -203,6 +209,16 @@ void INDIListener::processMessage(INDI::BaseDevice dp, int messageID)
     {
         if (oneDevice->getDeviceName() == dp.getDeviceName())
         {
+#if KSTARS_HAS_INDI_SAME_DEVICE
+            // A device with the same name may have been torn down and replaced by a
+            // fresh instance (e.g. profile disconnect/reconnect, driver restart) between
+            // the time this message was queued and now. In that case messageID refers to
+            // the old instance's message log, not this one's, so skip it instead of
+            // risking an out-of-range read on the new device's (shorter) log.
+            if (!oneDevice->getBaseDevice().isSameDevice(dp))
+                break;
+#endif
+
             oneDevice->processMessage(messageID);
             break;
         }

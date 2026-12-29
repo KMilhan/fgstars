@@ -77,8 +77,7 @@ if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_headless_ux_screenshot kstars_indi_test_runtime)
 endif()
 
-
-ADD_EXECUTABLE(test_ekos_simulator ${KSTARS_UI_EKOS_SRC} test_ekos_simulator.cpp test_ekos_simulator.h)
+ADD_EXECUTABLE(test_ekos_simulator ${KSTARS_UI_EKOS_SRC} test_ekos_simulator.cpp test_ekos_simulator.h test_ekos_helper.cpp test_ekos_helper.h)
 TARGET_LINK_LIBRARIES(test_ekos_simulator ${KSTARS_UI_EKOS_LIBS})
 ADD_TEST(NAME TestEkosSimulator COMMAND test_ekos_simulator)
 set_tests_properties(TestEkosSimulator PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
@@ -188,12 +187,31 @@ if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_starstudio_targetfinder kstars_indi_test_runtime)
 endif()
 
+# Video recordings run in real time, kept apart from TestEkosCapture
+ADD_EXECUTABLE(test_ekos_capture_video ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_capture_video.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_capture_video ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosCaptureVideo COMMAND test_ekos_capture_video)
+SET_TESTS_PROPERTIES(TestEkosCaptureVideo PROPERTIES LABELS "stable;ui" TIMEOUT 600 RESOURCE_LOCK "kstars-ui")
+set_tests_properties(TestEkosCaptureVideo PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_capture_video kstars_indi_test_runtime)
+endif()
+
 ADD_EXECUTABLE(test_ekos_filterwheel ${KSTARS_UI_EKOS_SRC} test_ekos_filterwheel.cpp test_ekos_filterwheel.h test_ekos_helper.cpp test_ekos_helper.h)
 TARGET_LINK_LIBRARIES(test_ekos_filterwheel ${KSTARS_UI_EKOS_LIBS})
 ADD_TEST(NAME TestEkosFilterWheel COMMAND test_ekos_filterwheel)
 set_tests_properties(TestEkosFilterWheel PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_ekos_filterwheel kstars_indi_test_runtime)
+endif()
+
+ADD_EXECUTABLE(test_ekos_buildfilteroffsets ${KSTARS_UI_EKOS_SRC} test_ekos_buildfilteroffsets.cpp test_ekos_helper.cpp test_ekos_helper.h)
+TARGET_LINK_LIBRARIES(test_ekos_buildfilteroffsets ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosBuildFilterOffsets COMMAND test_ekos_buildfilteroffsets)
+SET_TESTS_PROPERTIES(TestEkosBuildFilterOffsets PROPERTIES LABELS "ui" TIMEOUT 600)
+set_tests_properties(TestEkosBuildFilterOffsets PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_buildfilteroffsets kstars_indi_test_runtime)
 endif()
 
 ADD_EXECUTABLE(test_ekos_capture_count ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_capture_count.cpp test_ekos_capture_count.h)
@@ -228,9 +246,49 @@ ADD_TEST(
 SET_TESTS_PROPERTIES(TestEkosWorkspaceAlign PROPERTIES LABELS "stable;ui" TIMEOUT 600)
 set_tests_properties(TestEkosWorkspaceAlign PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
 
+ADD_EXECUTABLE(test_ekos_align_slew ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_capture_helper.cpp test_ekos_align_slew.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_align_slew ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosAlignSlew COMMAND test_ekos_align_slew)
+SET_TESTS_PROPERTIES( TestEkosAlignSlew PROPERTIES LABELS "ui" TIMEOUT 600 )
 # excluded to avoid CI timelimit failure
 # ADD_TEST(NAME TestEkosAlign COMMAND test_ekos_align)
 # SET_TESTS_PROPERTIES( TestEkosAlign PROPERTIES LABELS "unstable;ui" TIMEOUT 600 )
+
+# needs a CCD simulator with SIM_POINTING_OFFSET and astrometry index files covering the simulator FOV
+ADD_EXECUTABLE(test_ekos_align_blind ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_align_blind.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_align_blind ${KSTARS_UI_EKOS_LIBS})
+# excluded to avoid CI timelimit failure, blind solving is slow
+# ADD_TEST(NAME TestEkosAlignBlind COMMAND test_ekos_align_blind)
+# SET_TESTS_PROPERTIES( TestEkosAlignBlind PROPERTIES LABELS "astrometry;ui" TIMEOUT 1800 )
+
+# needs astrometry index files covering the simulator FOV
+ADD_EXECUTABLE(test_ekos_align_diagnosis ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_align_diagnosis.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_align_diagnosis ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosAlignDiagnosis COMMAND test_ekos_align_diagnosis)
+SET_TESTS_PROPERTIES(TestEkosAlignDiagnosis PROPERTIES LABELS "astrometry;ui" TIMEOUT 900 RESOURCE_LOCK "kstars-ui")
+set_tests_properties(TestEkosAlignDiagnosis PROPERTIES ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_align_diagnosis kstars_indi_test_runtime)
+endif()
+
+# needs a CCD simulator with SIM_FIELD_ROTATION and astrometry index files covering the simulator FOV
+ADD_EXECUTABLE(test_ekos_fieldderotation_sim ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_fieldderotation_sim.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_fieldderotation_sim ${KSTARS_UI_EKOS_LIBS})
+# excluded until the INDI simulators with field rotation are released
+# ADD_TEST(NAME TestEkosFieldDerotationSim COMMAND test_ekos_fieldderotation_sim)
+# SET_TESTS_PROPERTIES( TestEkosFieldDerotationSim PROPERTIES LABELS "astrometry;ui" TIMEOUT 1800 )
+
+# needs a rotator simulator with ROTATOR_LIMITS and astrometry index files covering the simulator FOV
+ADD_EXECUTABLE(test_ekos_rotator_loadslew ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_rotator_loadslew.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_rotator_loadslew ${KSTARS_UI_EKOS_LIBS})
+# excluded until INDI with ROTATOR_LIMITS referenced to the last sync is released
+# ADD_TEST(NAME TestEkosRotatorLoadSlew COMMAND test_ekos_rotator_loadslew)
+# SET_TESTS_PROPERTIES( TestEkosRotatorLoadSlew PROPERTIES LABELS "astrometry;ui" TIMEOUT 1800 RESOURCE_LOCK "kstars-ui" )
+
+# needs an INDI server on 127.0.0.1 (PAC_TEST_PORT, default 7630) running the telescope, CCD and
+# alignment correction simulators, and astrometry index files covering the simulator FOV
+ADD_EXECUTABLE(test_ekos_pac_sim ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_pac_sim.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_pac_sim ${KSTARS_UI_EKOS_LIBS})
 
 ADD_EXECUTABLE(test_ekos_meridianflip ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp test_ekos_meridianflip_base.cpp test_ekos_meridianflip_base.h test_ekos_meridianflip.cpp test_ekos_meridianflip.h)
 TARGET_LINK_LIBRARIES(test_ekos_meridianflip ${KSTARS_UI_EKOS_LIBS})
@@ -305,6 +363,59 @@ if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_ekos_scheduler_ops kstars_indi_test_runtime)
 endif()
 
+# Weather tests with the INDI simulators. Each test function must run in a process of its own.
+ADD_EXECUTABLE(test_ekos_scheduler_weather ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_scheduler_helper.cpp test_ekos_scheduler_weather.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_scheduler_weather ${KSTARS_UI_EKOS_LIBS})
+SET(SCHEDULER_WEATHER_TESTS
+    testWeatherSoftShutdownSimulator
+    testWeatherHardShutdownSimulator
+    testWeatherMonitoringModeSimulator
+    testWeatherRecoveryAfterDawnRunsShutdown)
+SET(SCHEDULER_WEATHER_TEST_NAMES)
+FOREACH(weather_test ${SCHEDULER_WEATHER_TESTS})
+    ADD_TEST(NAME TestEkosSchedulerWeather_${weather_test} COMMAND test_ekos_scheduler_weather ${weather_test})
+    SET_TESTS_PROPERTIES(TestEkosSchedulerWeather_${weather_test} PROPERTIES LABELS "stable;ui" TIMEOUT 400 ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+    LIST(APPEND SCHEDULER_WEATHER_TEST_NAMES TestEkosSchedulerWeather_${weather_test})
+ENDFOREACH()
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_scheduler_weather kstars_indi_test_runtime)
+endif()
+
+# Task queue dome tests with the INDI simulators. Each test function starts its own profile
+# and must run in a process of its own.
+ADD_EXECUTABLE(test_ekos_taskqueue_dome ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_taskqueue_dome.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_taskqueue_dome ${KSTARS_UI_EKOS_LIBS})
+SET(TASKQUEUE_DOME_TESTS
+    testDomeWithShutterSimulator
+    testRollOffWithoutShutterSimulator)
+SET(TASKQUEUE_DOME_TEST_NAMES)
+FOREACH(dome_test ${TASKQUEUE_DOME_TESTS})
+    ADD_TEST(NAME TestEkosTaskQueueDome_${dome_test} COMMAND test_ekos_taskqueue_dome ${dome_test})
+    SET_TESTS_PROPERTIES(TestEkosTaskQueueDome_${dome_test} PROPERTIES LABELS "stable;ui" TIMEOUT 400 ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+    LIST(APPEND TASKQUEUE_DOME_TEST_NAMES TestEkosTaskQueueDome_${dome_test})
+ENDFOREACH()
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_taskqueue_dome kstars_indi_test_runtime)
+endif()
+
+# Observatory module with the INDI dome and weather simulators. Each test function starts its own
+# profile and must run in a process of its own.
+ADD_EXECUTABLE(test_ekos_observatory ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_observatory.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_observatory ${KSTARS_UI_EKOS_LIBS})
+SET(OBSERVATORY_TESTS
+    testWeatherAlertSimulator
+    testReconnectSimulator
+    testRelativeMoveSimulator)
+SET(OBSERVATORY_TEST_NAMES)
+FOREACH(observatory_test ${OBSERVATORY_TESTS})
+    ADD_TEST(NAME TestEkosObservatory_${observatory_test} COMMAND test_ekos_observatory ${observatory_test})
+    SET_TESTS_PROPERTIES(TestEkosObservatory_${observatory_test} PROPERTIES LABELS "stable;ui" TIMEOUT 400 ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+    LIST(APPEND OBSERVATORY_TEST_NAMES TestEkosObservatory_${observatory_test})
+ENDFOREACH()
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_observatory kstars_indi_test_runtime)
+endif()
+
 ADD_EXECUTABLE(test_artificial_horizon ${KSTARS_UI_EKOS_SRC} test_artificial_horizon.cpp test_artificial_horizon.h)
 TARGET_LINK_LIBRARIES(test_artificial_horizon ${KSTARS_UI_EKOS_LIBS})
 ADD_TEST(NAME TestArtificialHorizon COMMAND test_artificial_horizon)
@@ -313,6 +424,12 @@ set_tests_properties(TestArtificialHorizon PROPERTIES ENVIRONMENT "${KSTARS_UI_T
 if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_artificial_horizon kstars_indi_test_runtime)
 endif()
+
+# FITS Viewer UI (file dialogs, side panels, blinking a directory); no INDI devices
+ADD_EXECUTABLE(test_fitsviewer ${KSTARS_UI_EKOS_SRC} test_fitsviewer.cpp)
+TARGET_LINK_LIBRARIES(test_fitsviewer ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestFITSViewer COMMAND test_fitsviewer)
+SET_TESTS_PROPERTIES( TestFITSViewer PROPERTIES LABELS "stable;ui" TIMEOUT 600 )
 
 # JM 2021-10.16 PHD2 test often fails in CI so it is excluded now until it is fixed.
 #ADD_EXECUTABLE(test_ekos_guide ${KSTARS_UI_EKOS_SRC} test_ekos_guide.cpp)
@@ -323,6 +440,51 @@ endif()
             #${CMAKE_CURRENT_BINARY_DIR}/.PHDGuidingV2)
 #ADD_TEST(NAME TestEkosGuide COMMAND test_ekos_guide)
 #SET_TESTS_PROPERTIES( TestEkosGuide PROPERTIES LABELS "unstable;ui" TIMEOUT 600 )
+
+# Telescope, CCD and Guide Simulators, internal guider; no index files needed
+ADD_EXECUTABLE(test_ekos_guide_diagnosis ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_guide_diagnosis.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_guide_diagnosis ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosGuideDiagnosis COMMAND test_ekos_guide_diagnosis)
+SET_TESTS_PROPERTIES(TestEkosGuideDiagnosis PROPERTIES LABELS "ui" TIMEOUT 900 RESOURCE_LOCK "kstars-ui" ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_guide_diagnosis kstars_indi_test_runtime)
+endif()
+
+# Telescope, CCD and Guide Simulators, internal guider, real scheduler; no index files needed
+ADD_EXECUTABLE(test_ekos_scheduler_guide_recovery ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_capture_helper.cpp
+               test_ekos_scheduler_guide_recovery.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_scheduler_guide_recovery ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosSchedulerGuideRecovery COMMAND test_ekos_scheduler_guide_recovery)
+SET_TESTS_PROPERTIES(TestEkosSchedulerGuideRecovery PROPERTIES LABELS "ui" TIMEOUT 900 RESOURCE_LOCK "kstars-ui" ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_scheduler_guide_recovery kstars_indi_test_runtime)
+endif()
+
+ADD_EXECUTABLE(test_ekos_guide_gpgperiod ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_guide_gpgperiod.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_guide_gpgperiod ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosGuideGPGPeriod COMMAND test_ekos_guide_gpgperiod)
+SET_TESTS_PROPERTIES(TestEkosGuideGPGPeriod PROPERTIES LABELS "ui" TIMEOUT 600 ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_guide_gpgperiod kstars_indi_test_runtime)
+endif()
+
+# Manual dither with and without a guide camera, internal guider
+ADD_EXECUTABLE(test_ekos_guide_manual_dither ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_guide_manual_dither.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_guide_manual_dither ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosGuideManualDither COMMAND test_ekos_guide_manual_dither)
+SET_TESTS_PROPERTIES(TestEkosGuideManualDither PROPERTIES LABELS "stable;ui" TIMEOUT 600 ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_guide_manual_dither kstars_indi_test_runtime)
+endif()
+
+# Guide Simulator resolution switch (CCD_RESOLUTION), internal guider; no index files needed
+ADD_EXECUTABLE(test_ekos_guide_resolution ${KSTARS_UI_EKOS_SRC} test_ekos_helper.cpp test_ekos_helper.h test_ekos_guide_resolution.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_guide_resolution ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosGuideResolution COMMAND test_ekos_guide_resolution)
+SET_TESTS_PROPERTIES(TestEkosGuideResolution PROPERTIES LABELS "ui" TIMEOUT 900 RESOURCE_LOCK "kstars-ui" ENVIRONMENT "${KSTARS_UI_TEST_RUNTIME_ENVIRONMENT}")
+if(TARGET kstars_indi_test_runtime)
+    add_dependencies(test_ekos_guide_resolution kstars_indi_test_runtime)
+endif()
 
 ADD_EXECUTABLE(test_ekos_mount ${KSTARS_UI_EKOS_SRC} test_ekos_mount.cpp test_ekos_mount.h)
 TARGET_LINK_LIBRARIES(test_ekos_mount ${KSTARS_UI_EKOS_LIBS})
@@ -345,6 +507,31 @@ if(TARGET kstars_indi_test_runtime)
     add_dependencies(test_catalog_download kstars_indi_test_runtime)
 endif()
 
+# Creates its own KStars instance and closes it while it loads, so it does not use the startup wizards
+ADD_EXECUTABLE(test_kstars_close_while_loading ${KSTARS_UI_TESTS_SRC} test_kstars_close_while_loading.cpp)
+TARGET_LINK_LIBRARIES(test_kstars_close_while_loading ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestKStarsCloseWhileLoading COMMAND test_kstars_close_while_loading)
+SET_TESTS_PROPERTIES( TestKStarsCloseWhileLoading PROPERTIES LABELS "stable;ui" TIMEOUT 600 )
+
+# Creates its own KStars instance and closes it while the Imaging Planner loads its catalog
+ADD_EXECUTABLE(test_imagingplanner_close_while_loading ${KSTARS_UI_TESTS_SRC} test_imagingplanner_close_while_loading.cpp)
+TARGET_LINK_LIBRARIES(test_imagingplanner_close_while_loading ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestImagingPlannerCloseWhileLoading COMMAND test_imagingplanner_close_while_loading)
+SET_TESTS_PROPERTIES( TestImagingPlannerCloseWhileLoading PROPERTIES LABELS "stable;ui" TIMEOUT 600 )
+
+# The gain and offset of the frames when Capture loads its settings before it knows the camera's ranges.
+# Creates its own KStars instance and uses a camera that no INDI server sends.
+ADD_EXECUTABLE(test_ekos_capture_settings ${KSTARS_UI_TESTS_SRC} test_ekos_capture_settings.cpp)
+TARGET_LINK_LIBRARIES(test_ekos_capture_settings ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestEkosCaptureSettings COMMAND test_ekos_capture_settings)
+SET_TESTS_PROPERTIES( TestEkosCaptureSettings PROPERTIES LABELS "stable;ui" TIMEOUT 600 )
+
+# The sky objects the FITS Viewer finds in mono and color plate-solved images
+ADD_EXECUTABLE(test_fits_sky_objects ${KSTARS_UI_EKOS_SRC} test_fits_sky_objects.cpp)
+TARGET_LINK_LIBRARIES(test_fits_sky_objects ${KSTARS_UI_EKOS_LIBS})
+ADD_TEST(NAME TestFITSSkyObjects COMMAND test_fits_sky_objects)
+SET_TESTS_PROPERTIES( TestFITSSkyObjects PROPERTIES LABELS "stable;ui" TIMEOUT 600 )
+
 # These UI tests share global resources (KStars instance, INDI simulators, DBus services) and are not safe to run in parallel.
 set_tests_properties(
     TestEkosSimulator
@@ -353,12 +540,22 @@ set_tests_properties(
     TestEkosWorkspaceCapture
     TestEkosWorkspaceAlign
     TestEkosFilterWheel
+    TestEkosBuildFilterOffsets
     TestEkosMeridianFlipState
     TestEkosScheduler
     TestEkosSchedulerOps
+    ${SCHEDULER_WEATHER_TEST_NAMES}
+    ${TASKQUEUE_DOME_TEST_NAMES}
+    ${OBSERVATORY_TEST_NAMES}
     TestArtificialHorizon
+    TestFITSViewer
     TestEkosMount
     TestCatalogDownload
+    TestKStarsCloseWhileLoading
+    TestImagingPlannerCloseWhileLoading
+    TestEkosCaptureSettings
+    TestFITSSkyObjects
+    TestEkosGuideManualDither
     PROPERTIES RESOURCE_LOCK kstars-ui
 )
 

@@ -15,6 +15,7 @@
 #include "fitsviewer/fitsdata.h"
 #include "fitsviewer/fitsview.h"
 #include "guidealgorithms.h"
+#include "kstarsdata.h"
 #include "ksnotification.h"
 #include "ekos/auxiliary/stellarsolverprofileeditor.h"
 #include "fitsviewer/fitsdata.h"
@@ -41,6 +42,8 @@ InternalGuider::InternalGuider()
     pmath.reset(new cgmath());
     connect(pmath.get(), &cgmath::newStarPosition, this, &InternalGuider::newStarPosition);
     connect(pmath.get(), &cgmath::guideStats, this, &InternalGuider::guideStats);
+    connect(pmath.get(), &cgmath::newLog, this, &InternalGuider::newLog);
+    connect(pmath.get(), &cgmath::newAIState, this, &InternalGuider::newAIState);
 
     state = GUIDE_IDLE;
     m_DitherOrigin = QVector3D(0, 0, 0);
@@ -76,7 +79,12 @@ void InternalGuider::setTimer(std::unique_ptr<QTimer> &timer, Seconds seconds)
 void InternalGuider::setDarkGuideTimerInterval()
 {
     constexpr double kMinInterval = 0.5;  // 0.5s is the shortest allowed dark-guiding period.
-    const Seconds seconds(std::max(kMinInterval, Options::gPGDarkGuidingInterval()));
+    double interval = Options::gPGDarkGuidingInterval();
+    if (Options::aIDarkGuiding() && Options::rAGuidePulseAlgorithm() == Ekos::OpsGuide::AI_ALGORITHM)
+    {
+        interval = Options::aIDarkGuidingInterval();
+    }
+    const Seconds seconds(std::max(kMinInterval, interval));
     setTimer(m_darkGuideTimer, seconds);
 }
 
@@ -105,6 +113,22 @@ bool InternalGuider::guide()
     m_GuideFrame->disconnect(this);
 
     pmath->start();
+    // A fresh guiding session must never inherit a suspension. The scheduler restarts guiding with
+    // connectGuider() + guide() while guiding is suspended (e.g. after a block of flats), and Connect()
+    // resets the state to IDLE without clearing it, so cgmath silently skipped every frame: no
+    // corrections and no guide stats for the rest of the session (bug 526397).
+    pmath->suspend(false);
+
+    // AI algorithm selected but the AI guider could not be loaded (no/invalid weights): abort the
+    // session rather than silently guiding with the standard algorithm. cgmath has already logged
+    // the reason and shown a notification.
+    if (pmath->aiRequiredButUnavailable())
+    {
+        state = GUIDE_ABORTED;
+        Q_EMIT newStatus(state);
+        return false;
+    }
+
     Q_EMIT guideInfo("");
 
     m_starLostCounter = 0;
@@ -204,7 +228,10 @@ bool InternalGuider::suspend()
 
 void InternalGuider::startDarkGuiding()
 {
-    if (Options::gPGDarkGuiding())
+    bool gpgReady = Options::gPGDarkGuiding();
+    bool aiReady = (Options::aIDarkGuiding() && Options::rAGuidePulseAlgorithm() == Ekos::OpsGuide::AI_ALGORITHM);
+
+    if (gpgReady || aiReady)
     {
         connect(m_darkGuideTimer.get(), &QTimer::timeout, this, &InternalGuider::darkGuide, Qt::UniqueConnection);
 
@@ -523,6 +550,8 @@ bool InternalGuider::abortDither()
 {
     if (Options::ditherFailAbortsAutoGuide())
     {
+        // Only a dither failure that stops guiding is a failure; one that continues guiding reports nothing
+        setFailReason(Ekos::GuideFailReason::DitherFailed);
         Q_EMIT newStatus(Ekos::GUIDE_DITHERING_ERROR);
         abort();
         return false;
@@ -688,6 +717,7 @@ bool InternalGuider::calibrate()
             new CalibrationProcess(calibrationStartX, calibrationStartY,
                                    !Options::twoAxisEnabled()));
         state = GUIDE_CALIBRATING;
+        m_calibrationStarLostCounter = 0;
         Q_EMIT newStatus(GUIDE_CALIBRATING);
     }
 
@@ -712,6 +742,7 @@ bool InternalGuider::calibrate()
     pmath->getMutableCalibration()->setParameters(
         ccdPixelSizeX / 1000.0, ccdPixelSizeY / 1000.0, mountFocalLength,
         subBinX, subBinY, pierSide, mountRA, mountDEC);
+    pmath->getMutableCalibration()->setCamera(m_GuideCameraName, m_GuideChipWidth, m_GuideChipHeight);
 
     calibrationProcess->useCalibration(pmath->getMutableCalibration());
 
@@ -754,26 +785,53 @@ void InternalGuider::iterateCalibration()
 
         if (pmath->isStarLost())
         {
-            Q_EMIT newLog(i18n("Lost track of the guide star. "
-                               "Try increasing binning, square size or reducing pulse duration."));
-            Q_EMIT newStatus(Ekos::GUIDE_CALIBRATION_ERROR);
-            Q_EMIT calibrationUpdate(GuideInterface::CALIBRATION_MESSAGE_ONLY,
-                                     i18n("Guide Star lost."));
-            reset();
+            // A single lost-star frame used to abort calibration unconditionally, discarding
+            // every step already completed (West/East/North could all be done and South
+            // would still throw all of it away on one bad frame). Tolerate the same number
+            // of consecutive misses guiding/dithering already do before giving up, since a
+            // transient blip (seeing, a passing cloud) is common and calibration itself
+            // takes long enough that restarting it from scratch each time is expensive.
+            if (++m_calibrationStarLostCounter > MAX_LOST_STAR_THRESHOLD)
+            {
+                qCDebug(KSTARS_EKOS_GUIDE) << "Too many consecutive lost stars during calibration."
+                                           << m_calibrationStarLostCounter << "Aborting.";
+                setFailReason(Ekos::GuideFailReason::CalibrationStarLost);
+                Q_EMIT newLog(i18n("Lost track of the guide star. "
+                                   "Try increasing binning, square size or reducing pulse duration."));
+                Q_EMIT newStatus(Ekos::GUIDE_CALIBRATION_ERROR);
+                Q_EMIT calibrationUpdate(GuideInterface::CALIBRATION_MESSAGE_ONLY,
+                                         i18n("Guide Star lost."));
+                reset();
+                return;
+            }
+            qCDebug(KSTARS_EKOS_GUIDE) << "Calibration lost star, try" << m_calibrationStarLostCounter
+                                       << "of" << static_cast<int>(MAX_LOST_STAR_THRESHOLD) << "; waiting for next frame.";
             return;
         }
+        m_calibrationStarLostCounter = 0;
     }
     double starX, starY;
     pmath->getStarScreenPosition(&starX, &starY);
     calibrationProcess->iterate(starX, starY);
 
     auto status = calibrationProcess->getStatus();
-    if (status != GUIDE_CALIBRATING)
-        Q_EMIT newStatus(status);
+    // Guide reads why it failed when the error state arrives
+    if (status == GUIDE_CALIBRATION_ERROR)
+    {
+        FailInfo info;
+        info.reason = calibrationProcess->getFailReason();
+        info.pulse = calibrationProcess->getFailPulse();
+        info.drift = calibrationProcess->getFailDrift();
+        setFailInfo(info);
+    }
 
+    // The log first: a failure reported with the state, e.g. its diagnosis, then follows the reason in the log
     QString logStatus = calibrationProcess->getLogStatus();
     if (logStatus.length())
         Q_EMIT newLog(logStatus);
+
+    if (status != GUIDE_CALIBRATING)
+        Q_EMIT newStatus(status);
 
     QString updateMessage;
     double x, y;
@@ -853,13 +911,57 @@ bool InternalGuider::clearCalibration()
 
 bool InternalGuider::restoreCalibration()
 {
-    bool success = Options::reuseGuideCalibration() &&
-                   pmath->getMutableCalibration()->restore(
+    if (Options::reuseGuideCalibration() == false)
+        return false;
+
+    const Calibration::Optics current = currentOptics();
+    QString mismatch;
+    bool success = pmath->getMutableCalibration()->restore(
                        pierSide, Options::reverseDecOnPierSideChange(),
-                       subBinX, subBinY, &mountDEC);
+                       subBinX, subBinY, &mountDEC, &current, &mismatch);
     if (success)
+    {
+        // A calibration saved before the camera was recorded matched by pixel size and focal length.
+        // Take the current camera as its camera, so a later change of camera or size is noticed.
+        if (pmath->getCalibration().optics().camera.isEmpty())
+            pmath->getMutableCalibration()->setCamera(m_GuideCameraName, m_GuideChipWidth, m_GuideChipHeight);
         Q_EMIT DESwapChanged(pmath->getCalibration().declinationSwapEnabled());
+    }
+    else if (!mismatch.isEmpty())
+        Q_EMIT newLog(i18n("The saved guide calibration was made with other optics (%1). Calibrating again.", mismatch));
     return success;
+}
+
+QString InternalGuider::calibrationOpticsMismatch() const
+{
+    return pmath->getCalibration().opticsMismatch(currentOptics());
+}
+
+QString InternalGuider::savedCalibrationOpticsMismatch() const
+{
+    if (Options::reuseGuideCalibration() == false || Options::serializedCalibration().isEmpty())
+        return QString();
+    return Calibration::savedOpticsMismatch(Options::serializedCalibration(), currentOptics());
+}
+
+void InternalGuider::setGuideCamera(const QString &name, int chipWidth, int chipHeight)
+{
+    m_GuideCameraName = name;
+    m_GuideChipWidth  = chipWidth;
+    m_GuideChipHeight = chipHeight;
+}
+
+Calibration::Optics InternalGuider::currentOptics() const
+{
+    Calibration::Optics optics;
+    optics.camera        = m_GuideCameraName;
+    optics.chipWidth     = m_GuideChipWidth;
+    optics.chipHeight    = m_GuideChipHeight;
+    // CCD pixel values come in microns, the calibration keeps mm
+    optics.pixelWidthMm  = ccdPixelSizeX / 1000.0;
+    optics.pixelHeightMm = ccdPixelSizeY / 1000.0;
+    optics.focalLengthMm = mountFocalLength;
+    return optics;
 }
 
 void InternalGuider::setStarPosition(QVector3D &starCenter)
@@ -888,6 +990,30 @@ void InternalGuider::trackingStarSelected(int x, int y)
 void InternalGuider::setDECSwap(bool enable)
 {
     pmath->getMutableCalibration()->setDeclinationSwapEnabled(enable);
+}
+
+void InternalGuider::setMountCoords(const SkyPoint &position, ISD::Mount::PierSide side)
+{
+    GuideInterface::setMountCoords(position, side);
+
+    if (!pmath)
+        return;
+
+    // The AI feed-forward physics model needs altitude (refraction), declination and site latitude
+    // (parallactic angle) and the pier side (to reset its state across a meridian flip). Sourcing them
+    // here rather than from FITS header keywords means they are available for every guide frame -- the
+    // header values only exist when the camera driver snoops the mount -- and that they match the
+    // values OpsAIGuide recorded during data collection.
+    cgmath::MountState state;
+    state.altitude_deg    = mountAltitude.Degrees();
+    state.azimuth_deg     = mountAzimuth.Degrees();
+    state.declination_deg = mountDEC.Degrees();
+    state.pier_side_east  = (side == ISD::Mount::PIER_EAST);
+    if (KStarsData::Instance() && KStarsData::Instance()->geo() && KStarsData::Instance()->geo()->lat())
+        state.latitude_deg = KStarsData::Instance()->geo()->lat()->Degrees();
+    state.valid = true;
+
+    pmath->setMountState(state);
 }
 
 void InternalGuider::setStarDetectionAlgorithm(int index)
@@ -959,6 +1085,7 @@ bool InternalGuider::processGuiding()
     // On first frame, center the box (reticle) around the star so we do not start with an offset the results in
     // unnecessary guiding pulses.
     bool process = true;
+    bool fullFrameSearched = false;
 
     if (m_isFirstFrame)
     {
@@ -966,6 +1093,7 @@ bool InternalGuider::processGuiding()
         if (state == GUIDE_GUIDING)
         {
             GuiderUtils::Vector star_pos = pmath->findLocalStarPosition(m_ImageData, m_GuideFrame, true);
+            fullFrameSearched = true;
             if (star_pos.x != -1 && star_pos.y != -1)
                 pmath->setTargetPosition(star_pos.x, star_pos.y);
             else
@@ -977,10 +1105,30 @@ bool InternalGuider::processGuiding()
         }
     }
 
+    if (!process)
+    {
+        // No guide star to start from, e.g. when guiding was restarted under clouds: there is no correction and no
+        // deviation to report. Count the frame as a lost star, so that guiding searches for a star and gives up after
+        // the lost star timeout, instead of reporting a deviation of 0 on every frame while Capture exposes unguided.
+        m_starLostCounter++;
+        if (isPoorGuiding(pmath->getOutputParameters()))
+            return true;
+        if (!m_StreamingMode)
+            Q_EMIT frameCaptureRequested();
+        return true;
+    }
+
     if (process)
     {
         auto const timeStep = calculateGPGTimeStep();
         pmath->performProcessing(state, m_ImageData, m_GuideFrame, timeStep, &guideLog);
+        // Blue guide star boxes only for frames searched purely locally. This frame was also searched on the
+        // full frame above, so keep it green. Repaint now: Guide copies the view when the frame is done.
+        if (fullFrameSearched && m_GuideFrame->localSearchUsed())
+        {
+            m_GuideFrame->setLocalSearchUsed(false);
+            m_GuideFrame->updateFrame(true);
+        }
         if (pmath->usingSEPMultiStar())
         {
             QString info = "";
@@ -1074,7 +1222,11 @@ std::pair<Seconds, Seconds> InternalGuider::calculateGPGTimeStep()
     auto const captureInterval = Seconds(m_captureTimer->intervalAsDuration()) + guideDelay;
     auto const darkGuideInterval = Seconds(m_darkGuideTimer->intervalAsDuration());
 
-    if (!Options::gPGDarkGuiding() || !isInferencePeriodFinished())
+    bool gpgReady = (Options::gPGDarkGuiding() && isInferencePeriodFinished());
+    bool aiReady = (Options::aIDarkGuiding() && Options::rAGuidePulseAlgorithm() == Ekos::OpsGuide::AI_ALGORITHM
+                    && pmath->getAIGuider() && pmath->getAIGuider()->isLoaded());
+
+    if (!gpgReady && !aiReady)
     {
         return std::pair<Seconds, Seconds>(captureInterval, captureInterval);
     }
@@ -1109,14 +1261,20 @@ void InternalGuider::darkGuide()
     if (state != GUIDE_GUIDING)
         return;
 
-    if(Options::gPGDarkGuiding() && isInferencePeriodFinished())
+    bool gpgReady = (Options::gPGDarkGuiding() && isInferencePeriodFinished());
+    bool aiReady = (Options::aIDarkGuiding() && Options::rAGuidePulseAlgorithm() == Ekos::OpsGuide::AI_ALGORITHM
+                    && pmath->getAIGuider() && pmath->getAIGuider()->isLoaded());
+
+    if(gpgReady || aiReady)
     {
         const cproc_out_params *out;
         auto const timeStep = calculateGPGTimeStep();
         pmath->performDarkGuiding(state, timeStep);
 
         out = pmath->getOutputParameters();
-        Q_EMIT newSinglePulse(out->pulse_dir[GUIDE_RA], out->pulse_length[GUIDE_RA], DontCaptureAfterPulses);
+        // DarkGuidePulse (not DontCaptureAfterPulses): in streaming this must not arm the frame gate,
+        // or each between-frame prediction would drop the next real frame and starve the measurement loop.
+        Q_EMIT newSinglePulse(out->pulse_dir[GUIDE_RA], out->pulse_length[GUIDE_RA], DarkGuidePulse);
 
         emitAxisPulse(out);
     }
@@ -1169,6 +1327,14 @@ bool InternalGuider::selectAutoStarSEPMultistar()
 bool InternalGuider::SEPMultiStarEnabled()
 {
     return Options::guideAlgorithm() == SEP_MULTISTAR;
+}
+
+void InternalGuider::setMultiStarLocalSearch(bool enable)
+{
+    pmath->setMultiStarLocalSearch(enable);
+    // Switched off (Subframe unchecked, other algorithm or guider): green guide star boxes right away.
+    if (!enable && m_GuideFrame)
+        m_GuideFrame->setLocalSearchUsed(false);
 }
 
 bool InternalGuider::selectAutoStar()
@@ -1327,6 +1493,7 @@ bool InternalGuider::reacquire()
     }
     else if (reacquireTimer.elapsed() > static_cast<int>(Options::guideLostStarTimeout() * 1000))
     {
+        setFailReason(Ekos::GuideFailReason::StarLost);
         Q_EMIT newLog(i18n("Failed to find any suitable guide stars. Aborting..."));
         abort();
         return false;

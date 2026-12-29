@@ -97,6 +97,35 @@ class SchedulerUtils
                                       bool &hasAutoFocus, ModuleLogger *logger);
 
         /**
+             * @brief clearSequenceQueueCache Clears the in-memory cache of sequence queue file contents.
+             * Should be called when the scheduler is stopped or when sequence files may have been edited.
+             */
+        static void clearSequenceQueueCache();
+
+        /**
+             * @brief writeJobSequence Sets the target name and FITS directory of every job in a capture sequence and saves it
+             * as <outputDir>/<prefix>.esq. The text and the file name are written in UTF-8, the encoding that the readers
+             * of sequence and scheduler files expect.
+             * @param root root element of the capture sequence, modified in place
+             * @param prefix target name, also used as the base name of the sequence file
+             * @param outputDir directory for the captured frames and the sequence file, created if missing
+             * @return path of the saved sequence file, or an empty string if it could not be written
+             */
+        static QString writeJobSequence(XMLEle *root, const QString &prefix, const QString &outputDir);
+
+        /**
+             * @brief readFITSTarget Reads the target of an image from the primary header of a FITS file.
+             * The coordinates come from OBJCTRA/OBJCTDEC (sexagesimal) or else RA/DEC (degrees), the name from OBJECT.
+             * @param filename path of the FITS file
+             * @param ra right ascension of the target
+             * @param dec declination of the target
+             * @param objectName value of OBJECT, or empty if the header has none
+             * @param error why the target could not be read
+             * @return true if the coordinates were read, false otherwise
+             */
+        static bool readFITSTarget(const QString &filename, dms &ra, dms &dec, QString &objectName, QString &error);
+
+        /**
              * @brief estimateJobTime Estimates the time the job takes to complete based on the sequence file and what modules to utilize during the observation run.
              * @param job target job
              * @param capturedFramesCount a map of what's been captured already

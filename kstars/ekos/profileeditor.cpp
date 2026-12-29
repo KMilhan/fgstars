@@ -22,6 +22,22 @@
 #include <QDesktopServices>
 #include <QStandardItemModel>
 #include <QStringListModel>
+#include <QFont>
+#include <QBrush>
+#include <QColor>
+
+namespace
+{
+// Clients send a port as a number (as ProfileInfo::toJson does) or as text. QJsonValue::toString() returns the default
+// for a number, which reset a custom port to the default whenever a profile was saved. A number that is no port (-1 for
+// a local profile or no external guider) still gives the default, as before.
+QString portText(const QJsonValue &value, const QString &defaultPort)
+{
+    if (value.isDouble())
+        return value.toInt() > 0 ? QString::number(value.toInt()) : defaultPort;
+    return value.toString(defaultPort);
+}
+}
 
 ProfileEditorUI::ProfileEditorUI(QWidget *p) : QFrame(p)
 {
@@ -209,6 +225,12 @@ void ProfileEditor::saveProfile()
     // Set driver source from member variable (populated by setSettings)
     pi->driverSource = m_DriverSource;
 
+    // Apply any scripts passed via setSettings.
+    // Only overwrite when m_Scripts is non-empty so a plain desktop save never
+    // accidentally clears scripts configured via the Scripts button.
+    if (!m_Scripts.isEmpty())
+        pi->scripts = m_Scripts;
+
     KStarsData::Instance()->userdb()->SaveProfile(pi);
 
     // Ekos manager will reload and new profiles will be created
@@ -325,15 +347,21 @@ void ProfileEditor::setPi(const QSharedPointer<ProfileInfo> &newProfile)
     updateDriverCount();
 }
 
+bool ProfileEditor::isDriverLocallyAvailable(const QSharedPointer<DriverInfo> &driver) const
+{
+    if (driver->getAuxInfo().contains("LOCALLY_AVAILABLE"))
+        return driver->getAuxInfo().value("LOCALLY_AVAILABLE", false).toBool();
+
+    return false;
+}
+
 QString ProfileEditor::getTooltip(const QSharedPointer<DriverInfo> &driver)
 {
-    bool locallyAvailable = false;
-    if (driver->getAuxInfo().contains("LOCALLY_AVAILABLE"))
-        locallyAvailable = driver->getAuxInfo().value("LOCALLY_AVAILABLE", false).toBool();
     QString toolTipText;
-    if (!locallyAvailable)
+    if (!isDriverLocallyAvailable(driver))
         toolTipText = i18n(
-                          "<nobr>Available as <b>Remote</b> Driver. To use locally, install the corresponding driver.<nobr/>");
+                          "<nobr>Available as <b>Remote</b> Driver only. It is not installed locally and cannot be used in a "
+                          "<b>Local</b> profile. To use it locally, install the corresponding driver.<nobr/>");
     else
         toolTipText = i18n("<nobr><b>Label</b>: %1 &#9473; <b>Driver</b>: %2 &#9473; <b>Exec</b>: %3<nobr/>",
                            driver->getLabel(), driver->getName(), driver->getExecutable());
@@ -350,6 +378,11 @@ void ProfileEditor::loadDrivers()
 
     for (QSharedPointer<DriverInfo> driver : DriverManager::Instance()->getDrivers())
     {
+        // Skip entries without a label (e.g. manually-added Host client connections),
+        // which are not installable drivers and would otherwise leave behind empty groups.
+        if (driver->getLabel().isEmpty())
+            continue;
+
         categorizedDrivers[driver->getType()][driver->manufacturer()] << driver;
     }
 
@@ -367,11 +400,23 @@ void ProfileEditor::loadDrivers()
 
             for (const QSharedPointer<DriverInfo> &driver : it2.value())
             {
-                if (driver->getLabel().isEmpty())
-                    continue;
                 QStandardItem *driverItem = new QStandardItem(driver->getLabel());
                 driverItem->setToolTip(getTooltip(driver));
                 driverItem->setEditable(false);
+
+                const bool locallyAvailable = isDriverLocallyAvailable(driver);
+                driverItem->setData(locallyAvailable, Qt::UserRole + 1);
+
+                if (!locallyAvailable)
+                {
+                    // Distinguish remote-only drivers that cannot run in a Local profile.
+                    QFont italicFont = driverItem->font();
+                    italicFont.setItalic(true);
+                    driverItem->setFont(italicFont);
+                    driverItem->setForeground(QBrush(QColor(Qt::gray)));
+                    driverItem->setIcon(QIcon(":/icons/cloud-online.svg"));
+                }
+
                 manufacturerItem->appendRow(driverItem);
             }
         }
@@ -504,16 +549,21 @@ void ProfileEditor::setSettings(const QJsonObject &profile)
     ui->localMode->setChecked(profile["mode"].toString() == "local");
     ui->remoteMode->setChecked(profile["mode"].toString() == "remote");
     ui->remoteHost->setText(profile["remote_host"].toString("localhost"));
-    ui->remotePort->setText(profile["remote_port"].toString("7624"));
+    ui->remotePort->setText(portText(profile["remote_port"], "7624"));
     ui->guideTypeCombo->setCurrentIndex(profile["guiding"].toInt(0));
     ui->externalGuideHost->setText(profile["remote_guiding_host"].toString(("localhost")));
-    ui->externalGuidePort->setText(profile["remote_guiding_port"].toString("4400"));
+    ui->externalGuidePort->setText(portText(profile["remote_guiding_port"], "4400"));
     ui->INDIWebManagerCheck->setChecked(profile["use_web_manager"].toBool());
     ui->remoteDrivers->setText(profile["remote"].toString(ui->remoteDrivers->text()));
 
     // Extract driver source from JSON (defaults to "system" if not present)
     // TODO expose in UI?
     m_DriverSource = profile["driver_source"].toString("system");
+
+    // Preserve scripts from remote settings.
+    // Stored here and applied to pi->scripts in saveProfile() so they survive the
+    // round-trip through the ProfileEditor UI without needing user interaction.
+    m_Scripts = profile["scripts"].toString().toUtf8();
 
     profileDriversModel->clear();
 
@@ -609,13 +659,21 @@ void ProfileEditor::addDriver(const QModelIndex &index)
     }
 
     QSharedPointer<DriverInfo> driverInfo = DriverManager::Instance()->findDriverByLabel(driverLabel);
-    if (driverInfo)
+    if (!driverInfo)
+        return;
+
+    if (ui->localMode->isChecked() && !isDriverLocallyAvailable(driverInfo))
     {
-        QStandardItem *item = new QStandardItem(getIconForFamily(driverInfo->getType()), driverLabel);
-        item->setEditable(false);
-        profileDriversModel->appendRow(item);
-        profileDriversModel->sort(0);
+        KSNotification::error(i18n("<b>%1</b> is only available as a <b>Remote</b> driver and is not installed "
+                                   "locally. It cannot be added to a Local profile. Switch to a Remote profile "
+                                   "or install the driver locally.", driverLabel));
+        return;
     }
+
+    QStandardItem *item = new QStandardItem(getIconForFamily(driverInfo->getType()), driverLabel);
+    item->setEditable(false);
+    profileDriversModel->appendRow(item);
+    profileDriversModel->sort(0);
 }
 
 void ProfileEditor::addDriver()

@@ -137,17 +137,9 @@ void PolarAlignmentAssistant::setEnabled(bool enabled)
 void PolarAlignmentAssistant::startSolver()
 {
     auto profiles = getDefaultAlignOptionsProfiles();
-    SSolver::Parameters parameters;
-    // Get solver parameters
-    // In case of exception, use first profile
-    try
-    {
-        parameters = profiles.at(Options::solveOptionsProfile());
-    }
-    catch (std::out_of_range const &)
-    {
-        parameters = profiles[0];
-    }
+    // The selected profile may be one of the user's own profiles, which are not among the defaults
+    const uint index = Options::solveOptionsProfile();
+    SSolver::Parameters parameters = index < static_cast<uint>(profiles.size()) ? profiles.at(index) : profiles.first();
 
     // Double search radius
     parameters.search_radius = parameters.search_radius * 2;
@@ -157,7 +149,7 @@ void PolarAlignmentAssistant::startSolver()
     connect(m_Solver.get(), &SolverUtils::done, this, &PolarAlignmentAssistant::solverDone, Qt::UniqueConnection);
 
     // Use the scale and position from the most recent solve.
-    m_Solver->useScale(Options::astrometryUseImageScale(), m_LastPixscale * 0.9, m_LastPixscale * 1.1);
+    m_Solver->useScale(Options::astrometryUseImageScale(), m_LastPixscale, m_LastPixscale);
     m_Solver->usePosition(true, m_LastRa, m_LastDec);
     m_Solver->setHealpix(m_IndexToUse, m_HealpixToUse);
     m_Solver->runSolver(m_ImageData);
@@ -769,10 +761,21 @@ void PolarAlignmentAssistant::updateDisplay(Stage stage, const QString &message)
 
 void PolarAlignmentAssistant::startPAHProcess()
 {
+    // PAH can be started remotely (e.g. from EkosLive) while no mount is selected
+    if (m_CurrentTelescope == nullptr)
+    {
+        Q_EMIT newLog(i18n("Polar alignment requires a mount. Please select a mount in the optical train."));
+        return;
+    }
+
     qCInfo(KSTARS_EKOS_ALIGN) << QString("Starting Polar Alignment Assistant process %1 ...").arg(PAA_VERSION);
 
     auto executePAH = [ this ]()
     {
+        // The mount may have been removed while the meridian warning was displayed
+        if (m_CurrentTelescope == nullptr)
+            return;
+
         setPAHStage(PAH_FIRST_CAPTURE);
 
         if (Options::limitedResourcesMode())
@@ -1097,15 +1100,9 @@ void PolarAlignmentAssistant::startPAHRefreshProcess()
 
     // Reset automatic PAC correction state for new refresh session.
     m_CorrectionTimerStarted  = false;
+    m_PACMotionMs             = 0;
     m_AutoCorrectionActive    = false;
-    m_HasPrevCorrectionErrors = false;
-    m_PrevAzError             = 0.0;
-    m_PrevAltError            = 0.0;
-    m_AzDirectionFlipped      = false;
-    m_AltDirectionFlipped     = false;
-    m_ConfirmationPending     = false;
-    m_BestTotalError          = std::numeric_limits<double>::max();
-    m_NoImprovementCount      = 0;
+    m_PACPlanner.reset();
 
     setPAHStage(PAH_REFRESH);
     polarAlignWidget->updatePAHStage(m_PAHStage);
@@ -1379,6 +1376,8 @@ void PolarAlignmentAssistant::onPACStatusChanged(ISD::PAC::Status status)
             break;
 
         case ISD::PAC::PAC_CORRECTED:
+            if (m_AutoCorrectionActive)
+                m_PACMotionMs += m_PACMotionTimer.elapsed();
             m_AutoCorrectionActive = false;
             Q_EMIT newLog(i18n("PAC: Correction applied. Capturing next image to verify alignment..."));
             Q_EMIT captureAndSolve();
@@ -1424,9 +1423,9 @@ void PolarAlignmentAssistant::checkAndApplyAutoCorrection(double azError, double
         return;
     }
 
-    // Check correction timeout.
-    const int timeoutMs = Options::pAHCorrectionTimeout() * 1000;
-    if (m_CorrectionTimer.elapsed() >= timeoutMs)
+    // Check correction timeout. Time spent moving the PAC is not counted, only capturing and solving.
+    const qint64 timeoutMs = static_cast<qint64>(Options::pAHCorrectionTimeout()) * 1000;
+    if (m_CorrectionTimer.elapsed() - m_PACMotionMs >= timeoutMs)
     {
         Q_EMIT newLog(i18n("PAC: Correction timeout (%1s) reached. Total error is %2'. Stopping.",
                            Options::pAHCorrectionTimeout(),
@@ -1435,132 +1434,35 @@ void PolarAlignmentAssistant::checkAndApplyAutoCorrection(double azError, double
         return;
     }
 
-    // Determine corrected errors (direction may be flipped).
-    double correctedAzError  = azError;
-    double correctedAltError = altError;
+    // Decide between a correction, a confirmation solve and a stop.
+    const auto plan = m_PACPlanner.next(azError, altError, Options::pAHSuccessThreshold(),
+                                        Options::pAHAutoChangeDirection());
+    for (const auto &message : plan.messages)
+        Q_EMIT newLog(message);
 
-    // -----------------------------------------------------------------------
-    // CONFIRMATION PATH
-    // A confirmation re-solve was triggered last iteration because an axis
-    // error increased. We now check whether the increase is real (confirmed)
-    // or was just measurement noise (not confirmed). No correction was sent
-    // during the confirmation capture, so we intentionally skip the
-    // no-improvement counter here — the mount hasn't moved.
-    // -----------------------------------------------------------------------
-    if (m_ConfirmationPending)
+    switch (plan.action)
     {
-        m_ConfirmationPending = false;
+        case PACCorrectionPlanner::STOP_NO_IMPROVEMENT:
+            stopPAHProcess();
+            return;
 
-        if (Options::pAHAutoChangeDirection())
-        {
-            // Compare against the same m_Prev* values stored before the confirmation solve.
-            if (std::fabs(azError) > std::fabs(m_PrevAzError) && !m_AzDirectionFlipped)
-            {
-                correctedAzError     = -azError;
-                m_AzDirectionFlipped = true;
-                Q_EMIT newLog(i18n("PAC: Az error increase confirmed (%1' → %2') – reversing Az direction.",
-                                   QString::number(m_PrevAzError * 60.0, 'f', 1),
-                                   QString::number(azError       * 60.0, 'f', 1)));
-            }
-            else
-            {
-                Q_EMIT newLog(i18n("PAC: Az error increase not confirmed (likely noise) – keeping original direction."));
-            }
-
-            if (std::fabs(altError) > std::fabs(m_PrevAltError) && !m_AltDirectionFlipped)
-            {
-                correctedAltError     = -altError;
-                m_AltDirectionFlipped = true;
-                Q_EMIT newLog(i18n("PAC: Alt error increase confirmed (%1' → %2') – reversing Alt direction.",
-                                   QString::number(m_PrevAltError * 60.0, 'f', 1),
-                                   QString::number(altError       * 60.0, 'f', 1)));
-            }
-            else
-            {
-                Q_EMIT newLog(i18n("PAC: Alt error increase not confirmed (likely noise) – keeping original direction."));
-            }
-        }
-
-        // Update stored errors and fall through to send the (possibly flipped) correction.
-        m_PrevAzError             = azError;
-        m_PrevAltError            = altError;
-        m_HasPrevCorrectionErrors = true;
-    }
-    else
-    {
-        // -----------------------------------------------------------------------
-        // NORMAL PATH
-        // -----------------------------------------------------------------------
-
-        // No-improvement guard: counts iterations where a real correction was sent
-        // but total error still did not improve. Aborts after PAH_MAX_NO_IMPROVEMENT.
-        if (totalErrorArcMin < m_BestTotalError)
-        {
-            m_BestTotalError     = totalErrorArcMin;
-            m_NoImprovementCount = 0;
-        }
-        else
-        {
-            ++m_NoImprovementCount;
-            Q_EMIT newLog(i18n("PAC: No improvement for %1 consecutive iteration(s) (best: %2', current: %3').",
-                               m_NoImprovementCount,
-                               QString::number(m_BestTotalError, 'f', 1),
-                               QString::number(totalErrorArcMin, 'f', 1)));
-            if (m_NoImprovementCount >= PAH_MAX_NO_IMPROVEMENT)
-            {
-                Q_EMIT newLog(i18n("PAC: No improvement after %1 consecutive iterations. "
-                                   "Best error reached: %2'. Stopping polar alignment.",
-                                   PAH_MAX_NO_IMPROVEMENT,
-                                   QString::number(m_BestTotalError, 'f', 1)));
-                stopPAHProcess();
-                return;
-            }
-        }
-
-        // Check whether any axis error increased compared with the previous correction.
-        // If so, request a confirmation re-solve (no correction sent) before flipping.
-        bool needConfirmation = false;
-        if (Options::pAHAutoChangeDirection() && m_HasPrevCorrectionErrors)
-        {
-            if (std::fabs(azError) > std::fabs(m_PrevAzError) && !m_AzDirectionFlipped)
-            {
-                needConfirmation = true;
-                Q_EMIT newLog(i18n("PAC: Az error increased (%1' → %2') – re-solving to confirm before direction change.",
-                                   QString::number(m_PrevAzError * 60.0, 'f', 1),
-                                   QString::number(azError       * 60.0, 'f', 1)));
-            }
-            if (std::fabs(altError) > std::fabs(m_PrevAltError) && !m_AltDirectionFlipped)
-            {
-                needConfirmation = true;
-                Q_EMIT newLog(i18n("PAC: Alt error increased (%1' → %2') – re-solving to confirm before direction change.",
-                                   QString::number(m_PrevAltError * 60.0, 'f', 1),
-                                   QString::number(altError       * 60.0, 'f', 1)));
-            }
-        }
-
-        if (needConfirmation)
-        {
-            // Trigger a confirmation re-solve without sending any correction.
-            // m_PrevAzError / m_PrevAltError are intentionally NOT updated here so
-            // the same baseline is used for comparison in the confirmation call.
-            m_ConfirmationPending = true;
+        case PACCorrectionPlanner::CONFIRM:
+        case PACCorrectionPlanner::NOTHING_TO_CORRECT:
             Q_EMIT captureAndSolve();
             return;
-        }
 
-        // No confirmation needed: update stored errors and send correction.
-        m_PrevAzError             = azError;
-        m_PrevAltError            = altError;
-        m_HasPrevCorrectionErrors = true;
+        case PACCorrectionPlanner::SEND_CORRECTION:
+            break;
     }
 
     // Command the PAC to apply the correction.
     m_AutoCorrectionActive = true;
     Q_EMIT newLog(i18n("PAC: Commanding corrector – Az: %1'  Alt: %2'  Total: %3'",
-                       QString::number(correctedAzError  * 60.0, 'f', 1),
-                       QString::number(correctedAltError * 60.0, 'f', 1),
+                       QString::number(plan.azError  * 60.0, 'f', 1),
+                       QString::number(plan.altError * 60.0, 'f', 1),
                        QString::number(totalErrorArcMin,  'f', 1)));
-    m_PAC->startCorrection(correctedAzError, correctedAltError);
+    m_PACMotionTimer.start();
+    m_PAC->startCorrection(plan.azError, plan.altError);
     // The next captureAndSolve() will be emitted by onPACStatusChanged() when PAC_CORRECTED fires.
 }
 

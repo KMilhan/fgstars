@@ -14,10 +14,13 @@
 
 #include <QDialog>
 #include <QUrl>
+#include <functional>
 
 class QProgressIndicator;
 class SkyObject;
 class StarObject;
+class ArtificialHorizon;
+class TestMountModelTable;
 
 namespace Ekos
 {
@@ -28,9 +31,31 @@ class MountModel : public QDialog, public Ui::mountModel
 {
         Q_OBJECT
 
+        friend class ::TestMountModelTable;
+
     public:
+        struct AlignmentPoint
+        {
+            QString ra;
+            QString dec;
+            QString name;
+        };
+
         explicit MountModel(Align *parent);
         ~MountModel();
+
+        static QVector<AlignmentPoint> generateHaltonPoints(
+            int points,
+            double minAlt,
+            double maxAlt,
+            double maxAbsDec,
+            const dms &lst,
+            const dms &lat,
+            const ArtificialHorizon *horizon,
+            bool snap,
+            const std::function<const SkyObject*(double, double)> &lookupObject = nullptr,
+            const std::function<void(SkyObject*)> &updateCoords = nullptr
+        );
 
         enum ModelObjectType
         {
@@ -42,11 +67,6 @@ class MountModel : public QDialog, public Ui::mountModel
             OBJECT_FIXED_GRID
         };
 
-        void setTelescopeCoord(const SkyPoint &newCoord)
-        {
-            telescopeCoord = newCoord;
-        }
-
         bool isRunning() const
         {
             return m_IsRunning;
@@ -54,23 +74,63 @@ class MountModel : public QDialog, public Ui::mountModel
 
         void setAlignStatus(Ekos::AlignState state);
 
+        /**
+         * @brief Get all mount model settings as a variant map.
+         * @return QVariantMap containing alignment points data.
+         */
+        Q_INVOKABLE QVariantMap getAllSettings();
+
+        /**
+         * @brief Set all mount model settings from a variant map.
+         * @param settings QVariantMap containing alignment points data.
+         */
+        Q_INVOKABLE void setAllSettings(const QVariantMap &settings);
+
+        /**
+         * @brief Start or stop the alignment procedure.
+         */
+        Q_INVOKABLE void startStopAlignmentProcedure();
+
+        /**
+         * @brief Reset the alignment procedure.
+         */
+        Q_INVOKABLE void resetAlignmentProcedure();
+
+        /**
+         * @brief Clear all alignment points.
+         */
+        Q_INVOKABLE void slotClearAllAlignPoints();
+
+        /**
+         * @brief Generate wizard alignment points.
+         */
+        Q_INVOKABLE void slotWizardAlignmentPoints();
+
+        /**
+         * @brief Add an alignment point.
+         */
+        Q_INVOKABLE void slotAddAlignPoint();
+
+        /**
+         * @brief Remove the selected alignment point.
+         */
+        Q_INVOKABLE void slotRemoveAlignPoint();
+
+        /**
+         * @brief Sort alignment points.
+         */
+        Q_INVOKABLE void slotSortAlignmentPoints();
+
     protected:
-        void slotWizardAlignmentPoints();
         void slotStarSelected(const QString selectedStar);
         void slotLoadAlignmentPoints();
         void slotSaveAlignmentPoints();
-        void slotClearAllAlignPoints();
-        void slotRemoveAlignPoint();
-        void slotAddAlignPoint();
         void slotFindAlignObject();
-        void resetAlignmentProcedure();
-        void startStopAlignmentProcedure();
         void startAlignmentPoint();
         void finishAlignmentPoint(bool solverSucceeded);
         void moveAlignPoint(int logicalIndex, int oldVisualIndex, int newVisualIndex);
         void alignTypeChanged(int alignType);
         void togglePreviewAlignPoints();
-        void slotSortAlignmentPoints();
         void onMountParkStatusChanged(ISD::ParkStatus status);
 
 
@@ -90,7 +150,6 @@ class MountModel : public QDialog, public Ui::mountModel
         void updatePreviewAlignPoints();
         void sortTableRows(int fromRow, const SkyPoint &start);
         void swapAlignPoints(int firstPt, int secondPt);
-        double halton(int index, int base);
 
         void saveAndOverrideSolverSettings();
         void restoreSolverSettings();
@@ -102,11 +161,13 @@ class MountModel : public QDialog, public Ui::mountModel
              * @param ra_str will contain the formatted RA string
              * @param dec_str will contain the formatted DEC string
              */
-        void getFormattedCoords(double ra, double dec, QString &ra_str, QString &dec_str);
+        static void getFormattedCoords(double ra, double dec, QString &ra_str, QString &dec_str);
+        QVariantList getAlignmentPointsList();
 
     Q_SIGNALS:
         void newLog(const QString &);
         void aborted();
+        void progressUpdated(const QVariantMap &settings);
 
     private:
 
@@ -116,16 +177,11 @@ class MountModel : public QDialog, public Ui::mountModel
         bool previewShowing { false };
         QVector<const StarObject *> alignStars;
         QUrl alignURL;
-        SkyPoint telescopeCoord;
-
         // Saved solver settings restored after model run
         bool m_solverSettingsSaved { false };
-        bool m_savedUsePosition { false };
-        bool m_savedUseScale { false };
         int m_savedGotoMode { 2 };  // Align::GOTO_NOTHING -- safe no-op default
 
         bool m_WaitingForUnpark { false };
-
 
 };
 }

@@ -93,6 +93,7 @@
 #endif
 
 #include "xplanet/opsxplanet.h"
+#include "auxiliary/ksutils.h"
 
 #ifdef HAVE_NOTIFYCONFIG
 #include <KNotifyConfigWidget>
@@ -101,6 +102,9 @@
 #include <KActionMenu>
 
 #include <KToggleAction>
+#include <KRecentFilesAction>
+#include <KSharedConfig>
+#include <KConfigGroup>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <KNSWidgets/dialog.h>
@@ -108,6 +112,9 @@
 #include <kns3/downloaddialog.h>
 #endif
 
+#include <QFileDialog>
+#include <QImageWriter>
+#include <QMimeDatabase>
 #include <QQuickWindow>
 #include <QQuickView>
 
@@ -1269,6 +1276,11 @@ void KStars::slotSetTime()
 //Set Time to CPU clock
 void KStars::slotSetTimeToNow()
 {
+    // Can be called over D-Bus before the sky map is created or after it is deleted.
+    // Changing the time updates sky objects, which also requires the sky map.
+    if (map() == nullptr)
+        return;
+
     data()->changeDateTime(KStarsDateTime::currentDateTimeUtc());
 
     if (Options::useAltAz())
@@ -1314,16 +1326,45 @@ void KStars::slotFind()
 void KStars::slotOpenFITS()
 {
 #ifdef HAVE_CFITSIO
-    auto fv = createFITSViewer();
+    auto fv = fitsViewerForOpenedImages();
     fv->openFile();
+    // Cancelled, or nothing to open: don't leave an empty viewer window behind
+    // (unless something closed it meanwhile, e.g. EkosLive stopping the profile: with Qt 5 a second close()
+    // sends another close event, and the viewer would be removed twice from the list of viewers)
+    if (fv->empty() && fv->isVisible())
+        fv->close();
+#endif
+}
+
+void KStars::slotOpenRecent(const QUrl &imageURL)
+{
+#ifdef HAVE_CFITSIO
+    openFITS(imageURL, true);
+#else
+    Q_UNUSED(imageURL);
+#endif
+}
+
+void KStars::addToRecentFiles(const QUrl &url)
+{
+#ifdef HAVE_CFITSIO
+    if (m_RecentFilesAction && url.isLocalFile())
+        m_RecentFilesAction->addUrl(url);
+#else
+    Q_UNUSED(url);
 #endif
 }
 
 void KStars::slotBlink()
 {
 #ifdef HAVE_CFITSIO
-    auto fv = createFITSViewer();
+    auto fv = fitsViewerForOpenedImages();
     fv->blink();
+    // Cancelled, or no images in the folder: don't leave an empty viewer window behind
+    // (unless something closed it meanwhile, e.g. EkosLive stopping the profile: with Qt 5 a second close()
+    // sends another close event, and the viewer would be removed twice from the list of viewers)
+    if (fv->empty() && fv->isVisible())
+        fv->close();
 #endif
 }
 
@@ -1373,14 +1414,32 @@ void KStars::slotExportImage()
     //QFileInfo::absolutePath: QFileInfo::absolutePath: Constructed with empty filename
     //As of 2014-07-19
     //QUrl fileURL = KFileDialog::getSaveUrl( QDir::homePath(), "image/png image/jpeg image/gif image/x-portable-pixmap image/bmp image/svg+xml" );
-    QUrl fileURL =
-        QFileDialog::getSaveFileUrl(KStars::Instance(), i18nc("@title:window", "Export Image"), QUrl(),
-                                    "Images (*.png *.jpeg *.gif *.bmp *.svg)");
+
+    // One MIME type per format the exporter can write. The file dialog lists them by name and gives the file the
+    // extension of the selected one.
+    QStringList mimeTypes { QStringLiteral("image/png"), QStringLiteral("image/jpeg"), QStringLiteral("image/svg+xml"),
+                            QStringLiteral("image/bmp") };
+    // Qt has no GIF writer of its own: only offer the format when an image plugin can write it.
+    if (QImageWriter::supportedMimeTypes().contains("image/gif"))
+        mimeTypes.append(QStringLiteral("image/gif"));
+
+    QFileDialog dialog(KStars::Instance(), i18nc("@title:window", "Export Image"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setMimeTypeFilters(mimeTypes);
 
     //User cancelled file selection dialog - abort image export
-    if (fileURL.isEmpty())
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedUrls().isEmpty())
     {
         return;
+    }
+
+    QUrl fileURL = dialog.selectedUrls().constFirst();
+
+    // The exporter picks the format from the extension, and not every platform's dialog adds one to a bare name.
+    if (QFileInfo(fileURL.fileName()).suffix().isEmpty())
+    {
+        const QString suffix = QMimeDatabase().mimeTypeForName(dialog.selectedMimeTypeFilter()).preferredSuffix();
+        fileURL.setPath(fileURL.path() + QLatin1Char('.') + (suffix.isEmpty() ? QStringLiteral("png") : suffix));
     }
 
     //Warn user if file exists!
@@ -1479,8 +1538,7 @@ void KStars::slotRunScript()
         // FIXME This is a hack and does not work on non-Linux systems
         // The Script Builder should generate files that can run cross-platform
         QProcess p;
-        QStringList arguments;
-        p.start(f.fileName(), arguments);
+        KSUtils::startProcess(p, f.fileName());
         if (!p.waitForStarted())
             return;
 
@@ -2006,11 +2064,9 @@ void KStars::slotEditViews()
 void KStars::slotFOVEdit()
 {
     QPointer<FOVDialog> fovdlg = new FOVDialog(this);
-    if (fovdlg->exec() == QDialog::Accepted)
-    {
-        FOVManager::save();
-        repopulateFOV();
-    }
+    fovdlg->exec();
+    FOVManager::save();
+    repopulateFOV();
     delete fovdlg;
 }
 
@@ -2198,6 +2254,12 @@ void KStars::slotAboutToQuit()
     }
     //explicitly save the colorscheme data to the config file
     data()->colorScheme()->saveToConfig();
+
+#ifdef HAVE_CFITSIO
+    // Persist the recently opened FITS files list.
+    if (m_RecentFilesAction)
+        m_RecentFilesAction->saveEntries(KSharedConfig::openConfig()->group(QStringLiteral("Recent Files")));
+#endif
 
     //synch the config file with the Config object
     writeConfig();

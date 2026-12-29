@@ -6,16 +6,22 @@
 
 #pragma once
 
-#include <Q3DSurface>
-#include <QCustom3DLabel>
+#include <QtGraphsWidgets/Q3DSurfaceWidgetItem>
+#include <QtGraphs/QCustom3DLabel>
+#include <QtQuickWidgets/QQuickWidget>
+
+#include <cstdint>
 
 #include "curvefit.h"
 #include "ui_aberrationinspector.h"
 #include "aberrationinspectorutils.h"
+#include "tiltcorrectionwidget.h"
 
 // The AberrationInspector class manages the Aberration Inspector dialog.
-// Settings are managed in a global way, rather than per Optical Train which would be overkill. The approach is the same as Focus
-// using loadSettings, connectSettings & syncSettings.
+// The inspector's own settings (tile selection, labels, CFZ, ...) are managed in a global way, rather than per Optical Train
+// which would be overkill. The approach is the same as Focus using loadSettings, connectSettings & syncSettings.
+// Exception: the embedded Tilt Correction Advisory (TiltCorrectionWidget) persists its plate settings PER optical train
+// (they genuinely differ per camera + tilt plate), in the Focus settings of the train, through abInsData::tiltSettings.
 //
 // Aberration Inspector uses focus position of different parts of the sensor to examine backfocus and tilt. A single Autofocus run can
 // be used as the basis for the analysis.
@@ -60,10 +66,6 @@
 //    Petzval surface.
 //
 
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-using namespace QtDataVisualization;
-#endif
-
 namespace Ekos
 {
 
@@ -77,7 +79,7 @@ class AberrationInspector : public QDialog, public Ui::aberrationInspectorDialog
     public:
 
         typedef enum { TILES_ALL, TILES_OUTER_CORNERS, TILES_INNER_DIAMOND } TileSelection;
-        typedef struct
+        struct abInsData
         {
             int run;
             CurveFitting::CurveFit curveFit;
@@ -92,7 +94,10 @@ class AberrationInspector : public QDialog, public Ui::aberrationInspectorDialog
             double starUnits;
             double cfzSteps;
             bool isPositionBased;
-        } abInsData;
+            // Loads and saves the Tilt Correction Advisory's plate settings in the Focus settings of the
+            // optical train (empty → global settings only).
+            TiltCorrectionWidget::TrainSettingsStore tiltSettings;
+        };
 
         /**
          * @brief create an AberrationInspector with the associated data
@@ -374,8 +379,11 @@ class AberrationInspector : public QDialog, public Ui::aberrationInspectorDialog
         // Plot widget
         AberrationInspectorPlot *m_plot;
 
+        // Tilt Correction Advisory widget
+        TiltCorrectionWidget *m_tiltCorrection { nullptr };
+
         // Graphic
-        Q3DSurface *m_graphic = nullptr;
+        Q3DSurfaceWidgetItem *m_graphic = nullptr;
         QSurface3DSeries *m_sensor = nullptr;
         QSurface3DSeries *m_petzval = nullptr;
         QSurfaceDataProxy *m_sensorProxy = nullptr;

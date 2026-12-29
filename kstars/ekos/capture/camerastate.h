@@ -268,6 +268,10 @@ class CameraState: public QObject
             m_lightBoxLightState = value;
         }
 
+        /**
+         * @brief lightBoxLightEnabled true if Capture has turned on the light box light, which
+         * is then turned off again when capturing ends.
+         */
         bool lightBoxLightEnabled() const
         {
             return m_lightBoxLightEnabled;
@@ -532,6 +536,21 @@ class CameraState: public QObject
          * @param value new sequence value
          */
         void changeSequenceValue(int index, QString key, QString value);
+
+        /**
+         * @brief resetSequenceStatus Set the status in the sequence array back to idle after the jobs have been reset,
+         * and announce the change so that clients do not keep showing the jobs as complete.
+         * @param index position in the array, or -1 for all jobs
+         */
+        void resetSequenceStatus(int index = -1);
+
+        /**
+         * @brief swapSequences Swap two entries of the sequence array after their jobs changed places, and announce
+         * the change.
+         * @param first position in the array
+         * @param second position in the array
+         */
+        void swapSequences(int first, int second);
 
         // ////////////////////////////////////////////////////////////////////
         // Action checks
@@ -844,6 +863,17 @@ class CameraState: public QObject
             return (m_CaptureState == CAPTURE_IDLE || m_CaptureState == CAPTURE_ABORTED || m_CaptureState == CAPTURE_SUSPENDED);
         }
 
+        /**
+         * @brief isCaptureSuspended Capturing has been stopped temporarily and is
+         *        expected to be resumed. In contrast to {@see #isCaptureStopped()}, this
+         *        excludes capturing that has been aborted, which must never be restarted
+         *        automatically.
+         */
+        bool isCaptureSuspended()
+        {
+            return (m_CaptureState == CAPTURE_SUSPENDED);
+        }
+
         bool isCapturePausing()
         {
             return (m_CaptureState == CAPTURE_PAUSE_PLANNED || m_CaptureState == CAPTURE_PAUSED);
@@ -992,6 +1022,16 @@ class CameraState: public QObject
         // initialize the class
         void init();
 
+        /**
+         * @brief Set the filter of the active job before in-sequence focusing.
+         * Another module may have changed the filter since the last frame, e.g. Align after a meridian flip or after
+         * the scheduler's alignment check. The job's own filter is only set when its next exposure starts, which is
+         * after focusing, so focusing would otherwise run on that other filter.
+         * @param reason why focusing is required
+         * @return true while the filter change is in progress, false when focusing may start
+         */
+        bool prepareFocusFilter(RefocusState::RefocusReason reason);
+
         // Container for the list of SequenceJobs.
         QSharedPointer < SequenceQueue > m_sequenceQueue;
         // Currently active sequence job.
@@ -1012,6 +1052,8 @@ class CameraState: public QObject
         QString m_CurrentFilterName { "--" };
         // holds the filter name used for focusing or "--" if the current one is used
         QString m_CurrentFocusFilterName { "--" };
+        // filter position requested by prepareFocusFilter(), INVALID_VALUE if none is pending
+        int m_FocusFilterRequest { INVALID_VALUE };
         // Captured Frames Map
         CapturedFramesMap m_capturedFramesMap;
         // are we in the starting phase of capturing?

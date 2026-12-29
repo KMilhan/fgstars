@@ -139,7 +139,7 @@
             <item row="4" column="1">
              <widget class="QCheckBox" name="guideDarkFrame">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Subtract dark frame. Create dark frames or defect maps in the Dark Library tool in the capture module.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Subtract dark frame. Create dark frames or defect maps in the Dark Library tool in the capture module.&lt;/p&gt;&lt;p&gt;The dark must be created in the same binning mode used while guiding — including hardware vs. software binning if the camera supports it — otherwise the correction will not match.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Dark</string>
@@ -149,7 +149,7 @@
             <item row="1" column="1">
              <widget class="QCheckBox" name="guideSubframe">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Subframe the image around the guide star. Or for PHD2, receive the Guide Star Image instead of the full image frame. For the Internal Guider, before checking this option, you must &lt;span style=&quot; font-weight:600;&quot;&gt;first&lt;/span&gt; capture an image and select a guide star. Uncheck it to take a full frame again. &lt;br/&gt;Please note: 'SEP Multi Star' &lt;span style=&quot; font-weight:600;&quot;&gt;cannot&lt;/span&gt; use subframe.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Subframe the image around the guide star. Or for PHD2, receive the Guide Star Image instead of the full image frame. For the Internal Guider, before checking this option, you must &lt;span style=&quot; font-weight:600;&quot;&gt;first&lt;/span&gt; capture an image and select a guide star. Uncheck it to take a full frame again. &lt;br/&gt;With 'SEP Multi Star', the full frame is still captured and shown, but while guiding the stars are only searched for around the guide and reference stars, which is much faster. Calibration, dithering and lost stars still search the full frame. The guide star boxes turn blue on frames that used this local search. This can be changed while guiding.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
               <property name="text">
                <string>Subframe</string>
@@ -234,13 +234,25 @@
              </widget>
             </item>
             <item row="3" column="1">
-             <widget class="QCheckBox" name="guideStreamingEnabled">
+             <widget class="QComboBox" name="guideStreamMode">
               <property name="toolTip">
-               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Enable streaming guide mode. When checked and the camera supports video streaming, the guide module captures frames via a continuous video stream instead of individual exposures. This significantly reduces per-frame overhead and enables higher guiding frequencies (e.g. 2–5 Hz) required by harmonic drives. Not compatible with dark-frame subtraction.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Guide capture mode:&lt;/p&gt;&lt;ul&gt;&lt;li&gt;&lt;b&gt;Stream OFF&lt;/b&gt;: capture individual guide exposures (default).&lt;/li&gt;&lt;li&gt;&lt;b&gt;Stream 16-bit&lt;/b&gt;: capture frames via a continuous 16-bit video stream (full sensor depth).&lt;/li&gt;&lt;li&gt;&lt;b&gt;Stream 8-bit&lt;/b&gt;: capture frames via a continuous 8-bit video stream (lower bandwidth).&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Streaming requires a camera that supports video streaming. It removes per-frame overhead and enables higher guiding frequencies (e.g. 2–5 Hz) that harmonic drives benefit from. This setting is saved per optical train.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
               </property>
-              <property name="text">
-               <string>Stream</string>
-              </property>
+              <item>
+               <property name="text">
+                <string>Stream OFF</string>
+               </property>
+              </item>
+              <item>
+               <property name="text">
+                <string>Stream 16-bit</string>
+               </property>
+              </item>
+              <item>
+               <property name="text">
+                <string>Stream 8-bit</string>
+               </property>
+              </item>
              </widget>
             </item>
             <item row="3" column="0" rowspan="2">
@@ -278,6 +290,31 @@
               </property>
               <property name="icon">
                <iconset theme="path-simplify"/>
+              </property>
+              <property name="iconSize">
+               <size>
+                <width>24</width>
+                <height>24</height>
+               </size>
+              </property>
+             </widget>
+            </item>
+            <item row="3" column="2">
+             <widget class="QPushButton" name="aiAssistantB">
+              <property name="minimumSize">
+               <size>
+                <width>24</width>
+                <height>24</height>
+               </size>
+              </property>
+              <property name="toolTip">
+               <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;AI Guiding (Experimental)&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Open the AI Guiding Assistant, or load trained weights.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+              </property>
+              <property name="text">
+               <string/>
+              </property>
+              <property name="icon">
+               <iconset theme="tools-wizard"/>
               </property>
               <property name="iconSize">
                <size>
@@ -1603,6 +1640,7 @@
   <tabstop>guideSubframe</tabstop>
   <tabstop>guideAutoStar</tabstop>
   <tabstop>clearCalibrationB</tabstop>
+  <tabstop>aiAssistantB</tabstop>
   <tabstop>stopB</tabstop>
   <tabstop>guideDarkFrame</tabstop>
   <tabstop>manualDitherB</tabstop>

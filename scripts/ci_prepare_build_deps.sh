@@ -33,7 +33,9 @@ install_apt() {
     libgsl-dev \
     libindi-dev \
     libkf6config-dev \
+    libkf6configwidgets-dev \
     libkf6crash-dev \
+    libkf6dbusaddons-dev \
     libkf6guiaddons-dev \
     libkf6i18n-dev \
     libkf6kio-dev \
@@ -56,8 +58,8 @@ install_apt() {
     python3-pip \
     qt6-base-dev \
     qt6-base-dev-tools \
-    qt6-datavis3d-dev \
     qt6-declarative-dev \
+    qt6-graphs-dev \
     qt6-multimedia-dev \
     qt6-positioning-dev \
     qt6-websockets-dev \
@@ -81,7 +83,9 @@ install_dnf() {
     git \
     gsl-devel \
     kf6-kconfig-devel \
+    kf6-kconfigwidgets-devel \
     kf6-kcrash-devel \
+    kf6-kdbusaddons-devel \
     kf6-kguiaddons-devel \
     kf6-ki18n-devel \
     kf6-kio-devel \
@@ -104,8 +108,8 @@ install_dnf() {
     python3 \
     python3-pip \
     qt6-qtbase-devel \
-    qt6-qtdatavis3d-devel \
     qt6-qtdeclarative-devel \
+    qt6-qtgraphs-devel \
     qt6-qtmultimedia-devel \
     qt6-qtpositioning-devel \
     qt6-qtsvg-devel \
@@ -133,7 +137,9 @@ install_pacman() {
     git \
     gsl \
     kconfig \
+    kconfigwidgets \
     kcrash \
+    kdbusaddons \
     kguiaddons \
     ki18n \
     kio \
@@ -153,8 +159,8 @@ install_pacman() {
     python \
     python-pip \
     qt6-base \
-    qt6-datavis3d \
     qt6-declarative \
+    qt6-graphs \
     qt6-multimedia \
     qt6-positioning \
     qt6-svg \

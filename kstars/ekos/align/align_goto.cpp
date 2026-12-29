@@ -37,9 +37,22 @@ namespace Ekos
 
 using PAA = PolarAlignmentAssistant;
 
-void Align::stop(Ekos::AlignState mode)
+void Align::stop(Ekos::AlignState mode, Ekos::AlignFailReason reason)
 {
+    const bool failure = mode == ALIGN_ABORTED || mode == ALIGN_FAILED;
+    // Read the facts before the counters below are reset
+    std::optional<AlignFacts> facts;
+    if (failure && AlignDiagnosis::isDiagnosable(reason))
+    {
+        facts = collectDiagnosisFacts();
+        facts->state = mode;
+        facts->reason = reason;
+    }
+
     m_CaptureTimer.stop();
+    m_CaptureRetryPending = false;
+    resetBusyWait();
+    m_SlewEndedIdleTimer.stop();
     m_RotatorTimer.invalidate();
     if (solverModeButtonGroup->checkedId() == SOLVER_LOCAL)
     {
@@ -59,39 +72,45 @@ void Align::stop(Ekos::AlignState mode)
     m_CaptureErrorCounter = 0;
     m_CaptureTimeoutCounter = 0;
     m_SlewErrorCounter = 0;
+    m_PreviousPAError = -1;
+    m_RotatorParityRetried = false;
     m_RemoteAlignTimer.stop();
 
-    disconnect(m_Camera, &ISD::Camera::newImage, this, &Ekos::Align::processData);
-    disconnect(m_Camera, &ISD::Camera::newExposureValue, this, &Ekos::Align::checkCameraExposureProgress);
-
-    if (rememberUploadMode != m_Camera->getUploadMode())
-        m_Camera->setUploadMode(rememberUploadMode);
-
-    // Remember to reset fast exposure
-    if (m_RememberCameraFastExposure)
+    // Stop can be requested (e.g. by mount motion or EkosLive) while no camera is selected.
+    ISD::CameraChip *targetChip = nullptr;
+    if (m_Camera)
     {
-        m_RememberCameraFastExposure = false;
-        m_Camera->setFastExposureEnabled(true);
-    }
+        disconnect(m_Camera, &ISD::Camera::newImage, this, &Ekos::Align::processData);
+        disconnect(m_Camera, &ISD::Camera::newExposureValue, this, &Ekos::Align::checkCameraExposureProgress);
 
-    auto targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
+        if (rememberUploadMode != m_Camera->getUploadMode())
+            m_Camera->setUploadMode(rememberUploadMode);
+
+        // Remember to reset fast exposure
+        if (m_RememberCameraFastExposure)
+            m_Camera->setFastExposureEnabled(true);
+
+        targetChip = m_Camera->getChip(useGuideHead ? ISD::CameraChip::GUIDE_CCD : ISD::CameraChip::PRIMARY_CCD);
+    }
+    m_RememberCameraFastExposure = false;
 
     // If capture is still in progress, let's stop that.
     if (matchPAHStage(PAA::PAH_POST_REFRESH))
     {
-        if (targetChip->isCapturing())
+        if (targetChip && targetChip->isCapturing())
             targetChip->abortExposure();
 
         appendLogText(i18n("Refresh is complete."));
     }
     else
     {
-        if (targetChip->isCapturing())
+        if (targetChip && targetChip->isCapturing())
         {
             targetChip->abortExposure();
             appendLogText(i18n("Capture aborted."));
         }
-        else
+        // Nothing was solving when the slew ended idle, the failure is already logged
+        else if (reason != AlignFailReason::SlewEndedIdle)
             appendLogText(i18n("Solver aborted."));
     }
 
@@ -99,6 +118,9 @@ void Align::stop(Ekos::AlignState mode)
     Q_EMIT newStatus(state);
 
     setAlignTableResult(ALIGN_RESULT_FAILED);
+
+    if (failure)
+        recordFailure(reason, facts);
 }
 
 void Align::updateProperty(INDI::Property prop)
@@ -117,6 +139,12 @@ void Align::updateProperty(INDI::Property prop)
         {
             // Idle --> Mount not tracking or slewing
             case IPS_IDLE:
+                // The slew is only complete when the mount tracks. A mount that stopped without tracking
+                // (e.g. at a limit) never gets there: give it some time, then fail the alignment.
+                // The polar alignment handles its own mount rotations.
+                if (state == ALIGN_SLEWING && !m_SlewEndedIdleTimer.isActive() &&
+                        (!m_PolarAlignmentAssistant || matchPAHStage(PAA::PAH_IDLE)) && didSlewStart())
+                    m_SlewEndedIdleTimer.start();
                 m_wasSlewStarted = false;
                 break;
 
@@ -124,6 +152,7 @@ void Align::updateProperty(INDI::Property prop)
             // then it just finished slewing
             case IPS_OK:
             {
+                m_SlewEndedIdleTimer.stop();
                 // Update the boxes as the mount just finished slewing
                 if (m_wasSlewStarted && Options::astrometryAutoUpdatePosition())
                 {
@@ -132,6 +161,15 @@ void Align::updateProperty(INDI::Property prop)
 
                     Options::setAstrometryPositionRA(nvp->np[0].value * 15);
                     Options::setAstrometryPositionDE(nvp->np[1].value);
+                }
+
+                // Invalidate cached PA if pier side changed (meridian flip)
+                if (m_wasSlewStarted && m_Mount && m_PreviousPAValid &&
+                        m_Mount->pierSide() != ISD::Mount::PIER_UNKNOWN &&
+                        m_Mount->pierSide() != m_PAValidPierSide)
+                {
+                    m_PreviousPAValid = false;
+                    qCDebug(KSTARS_EKOS_ALIGN) << "Pier side changed, invalidating cached PA";
                 }
 
                 // If we are looking for celestial pole
@@ -174,7 +212,17 @@ void Align::updateProperty(INDI::Property prop)
 
                     case ALIGN_SLEWING:
 
-                        if (!didSlewStart())
+                        // didSlewStart() only trusts an IPS_OK if we previously witnessed an
+                        // IPS_BUSY for this slew (or a 10s timer has elapsed). Some drivers
+                        // complete very short slews within a single status tick and never emit
+                        // an observable IPS_BUSY, so that condition alone can stay false forever
+                        // even though the mount genuinely already moved. Also accept the update
+                        // if the reported position differs from what it was right before this
+                        // slew was commanded: IPS_OK means "not busy" by INDI convention, so a
+                        // changed position can only mean the mount already reported completion,
+                        // never that it's still mid-slew.
+                        if (!didSlewStart() &&
+                                nvp->np[0].value == m_PreSlewRA && nvp->np[1].value == m_PreSlewDE)
                         {
                             qCDebug(KSTARS_EKOS_ALIGN) << "Mount slew planned, but not started slewing yet...";
                             break;
@@ -184,7 +232,41 @@ void Align::updateProperty(INDI::Property prop)
                         if (m_SolveFromFile)
                         {
                             m_SolveFromFile = false;
+
+                            // When loading a Solve & Slew image taken on a different pier side than the current mount,
+                            // the solver PA must be flipped by 180° to match the camera's physical orientation.
+                            // solverFOV->PA() is the sky orientation of the loaded image; if the image pierside
+                            // differs from the mount's current pierside, the camera PA that produces that same sky
+                            // orientation on the current side is rangePA(solverPA + 180°). Without this adjustment,
+                            // a ~180° unnecessary rotation would be commanded (e.g. 153.9° → -22° → back to 153.9°).
                             m_TargetPositionAngle = solverFOV->PA();
+
+                            // Check if the loaded image was taken on the opposite pier side
+                            if (Options::astrometryUseRotator() && RotatorUtils::Instance()->checkImageFlip()
+                                    && Options::astrometryFlipRotationAllowed())
+                            {
+                                // Image was taken on opposite pier side → apply 180° flip to target PA
+                                sRawAngle = RotatorUtils::Instance()->calcRotatorAngle(m_TargetPositionAngle);
+                                m_TargetPositionAngle = RotatorUtils::Instance()->calcCameraAngle(sRawAngle, true);
+                                // Consume the flip flag so subsequent checks don't double-flip
+                                RotatorUtils::Instance()->setImagePierside(ISD::Mount::PIER_UNKNOWN);
+                                qCDebug(KSTARS_EKOS_ALIGN) << "Solving from file: Pierside differs from mount,"
+                                                           << "flipping target PA to" << m_TargetPositionAngle;
+                            }
+                            // If no explicit pierside info but the current camera PA is ~180° away from the
+                            // solver PA, the image is effectively flipped. Skip rotation to preserve the current
+                            // orientation rather than rotating a full 180° unnecessarily.
+                            else if (Options::astrometryUseRotator() && Options::astrometryFlipRotationAllowed())
+                            {
+                                double paDiff = std::abs(KSUtils::rangePA(currentRotatorPA - m_TargetPositionAngle));
+                                if (std::abs(paDiff - 180.0) < ROTATOR_FLIP_TOLERANCE)
+                                {
+                                    appendLogText(i18n("PA difference ~%1°, image is flipped. Preserving rotator angle.",
+                                                       QString::number(paDiff, 'f', 1)));
+                                    m_TargetPositionAngle = std::numeric_limits<double>::quiet_NaN();
+                                }
+                            }
+
                             qCDebug(KSTARS_EKOS_ALIGN) << "Solving from file: Setting target PA to" << m_TargetPositionAngle;
 
                             setState(ALIGN_PROGRESS);
@@ -192,8 +274,7 @@ void Align::updateProperty(INDI::Property prop)
 
                             if (alignSettlingTime->value() >= DELAY_THRESHOLD_NOTIFY)
                                 appendLogText(i18n("Settling..."));
-                            m_resetCaptureTimeoutCounter = true;
-                            m_CaptureTimer.start(alignSettlingTime->value());
+                            scheduleCaptureAndSolve(alignSettlingTime->value());
                             return;
                         }
                         else if (m_CurrentGotoMode == GOTO_SLEW || (m_MountModel && m_MountModel->isRunning()))
@@ -210,8 +291,7 @@ void Align::updateProperty(INDI::Property prop)
 
                             if (alignSettlingTime->value() >= DELAY_THRESHOLD_NOTIFY)
                                 appendLogText(i18n("Settling..."));
-                            m_resetCaptureTimeoutCounter = true;
-                            m_CaptureTimer.start(alignSettlingTime->value());
+                            scheduleCaptureAndSolve(alignSettlingTime->value());
                         }
                         break;
 
@@ -227,7 +307,20 @@ void Align::updateProperty(INDI::Property prop)
             // Busy --> Mount Slewing or Moving (NSWE buttons)
             case IPS_BUSY:
             {
+                m_SlewEndedIdleTimer.stop();
                 m_wasSlewStarted = true;
+                // Mount is slewing — the camera PA will change relative to the sky,
+                // so any previously stored PA error is no longer valid for comparing
+                // rotation direction. Reset to avoid false-positive wrong-direction detection.
+                // Skip this while RotatorGOTO is set: that flag is true exactly during the
+                // sync+slew-back that follows a rotation, i.e. the mount motion here is part
+                // of the same verification cycle the tracker is meant to survive until the
+                // confirming solve runs (see checkIfRotationRequired()/align_solver.cpp).
+                if (m_PreviousPAError >= 0 && !RotatorGOTO)
+                {
+                    qCDebug(KSTARS_EKOS_ALIGN) << "Mount slew started. Clearing previous PA error tracker.";
+                    m_PreviousPAError = -1;
+                }
                 handleMountMotion();
             }
             break;
@@ -235,6 +328,7 @@ void Align::updateProperty(INDI::Property prop)
             // Alert --> Mount has problem moving or communicating.
             case IPS_ALERT:
             {
+                m_SlewEndedIdleTimer.stop();
                 m_wasSlewStarted = false;
 
                 if (state == ALIGN_SYNCING || state == ALIGN_SLEWING)
@@ -246,7 +340,7 @@ void Align::updateProperty(INDI::Property prop)
 
                     if (++m_SlewErrorCounter == 3)
                     {
-                        abort();
+                        stop(ALIGN_ABORTED, state == ALIGN_SYNCING ? AlignFailReason::SyncAlert : AlignFailReason::SlewAlert);
                         return;
                     }
                     else
@@ -275,10 +369,13 @@ void Align::updateProperty(INDI::Property prop)
         {
             appendLogText(i18n("Rotator error detected. Aborting alignment."));
             m_RotatorTimer.invalidate();
+            m_PreviousPAError = -1;
+            m_RotatorParityRetried = false;
             setState(ALIGN_FAILED);
             Q_EMIT newStatus(state);
             solveB->setEnabled(true);
             loadSlewB->setEnabled(true);
+            recordFailure(AlignFailReason::RotatorAlert);
             return;
         }
 
@@ -293,8 +390,31 @@ void Align::updateProperty(INDI::Property prop)
             if (diff <= Options::astrometryRotatorThreshold())
             {
                 appendLogText(i18n("Rotator reached camera position angle."));
-                RotatorGOTO = true; // Flag for SlewToTarget()
-                executeGOTO();
+                // NOTE: this "reached" signal only means the raw encoder matches the value
+                // that was *commanded* (computed from the current offset/parity model) — it is
+                // not confirmed by an actual plate solve. Deliberately do NOT clear
+                // m_PreviousPAError/m_RotatorParityRetried here: doing so would erase the
+                // baseline the wrong-direction check in align_solver.cpp needs to compare
+                // against once the next (real, solve-verified) measurement comes in. Both
+                // trackers are only cleared once that check has actually run and reached a
+                // verdict (success, retry, or abort).
+                qCDebug(KSTARS_EKOS_ALIGN) << "Rotator reached target PA.";
+                if (m_RotateBeforeSolve)
+                {
+                    // Rotate-first optimization: skip stale sync, go directly to capture
+                    m_RotateBeforeSolve = false;
+                    m_RotatorTimer.invalidate();
+                    setState(ALIGN_PROGRESS);
+                    Q_EMIT newStatus(state);
+                    if (alignSettlingTime->value() >= DELAY_THRESHOLD_NOTIFY)
+                        appendLogText(i18n("Settling..."));
+                    scheduleCaptureAndSolve(alignSettlingTime->value());
+                }
+                else
+                {
+                    RotatorGOTO = true; // Flag for SlewToTarget()
+                    executeGOTO();
+                }
             }
             else
             {
@@ -304,10 +424,13 @@ void Align::updateProperty(INDI::Property prop)
                     if (nvp->s == IPS_OK)
                     {
                         appendLogText(i18n("Rotator failed to arrive at the requested position angle (Deviation %1 arcmin).", diff));
+                        m_PreviousPAError = -1;
+                        m_RotatorParityRetried = false;
                         setState(ALIGN_FAILED);
                         Q_EMIT newStatus(state);
                         solveB->setEnabled(true);
                         loadSlewB->setEnabled(true);
+                        recordFailure(AlignFailReason::RotatorNotReached);
                     }
                 });
             }
@@ -396,8 +519,21 @@ void Align::Sync()
 
 void Align::Slew()
 {
+    m_SlewEndedIdleTimer.stop();
     setState(ALIGN_SLEWING);
     Q_EMIT newStatus(state);
+
+    // Snapshot the mount's currently-reported coordinates before commanding the slew, so the
+    // ALIGN_SLEWING/IPS_OK handler above can tell a fresh completion from a stale, pre-slew
+    // property value that simply hasn't been superseded by an observable IPS_BUSY yet.
+    if (auto pn = m_Mount->getNumber(m_Mount->isJ2000() ? "EQUATORIAL_COORD" : "EQUATORIAL_EOD_COORD"))
+    {
+        if (auto nvp = pn.getNumber())
+        {
+            m_PreSlewRA = nvp->np[0].value;
+            m_PreSlewDE = nvp->np[1].value;
+        }
+    }
 
     if (m_Mount->Slew(&m_TargetCoord))
     {
@@ -414,6 +550,7 @@ void Align::Slew()
         Q_EMIT newStatus(state);
         solveB->setEnabled(true);
         loadSlewB->setEnabled(true);
+        recordFailure(AlignFailReason::SlewRejected);
     }
 }
 
@@ -465,7 +602,7 @@ bool Align::loadAndSlew(QString fileURL)
 {
     if (fileURL.isEmpty())
         fileURL = QFileDialog::getOpenFileName(Ekos::Manager::Instance(), i18nc("@title:window", "Load Image"), dirPath,
-                                               "Images (*.fits *.fits.fz *.fits.gz *.fit *.fts *.xisf *.xisf.gz"
+                                               "Images (*.fits *.fits.fz *.fits.gz *.fit *.fts *.xisf *.xisf.gz "
                                                "*.jpg *.jpeg *.png *.gif *.bmp "
                                                "*.cr2 *.cr3 *.crw *.nef *.raf *.dng *.arw *.orf)");
 
@@ -554,7 +691,13 @@ bool Align::checkIfRotationRequired()
                     m_TargetPositionAngle = RotatorUtils::Instance()->calcCameraAngle(sRawAngle, true);
                     RotatorUtils::Instance()->setImagePierside(ISD::Mount::PIER_UNKNOWN); // ... once!
                 }
-                else if (Options::astrometryFlipRotationAllowed())
+                // Skip the flip-tolerance guess while a parity-correction retry is in flight
+                // (m_RotatorParityRetried): a wrong-direction rotator produces the exact same
+                // ~180°-off symptom as a genuine optical flip, but here we've already
+                // determined via a more reliable before/after comparison (align_solver.cpp)
+                // that it's a direction problem, not a flip to preserve. Falling through to
+                // the rotation command below is what the retry actually needs to happen.
+                else if (Options::astrometryFlipRotationAllowed() && !m_RotatorParityRetried)
                 {
                     double paDiff = std::abs(KSUtils::rangePA(currentRotatorPA - m_TargetPositionAngle));
                     if (std::abs(paDiff - 180.0) < ROTATOR_FLIP_TOLERANCE)
@@ -572,7 +715,7 @@ bool Align::checkIfRotationRequired()
                             Options::astrometryRotatorThreshold())
                     {
                         m_PreviousPAError = std::abs(KSUtils::rangePA(currentRotatorPA - m_TargetPositionAngle));
-                        Q_EMIT newSolverResults(m_TargetPositionAngle, 0, 0, 0);
+                        Q_EMIT newRotatorCommand(m_TargetPositionAngle);
                         appendLogText(i18n("Setting camera position angle to %1 degrees ...", m_TargetPositionAngle));
                         setState(ALIGN_ROTATING);
                         Q_EMIT newStatus(state);
@@ -635,16 +778,34 @@ void Align::checkRotatorTimeout()
         appendLogText(i18n("Rotator timeout after %1 seconds. Aborting alignment.",
                            Options::captureOperationsTimeout()));
         m_RotatorTimer.invalidate();
+        m_PreviousPAError = -1;
+        m_RotatorParityRetried = false;
         setState(ALIGN_FAILED);
         Q_EMIT newStatus(state);
         solveB->setEnabled(true);
         loadSlewB->setEnabled(true);
+        recordFailure(AlignFailReason::RotatorTimeout);
     }
     else
     {
         // Check again in 1 second
         QTimer::singleShot(1000, this, &Align::checkRotatorTimeout);
     }
+}
+
+// The slew ended with the mount idle and it didn't start tracking since: fail the alignment.
+void Align::checkSlewEndedIdle()
+{
+    if (state != ALIGN_SLEWING || m_Mount == nullptr)
+        return;
+    auto nvp = m_Mount->getNumber(m_Mount->isJ2000() ? "EQUATORIAL_COORD" : "EQUATORIAL_EOD_COORD");
+    if (!nvp || nvp.getState() != IPS_IDLE)
+        return;
+
+    appendLogText(i18n("Slewing failed: the mount stopped without tracking."));
+    KSNotification::event(QLatin1String("AlignFailed"), i18n("Astrometry alignment failed"),
+                          KSNotification::Align, KSNotification::Alert);
+    stop(ALIGN_FAILED, AlignFailReason::SlewEndedIdle);
 }
 
 // m_wasSlewStarted can't be false for more than 10s after a slew starts.
@@ -684,6 +845,22 @@ QList<double> Align::getSolutionResult()
 QList<double> Align::getTargetCoords()
 {
     return QList<double>() << m_TargetCoord.ra0().Hours() << m_TargetCoord.dec0().Degrees();
+}
+
+QList<double> Align::getAlignErrorResult()
+{
+    return QList<double>() << m_TargetDiffTotal << m_TargetDiffRA << m_TargetDiffDE
+           << m_TargetDiffAZ << m_TargetDiffAL;
+}
+
+double Align::getAccuracyThreshold()
+{
+    return static_cast<double>(alignAccuracyThreshold->value());
+}
+
+int Align::getMaxSolverIterations()
+{
+    return MAXIMUM_SOLVER_ITERATIONS;
 }
 
 void Align::setTargetPositionAngle(double value)

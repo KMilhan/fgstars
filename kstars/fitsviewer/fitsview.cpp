@@ -8,6 +8,8 @@
 #include "config-kstars.h"
 #include "fitsview.h"
 
+#include <algorithm>
+
 #include "fitsdata.h"
 #include "fitslabel.h"
 #include "hips/hipsfinder.h"
@@ -38,6 +40,7 @@
 #include <QApplication>
 #include <QImageReader>
 #include <QGestureEvent>
+#include <QKeyEvent>
 #include <QMutexLocker>
 #include <QElapsedTimer>
 
@@ -433,7 +436,7 @@ void FITSView::initStack()
     fitsWatcher.setFuture(m_ImageData->loadFromFile(noImage));
 }
 
-void FITSView::loadStack(const QStringList &inDir, const LiveStackData &params)
+void FITSView::loadStack(const QStringList &inDir, const StackData &params)
 {
 #if !defined (KSTARS_LITE)
     m_StackDir = (inDir.size() > 0) ?  inDir[0] : "";
@@ -463,7 +466,7 @@ void FITSView::loadStack(const QStringList &inDir, const LiveStackData &params)
         m_ImageData->setBayerParams(&param);
 
     connect(m_ImageData.data(), &FITSData::plateSolveSub, this, [this](const double ra, const double dec,
-            const double pixScale, const int index, const int healpix, const LiveStackFrameWeighting weighting)
+            const double pixScale, const int index, const int healpix, const StackFrameWeighting weighting)
     {
         Q_EMIT plateSolveSub(ra, dec, pixScale, index, healpix, weighting);
     });
@@ -479,6 +482,7 @@ void FITSView::loadStack(const QStringList &inDir, const LiveStackData &params)
     });
 
     connect(m_ImageData.data(), &FITSData::stackReady, this, &FITSView::stackReady);
+    connect(m_ImageData.data(), &FITSData::stackFailed, this, &FITSView::stackFailed);
 
     connect(m_ImageData.data(), &FITSData::stackUpdateStats, this, [this](const bool ok, const int sub,
             const int total, const double meanSNR, const double minSNR, const double maxSNR)
@@ -520,7 +524,7 @@ void FITSView::cancelStack()
 }
 
 // Called when post processing controls in Fitstab changed by the user.
-void FITSView::redoPostProcessStack(const LiveStackPPData &ppParams)
+void FITSView::redoPostProcessStack(const StackPPData &ppParams)
 {
 #if !defined(KSTARS_LITE)
     if (m_ImageData)
@@ -542,6 +546,20 @@ void FITSView::stackReady(const bool cancelled)
         }
     }
     Q_EMIT resetStack(cancelled);
+}
+
+void FITSView::stackFailed(const QString &reason)
+{
+    // Mirrors stackReady(false)'s "nothing usable" branch — FITSData::stackFailed()
+    // fires instead of stackReady() when a batch completed but produced no usable
+    // result (e.g. every sub failed calibration/alignment/plate-solving). Without
+    // this, resetStack() would never fire for that case, leaving the GUI's Start
+    // button/progress state stuck indefinitely with no indication anything went
+    // wrong — the exact same "stuck in Progressing" symptom a directory-matching
+    // bug elsewhere was found to also cause.
+    qCWarning(KSTARS_FITS) << "Live stack failed:" << reason;
+    fitsWatcher.setFuture(m_ImageData->loadFromFile(":/images/noimage.png"));
+    Q_EMIT resetStack(false);
 }
 
 void FITSView::clearData()
@@ -1677,7 +1695,7 @@ void FITSView::drawStarCentroid(QPainter * painter, double scale)
 
 void FITSView::drawTrackingBox(QPainter * painter, double scale)
 {
-    painter->setPen(QPen(Qt::green, scaleSize(2)));
+    painter->setPen(QPen(m_TrackingBoxColor, scaleSize(2)));
 
     if (trackingBox.isNull())
         return;
@@ -1802,11 +1820,73 @@ void FITSView::drawObjectNames(QPainter * painter, double scale)
         return;
     }
 
-    painter->setPen(QPen(QColor(KStarsData::Instance()->colorScheme()->colorNamed("FITSObjectLabelColor"))));
-    for (const auto &listObject : m_ImageData->getSkyObjects())
+    painter->setPen(QPen(QColor(KStarsData::Instance()->colorScheme()->colorNamed("FITSObjectLabelColor")), 2));
+
+    // Crowded fields (e.g. the Rosette Nebula's cluster of near-coincident NGC
+    // entries) can have several labels competing for the same screen space.
+    // Let the brightest/most prominent objects claim label space first, and
+    // skip drawing a label -- but still draw its marker -- if it would
+    // overlap one already placed by a higher-priority object.
+    QList<FITSSkyObject *> sortedObjects = m_ImageData->getSkyObjects();
+    std::sort(sortedObjects.begin(), sortedObjects.end(), [](FITSSkyObject * a, FITSSkyObject * b)
     {
-        painter->drawRect(listObject->x() * scale - 5, listObject->y() * scale - 5, 10, 10);
-        painter->drawText(listObject->x() * scale + 10, listObject->y() * scale + 10, listObject->skyObject()->name());
+        return a->skyObject()->mag() < b->skyObject()->mag();
+    });
+
+    const QFontMetrics fontMetrics(painter->font());
+    QList<QRectF> placedLabels;
+
+    for (const auto &listObject : sortedObjects)
+    {
+        SkyObject * so = listObject->skyObject();
+        const double px = listObject->x() * scale;
+        const double py = listObject->y() * scale;
+
+        // Extended objects (galaxies, clusters, nebulae, etc.) with a known angular
+        // size/rotation (derived by FITSData through the WCS solution) are drawn as
+        // an ellipse, so they read like astrometry.net-style annotations rather than
+        // a generic marker. Point sources (stars) get a small circle.
+        const double majorRadius = qMax(5.0, listObject->majorAxisPixels() * scale);
+        const double minorRadius = listObject->majorAxisPixels() > 0
+                                   ? qMax(5.0, listObject->minorAxisPixels() * scale)
+                                   : majorRadius;
+        const double rotation = listObject->rotationDegrees();
+
+        if (rotation != 0.0)
+        {
+            painter->save();
+            painter->translate(px, py);
+            painter->rotate(rotation);
+            painter->drawEllipse(QPointF(0, 0), majorRadius, minorRadius);
+            painter->restore();
+        }
+        else
+            painter->drawEllipse(QPointF(px, py), majorRadius, minorRadius);
+
+        // Prefer the object's common name when it has one (e.g. "Crescent Nebula"
+        // over "NGC 6888") -- it's what most users will recognize. Stars pulled
+        // from KStars' deep, on-demand-loaded catalogs have no proper name --
+        // StarObject already synthesizes "HD ####" as their name() in that case,
+        // so no special-casing is needed for them.
+        const QString label = so->hasLongName() ? so->longname() : so->name();
+
+        // Keep the label close to the marker even for huge objects (e.g. M31 spans
+        // hundreds of pixels) rather than offsetting it by the full radius.
+        const double labelOffset = qMin(majorRadius, 20.0) + 4;
+        const QPointF labelPos(px + labelOffset, py + 4);
+        const QRectF labelRect = fontMetrics.boundingRect(label).translated(labelPos.toPoint());
+
+        const bool collides = std::any_of(placedLabels.cbegin(), placedLabels.cend(),
+                                          [&labelRect](const QRectF & other)
+        {
+            return labelRect.intersects(other);
+        });
+
+        if (!collides)
+        {
+            painter->drawText(labelPos, label);
+            placedLabels.append(labelRect);
+        }
     }
 }
 
@@ -2373,6 +2453,7 @@ void FITSView::toggleObjects()
         else
             Q_EMIT catReset();
 #endif
+        m_QueueUpdate = true;
         updateFrame();
     }
 }
@@ -2393,7 +2474,7 @@ void FITSView::toggleStretch()
 
 void FITSView::toggleStarProfile()
 {
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
     showStarProfile = !showStarProfile;
     if(showStarProfile && trackingBoxEnabled)
         viewStarProfile();
@@ -2450,7 +2531,7 @@ void FITSView::move3DTrackingBox(int x, int y)
 
 void FITSView::viewStarProfile()
 {
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
     if(!trackingBoxEnabled)
     {
         setTrackingBoxEnabled(true);
@@ -2626,29 +2707,78 @@ void FITSView::setTrackingBoxEnabled(bool enable)
     }
 }
 
-void FITSView::wheelEvent(QWheelEvent * event)
+void FITSView::wheelEvent(QWheelEvent *event)
 {
-    //This attempts to send the wheel event back to the Scroll Area if it was taken from a trackpad
-    //It should still do the zoom if it is a mouse wheel
     if (event->source() == Qt::MouseEventSynthesizedBySystem)
     {
         QScrollArea::wheelEvent(event);
     }
     else
     {
+        if (!m_ImageData || !widget())
+            return;
+
 #if QT_VERSION < QT_VERSION_CHECK(5, 14, 0)
-        QPoint mouseCenter = getImagePoint(event->pos());
+        const QPoint mousePosition = event->pos();
 #else
-        QPoint mouseCenter = getImagePoint(event->position().toPoint());
+        const QPoint mousePosition = event->position().toPoint();
 #endif
+
+        const QSize oldSize = widget()->size();
+        const QPoint imagePosition = widget()->mapFrom(viewport(), mousePosition);
+
+        const bool anchorToMouse =
+            markerCrosshair.isNull() &&
+            !trackingBoxEnabled &&
+            !oldSize.isEmpty() &&
+            widget()->rect().contains(imagePosition);
+
         if (event->angleDelta().y() > 0)
             ZoomIn();
         else
             ZoomOut();
+
         event->accept();
-        cleanUpZoom(mouseCenter);
+
+        if (anchorToMouse)
+        {
+            // Keep the image point under the mouse stationary.
+            const QSize newSize = widget()->size();
+
+            const QPoint newImagePosition(
+                qRound(imagePosition.x() * double(newSize.width()) / oldSize.width()),
+                qRound(imagePosition.y() * double(newSize.height()) / oldSize.height()));
+
+            const QPoint delta = widget()->mapTo(viewport(), newImagePosition) - mousePosition;
+
+            horizontalScrollBar()->setValue(horizontalScrollBar()->value() + delta.x());
+            verticalScrollBar()->setValue(verticalScrollBar()->value() + delta.y());
+
+            updateMouseCursor();
+        }
+        else
+        {
+            cleanUpZoom();
+        }
     }
+
     Q_EMIT zoomRubberBand(getCurrentZoom() / ZOOM_DEFAULT);
+}
+
+void FITSView::keyPressEvent(QKeyEvent *event)
+{
+    // In a blink tab, plain Left/Right step to the previous/next image while the image fits the view
+    // horizontally (nothing to scroll). Zoomed in, they scroll the image as before.
+    const bool arrow = event->key() == Qt::Key_Left || event->key() == Qt::Key_Right;
+    const bool plain = (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    const bool fitsHorizontally = horizontalScrollBar()->maximum() <= horizontalScrollBar()->minimum();
+    if (m_BlinkStepKeys && arrow && plain && fitsHorizontally)
+    {
+        Q_EMIT blinkStepRequested(event->key() == Qt::Key_Right ? 1 : -1);
+        event->accept();
+        return;
+    }
+    QScrollArea::keyPressEvent(event);
 }
 
 /**
@@ -2858,7 +2988,7 @@ void FITSView::createFloatingToolBar()
                                    i18n("Detect Stars in Image"), this, SLOT(toggleStars()));
     toggleStarsAction->setCheckable(true);
 
-#ifdef HAVE_DATAVISUALIZATION
+#ifdef HAVE_QTGRAPHS
     toggleProfileAction =
         floatingToolBar->addAction(QIcon::fromTheme("star-profile", QIcon(":/icons/star_profile.svg")),
                                    i18n("View Star Profile..."), this, SLOT(toggleStarProfile()));

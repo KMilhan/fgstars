@@ -36,6 +36,7 @@ class TestFitsData : public QObject
         void testLoadCompressedFits_data();
         void testLoadCompressedFits();
         void testLoadRawRejectsInvalidData();
+        void testHeaderWithSlashes();
 
         void testCentroidAlgorithmBenchmark_data();
         void testCentroidAlgorithmBenchmark();
@@ -56,7 +57,50 @@ class TestFitsData : public QObject
         void testBahtinovFocusHFR();
 
         void testParallelSolvers();
+        void testParallelSolversMultiScales();
+        void testParallelSolversMultiDepths();
+
+        void testStackController();
+        void testStackControllerSolverProfile_data();
+        void testStackControllerSolverProfile();
+        void testBatchStackSmallFirstBatch();
+        void testBatchStackEviction();
+        void testResidentStackBytesWithoutStack();
+        void testMasterBuilder();
+        void testCropOperation();
+        void testAutoStretch();
+        void testCurveOperation();
+        void testSaturationOperation();
+        void testContrastOperation();
+        void testChannelBlendOperation();
+        void testChannelBlendRegistration_data();
+        void testChannelBlendRegistration();
+        void testDetectStarTrailing();
+
+        // How captured raw colour frames are debayered for display
+        void testPreviewDebayerMode_data();
+        void testPreviewDebayerMode();
+        void testSuperpixelDebayer_data();
+        void testSuperpixelDebayer();
+        void testSuperpixelDebayer8bit();
+        void testCapturedFramePreview_data();
+        void testCapturedFramePreview();
+        void testSuperpixelFlatKeepsADU();
+
+        // FITSData's per-channel median estimate
+        void testMedian_data();
+        void testMedian();
+
+        // FITS and XISF images with more channels than the statistics hold
+        void testLoadCube_data();
+        void testLoadCube();
+        void testStackCubeSubs();
+
+        // Per-channel minimum and maximum of colour images
+        void testChannelMinMax_data();
+        void testChannelMinMax();
     private:
+        void runParallelSolvers(int multiAlgoOverride);
         void startGuideDetect(const QString &filename);
         void guideLoadFinished();
         void guideDetectFinished();

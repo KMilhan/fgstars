@@ -159,6 +159,10 @@ enum COMMANDS
     ALIGN_MANUAL_ROTATOR_STATUS,
     ALIGN_MANUAL_ROTATOR_TOGGLE,
 
+    // Mount Model
+    MOUNT_MODEL_GET_ALL_SETTINGS,
+    MOUNT_MODEL_SET_ALL_SETTINGS,
+
     // Scheduler
     SCHEDULER_GET_ALL_SETTINGS,
     SCHEDULER_SET_ALL_SETTINGS,
@@ -262,10 +266,64 @@ enum COMMANDS
     LIVESTACKER_SET_ALL_SETTINGS,
     NEW_LIVESTACKER_STATE,
 
+    // Batch post-processing pipeline — a separate command
+    // surface from LiveStacker's above: these drive a StackController instance
+    // directly, with no FITSViewer/FITSTab window involved, for processing an
+    // already-captured folder of subs rather than a live capture session.
+    POSTPROCESS_STACK,
+    POSTPROCESS_STOP,
+    POSTPROCESS_CLOSE,
+    POSTPROCESS_BUILD_MASTER,
+    POSTPROCESS_INSPECT_DIRECTORY,
+    POSTPROCESS_CROP,
+    POSTPROCESS_APPLY_AUTOSTRETCH,
+    POSTPROCESS_APPLY_CURVE,
+    POSTPROCESS_APPLY_CURVE_PER_CHANNEL,
+    POSTPROCESS_APPLY_STRETCH,
+    POSTPROCESS_APPLY_SATURATION,
+    POSTPROCESS_APPLY_CONTRAST,
+    POSTPROCESS_APPLY_DENOISE,
+    POSTPROCESS_APPLY_BGE,
+    POSTPROCESS_APPLY_COLOR_CALIBRATION,
+    POSTPROCESS_LOAD_MASTER,
+    POSTPROCESS_BLEND_CHANNELS,
+    POSTPROCESS_REDO_POSTPROCESS,
+    POSTPROCESS_SAVE,
+    POSTPROCESS_GET_STATE,
+    POSTPROCESS_GET_HISTOGRAM,
+    POSTPROCESS_GET_STRETCH_CURVE,
+    POSTPROCESS_UNDO,
+    NEW_POSTPROCESS_STATE,
+
     // Artificial Horizon
     ARTIFICIAL_HORIZON_IMPORT,
     ARTIFICIAL_HORIZON_TOGGLE,
     ARTIFICIAL_HORIZON_GET,
+
+
+    // Filter Offset Builder
+    FILTER_OFFSET_GET_ALL_SETTINGS,
+    FILTER_OFFSET_SET_ALL_SETTINGS,
+    FILTER_OFFSET_CALCULATED,
+    FILTER_OFFSET_PROGRESS,
+
+    // AI Guider
+    AI_GUIDE_GET_ALL_SETTINGS,
+    AI_GUIDE_SET_ALL_SETTINGS,
+    NEW_AI_GUIDE_PROGRESS,
+    NEW_AI_GUIDE_LOG,
+    NEW_AI_GUIDE_COMPLETE,
+    NEW_AI_GUIDE_TRAINING_PROGRESS,
+    NEW_AI_GUIDE_TRAINING_COMPLETE,
+    NEW_AI_GUIDE_TRAINING_ERROR,
+
+    // Failure diagnosis
+    DIAGNOSIS_GET,
+    DIAGNOSIS_APPLY,
+    DIAGNOSIS_MARK,
+    DIAGNOSIS_CHECK,
+    EKOS_DIAGNOSIS,
+    EKOS_DIAGNOSIS_UPDATE,
 };
 
 static QMap<COMMANDS, QString> const commands =
@@ -415,6 +473,9 @@ static QMap<COMMANDS, QString> const commands =
     {ALIGN_MANUAL_ROTATOR_STATUS, "align_manual_rotator_status"},
     {ALIGN_MANUAL_ROTATOR_TOGGLE, "align_manual_rotator_toggle"},
 
+    {MOUNT_MODEL_GET_ALL_SETTINGS, "mount_model_get_all_settings"},
+    {MOUNT_MODEL_SET_ALL_SETTINGS, "mount_model_set_all_settings"},
+
     {PAH_START, "polar_start"},
     {PAH_STOP, "polar_stop"},
     {PAH_REFRESH, "polar_refresh"},
@@ -494,9 +555,55 @@ static QMap<COMMANDS, QString> const commands =
     {LIVESTACKER_SET_ALL_SETTINGS, "livestacker_set_all_settings"},
     {NEW_LIVESTACKER_STATE, "new_livestacker_state"},
 
+    {POSTPROCESS_STACK, "postprocess_stack"},
+    {POSTPROCESS_STOP, "postprocess_stop"},
+    {POSTPROCESS_CLOSE, "postprocess_close"},
+    {POSTPROCESS_BUILD_MASTER, "postprocess_build_master"},
+    {POSTPROCESS_INSPECT_DIRECTORY, "postprocess_inspect_directory"},
+    {POSTPROCESS_CROP, "postprocess_crop"},
+    {POSTPROCESS_APPLY_AUTOSTRETCH, "postprocess_apply_autostretch"},
+    {POSTPROCESS_APPLY_CURVE, "postprocess_apply_curve"},
+    {POSTPROCESS_APPLY_CURVE_PER_CHANNEL, "postprocess_apply_curve_per_channel"},
+    {POSTPROCESS_APPLY_STRETCH, "postprocess_apply_stretch"},
+    {POSTPROCESS_APPLY_SATURATION, "postprocess_apply_saturation"},
+    {POSTPROCESS_APPLY_CONTRAST, "postprocess_apply_contrast"},
+    {POSTPROCESS_APPLY_DENOISE, "postprocess_apply_denoise"},
+    {POSTPROCESS_APPLY_BGE, "postprocess_apply_bge"},
+    {POSTPROCESS_APPLY_COLOR_CALIBRATION, "postprocess_apply_color_calibration"},
+    {POSTPROCESS_LOAD_MASTER, "postprocess_load_master"},
+    {POSTPROCESS_BLEND_CHANNELS, "postprocess_blend_channels"},
+    {POSTPROCESS_REDO_POSTPROCESS, "postprocess_redo_postprocess"},
+    {POSTPROCESS_SAVE, "postprocess_save"},
+    {POSTPROCESS_GET_STATE, "postprocess_get_state"},
+    {POSTPROCESS_GET_HISTOGRAM, "postprocess_get_histogram"},
+    {POSTPROCESS_GET_STRETCH_CURVE, "postprocess_get_stretch_curve"},
+    {POSTPROCESS_UNDO, "postprocess_undo"},
+    {NEW_POSTPROCESS_STATE, "new_postprocess_state"},
+
     {ARTIFICIAL_HORIZON_IMPORT, "artificial_horizon_import"},
     {ARTIFICIAL_HORIZON_TOGGLE, "artificial_horizon_toggle"},
     {ARTIFICIAL_HORIZON_GET,    "artificial_horizon_get"},
+
+    {FILTER_OFFSET_GET_ALL_SETTINGS, "filter_offset_get_all_settings"},
+    {FILTER_OFFSET_SET_ALL_SETTINGS, "filter_offset_set_all_settings"},
+    {FILTER_OFFSET_CALCULATED, "filter_offset_calculated"},
+    {FILTER_OFFSET_PROGRESS, "filter_offset_progress"},
+
+    {AI_GUIDE_GET_ALL_SETTINGS, "ai_guide_get_all_settings"},
+    {AI_GUIDE_SET_ALL_SETTINGS, "ai_guide_set_all_settings"},
+    {NEW_AI_GUIDE_PROGRESS, "new_ai_guide_progress"},
+    {NEW_AI_GUIDE_LOG, "new_ai_guide_log"},
+    {NEW_AI_GUIDE_COMPLETE, "new_ai_guide_complete"},
+    {NEW_AI_GUIDE_TRAINING_PROGRESS, "new_ai_guide_training_progress"},
+    {NEW_AI_GUIDE_TRAINING_COMPLETE, "new_ai_guide_training_complete"},
+    {NEW_AI_GUIDE_TRAINING_ERROR, "new_ai_guide_training_error"},
+
+    {DIAGNOSIS_GET, "diagnosis_get"},
+    {DIAGNOSIS_APPLY, "diagnosis_apply"},
+    {DIAGNOSIS_MARK, "diagnosis_mark"},
+    {DIAGNOSIS_CHECK, "diagnosis_check"},
+    {EKOS_DIAGNOSIS, "ekos_diagnosis"},
+    {EKOS_DIAGNOSIS_UPDATE, "ekos_diagnosis_update"},
 };
 
 }

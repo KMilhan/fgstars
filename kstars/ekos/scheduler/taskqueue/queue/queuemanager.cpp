@@ -8,6 +8,10 @@
 #include "../task.h"
 #include "../tasktemplate.h"
 #include "../templatemanager.h"
+#include "Options.h"
+#include <ekos_scheduler_debug.h>
+
+#include <KLocalizedString>
 
 #include <QFile>
 #include <QJsonDocument>
@@ -184,8 +188,9 @@ bool QueueManager::saveQueue(const QString &filePath)
     return true;
 }
 
-bool QueueManager::loadQueue(const QString &filePath)
+bool QueueManager::loadQueue(const QString &filePath, LoadMode mode)
 {
+    m_loadErrors.clear();
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly))
     {
@@ -213,11 +218,11 @@ bool QueueManager::loadQueue(const QString &filePath)
     // Check if this is a collection file (has "tasks" array) or queue file (has "items" array)
     if (json.contains("tasks"))
     {
-        return loadCollectionFromJson(json);
+        return loadCollectionFromJson(json, mode);
     }
     else
     {
-        return fromJson(json);
+        return fromJson(json, mode);
     }
 }
 
@@ -243,23 +248,37 @@ QJsonObject QueueManager::toJson() const
     return json;
 }
 
-bool QueueManager::fromJson(const QJsonObject &json)
+bool QueueManager::fromJson(const QJsonObject &json, LoadMode mode)
 {
+    if (m_state == RUNNING)
+        return false;
+
     // Clear existing queue
     clear();
+    if (!json["items"].isArray())
+        return false;
 
     // Load items
     QJsonArray itemsArray = json["items"].toArray();
     for (const QJsonValue &val : itemsArray)
     {
         QueueItem *item = new QueueItem(this);
-        if (item->loadFromJson(val.toObject()))
+        if (item->loadFromJson(val.toObject()) && item->task() != nullptr)
         {
             m_items.append(item);
         }
         else
         {
+            const QString name = val.toObject()["task"].toObject()["name"].toString();
+            m_loadErrors.append(i18n("Cannot load task %1",
+                                     name.isEmpty() ? QString::number(m_items.count() + m_loadErrors.count() + 1) : name));
+            qCWarning(KSTARS_EKOS_SCHEDULER) << m_loadErrors.last();
             delete item;
+            if (mode == LOAD_COMPLETE)
+            {
+                clear();
+                return false;
+            }
         }
     }
 
@@ -276,8 +295,6 @@ bool QueueManager::fromJson(const QJsonObject &json)
         }
     }
 
-    // Return true if the JSON was successfully processed, regardless of whether any items were added.
-    // Actual loading errors (file not found, malformed JSON) are handled earlier.
     return true;
 }
 
@@ -345,6 +362,11 @@ Task *QueueManager::createTaskFromTemplate(const QString &templateId, const QMap
     if (!templateMgr)
         return nullptr;
 
+    // Load the templates on first use. Only running a collection file or the queue UI loaded them before,
+    // so the scheduler's park and unpark tasks found no template in a session without such a collection.
+    if (templateMgr->allTemplates().isEmpty() && !templateMgr->initialize())
+        return nullptr;
+
     // Load the template
     TaskTemplate *tmpl = templateMgr->getTemplate(templateId);
     if (!tmpl)
@@ -409,10 +431,14 @@ bool QueueManager::addDelayTask(int delaySeconds)
     return true;
 }
 
-bool QueueManager::loadCollectionFromJson(const QJsonObject &json)
+bool QueueManager::loadCollectionFromJson(const QJsonObject &json, LoadMode mode)
 {
-    // Clear existing queue
+    if (m_state == RUNNING)
+        return false;
+
     clear();
+    if (!json["tasks"].isArray())
+        return false;
 
     // Get template manager and ensure it's initialized
     TemplateManager *templateMgr = TemplateManager::Instance();
@@ -445,7 +471,14 @@ bool QueueManager::loadCollectionFromJson(const QJsonObject &json)
         // Find the template
         TaskTemplate *tmpl = templateMgr->getTemplate(templateId);
         if (!tmpl)
-            continue;
+        {
+            m_loadErrors.append(i18n("Unknown task template %1", templateId));
+            qCWarning(KSTARS_EKOS_SCHEDULER) << m_loadErrors.last();
+            if (mode == LOAD_VALID_TASKS)
+                continue;
+            clear();
+            return false;
+        }
 
         // Create task from template
         Task *task = new Task(this);
@@ -466,7 +499,60 @@ bool QueueManager::loadCollectionFromJson(const QJsonObject &json)
         }
         else
         {
+            m_loadErrors.append(i18nc("task name, then the reason", "Cannot create task %1: %2", templateId,
+                                      task->errorMessage()));
+            qCWarning(KSTARS_EKOS_SCHEDULER) << m_loadErrors.last();
             delete task;
+            if (mode == LOAD_VALID_TASKS)
+                continue;
+            // A part of the list must not run as if it were the list
+            clear();
+            return false;
+        }
+    }
+
+    // If camera warmup is enabled and this is the Observatory Shutdown collection,
+    // ensure a warmup task is appended at the end
+    if (Options::cameraWarmupEnabled() &&
+            json["name"].toString() == "Observatory Shutdown Tasks")
+    {
+        // Check if a warmup task already exists in the queue
+        bool hasWarmup = false;
+        for (QueueItem *item : m_items)
+        {
+            Task *existingTask = item->task();
+            if (existingTask && (existingTask->templateId() == "camera_warm" ||
+                                 existingTask->templateId() == "camera_warm_passive"))
+            {
+                hasWarmup = true;
+                break;
+            }
+        }
+
+        if (!hasWarmup)
+        {
+            TaskTemplate *warmTmpl = templateMgr->getTemplate("camera_warm");
+            if (warmTmpl)
+            {
+                QMap<QString, QVariant> parameters;
+                parameters["target_temperature"] = 20;
+                parameters["ramp_slope"] = static_cast<int>(Options::cameraWarmupRamp());
+                parameters["tolerance"] = 2.0;
+                parameters["ramp_threshold"] = 0.5;
+                parameters["max_wait_time"] = 600;
+
+                Task *warmTask = new Task(this);
+                if (warmTask->instantiateFromTemplate(warmTmpl, "", parameters))
+                {
+                    QueueItem *warmItem = new QueueItem(warmTask, this);
+                    // Append at the end so warmup runs after all parking tasks
+                    m_items.append(warmItem);
+                }
+                else
+                {
+                    delete warmTask;
+                }
+            }
         }
     }
 

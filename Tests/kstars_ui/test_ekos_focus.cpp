@@ -21,7 +21,20 @@
 #include "ekos/focus/focusutils.h"
 #include "ekos/workspacesession.h"
 #include "fitsviewer/summaryfitsview.h"
+#include "ekos/auxiliary/diagnosismanager.h"
+#include "ekos/auxiliary/opticaltrainmanager.h"
+#include "fitsviewer/fitsdata.h"
+#include "fitsviewer/fitsview.h"
+#include "indi/indicamera.h"
+#include "indi/indifocuser.h"
 #include "Options.h"
+#include "ekos/auxiliary/opticaltrainsettings.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QScopeGuard>
 
 #include <QTemporaryDir>
 
@@ -202,6 +215,8 @@ void TestEkosFocus::init()
 {
 }
 
+static bool focuserSimulatorIdle();
+
 void TestEkosFocus::cleanup()
 {
     if (Ekos::Manager::Instance())
@@ -215,8 +230,64 @@ void TestEkosFocus::cleanup()
                 QTRY_VERIFY_WITH_TIMEOUT(captureB->isEnabled(), 10000);
             if (stopFocusB != nullptr)
                 QTRY_VERIFY_WITH_TIMEOUT(!stopFocusB->isEnabled(), 10000);
+            // A failed run may still move the focuser back to its start, e.g. after a test skipped: the next test
+            // would find it busy
+            QTRY_VERIFY_WITH_TIMEOUT(focuserSimulatorIdle(), 60000);
         }
     KTELL_HIDE();
+}
+
+// Set the noise of the CCD Simulator used for focusing, wait until the driver confirms it, and return the previous value
+static bool setSimulatorNoise(double value, double &previous)
+{
+    auto camera = Ekos::OpticalTrainManager::Instance()->getCamera(
+                      Ekos::Manager::Instance()->focusModule()->mainFocuser()->opticalTrain());
+    KVERIFY_SUB(camera != nullptr);
+    auto settings = camera->getNumber("SIMULATOR_SETTINGS");
+    KVERIFY_SUB(settings.isValid());
+    auto noise = settings.findWidgetByName("SIM_NOISE");
+    KVERIFY_SUB(noise != nullptr);
+    previous = noise->getValue();
+    noise->setValue(value);
+    camera->sendNewProperty(settings);
+    KTRY_VERIFY_WITH_TIMEOUT_SUB(std::abs(camera->getNumber("SIMULATOR_SETTINGS").findWidgetByName("SIM_NOISE")->getValue()
+                                          - value) < 1e-6, 5000);
+    return true;
+}
+
+// Set the time the Focuser Simulator takes per step, wait until the driver confirms it, and return the previous value
+static bool setFocuserSimulatorDelay(double microseconds, double &previous)
+{
+    auto focuser = Ekos::OpticalTrainManager::Instance()->getFocuser(
+                       Ekos::Manager::Instance()->focusModule()->mainFocuser()->opticalTrain());
+    KVERIFY_SUB(focuser != nullptr);
+    auto delay = focuser->getNumber("DELAY");
+    KVERIFY_SUB(delay.isValid());
+    previous = delay[0].getValue();
+    delay[0].setValue(microseconds);
+    focuser->sendNewProperty(delay);
+    KTRY_VERIFY_WITH_TIMEOUT_SUB(std::abs(focuser->getNumber("DELAY")[0].getValue() - microseconds) < 1e-6, 5000);
+    return true;
+}
+
+// Current position reported by the Focuser Simulator
+static int focuserSimulatorPosition()
+{
+    auto focuser = Ekos::OpticalTrainManager::Instance()->getFocuser(
+                       Ekos::Manager::Instance()->focusModule()->mainFocuser()->opticalTrain());
+    if (focuser == nullptr || !focuser->getNumber("ABS_FOCUS_POSITION").isValid())
+        return -1;
+    return static_cast<int>(focuser->getNumber("ABS_FOCUS_POSITION")[0].getValue());
+}
+
+// The Focuser Simulator is not moving
+static bool focuserSimulatorIdle()
+{
+    auto focuser = Ekos::OpticalTrainManager::Instance()->getFocuser(
+                       Ekos::Manager::Instance()->focusModule()->mainFocuser()->opticalTrain());
+    if (focuser == nullptr || !focuser->getNumber("ABS_FOCUS_POSITION").isValid())
+        return true;
+    return focuser->getNumber("ABS_FOCUS_POSITION").getState() != IPS_BUSY;
 }
 
 void TestEkosFocus::testWorkspaceSessionTracksFocusFrame()
@@ -362,16 +433,18 @@ void TestEkosFocus::testCaptureStates()
     KTRY_FOCUS_GADGET(QPushButton, startLoopB);
     KTRY_FOCUS_GADGET(QPushButton, stopFocusB);
 
-    KTELL("Loop captures.\nAbort loop.\nExpect FRAMING, PROGRESS, ABORTED, ABORTED.");
+    KTELL("Loop captures.\nAbort loop.\nExpect FRAMING, PROGRESS, ABORTED.");
     KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 100.0, 3.0);
     KTRY_FOCUS_CLICK(startLoopB);
     QTRY_VERIFY_WITH_TIMEOUT(state_list.count() >= 1, 5000);
     KTRY_FOCUS_CLICK(stopFocusB);
-    QTRY_VERIFY_WITH_TIMEOUT(state_list.count() >= 4, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(state_list.count() >= 3, 5000);
+    // the abort is reported once
+    QTest::qWait(1000);
+    QCOMPARE(state_list.count(), 3);
     QCOMPARE((int)state_list[0], (int)Ekos::FocusState::FOCUS_FRAMING);
     QCOMPARE((int)state_list[1], (int)Ekos::FocusState::FOCUS_PROGRESS);
     QCOMPARE((int)state_list[2], (int)Ekos::FocusState::FOCUS_ABORTED);
-    QCOMPARE((int)state_list[3], (int)Ekos::FocusState::FOCUS_ABORTED);
     state_list.clear();
 
     KTRY_FOCUS_GADGET(QCheckBox, focusAutoStarEnabled);
@@ -391,17 +464,43 @@ void TestEkosFocus::testCaptureStates()
     focusAutoStarEnabled->setCheckState(Qt::CheckState::Unchecked);
     state_list.clear();
 
-    KTELL("Use an unsuccessful automatic star selection (not full-field).\nCapture a frame\nExpect PROGRESS, IDLE.\nCheck star selection.");
+    KTELL("Use an unsuccessful automatic star selection (not full-field).\nCapture a frame without stars and noise\nExpect PROGRESS, WAITING.\nCheck star selection.");
+    // The frame is too short to show stars. Without noise, it does not show a blob either: the star detection
+    // could select it, and Focus would then return to IDLE instead of waiting for a manual star selection.
+    double noise = 0;
+    QVERIFY(setSimulatorNoise(0, noise));
+    auto restoreNoise = qScopeGuard([noise]()
+    {
+        double ignored;
+        setSimulatorNoise(noise, ignored);
+    });
     KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 0.0, 3.0);
     focusAutoStarEnabled->setCheckState(Qt::CheckState::Checked);
     KTRY_FOCUS_DETECT(0.01, 1, 1);
     QTRY_VERIFY_WITH_TIMEOUT(state_list.count() >= 2, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(!stopFocusB->isEnabled(), 1000);
+    // the tracking box offered for the manual star selection, before the frame reset
+    FITSView * const focusView = Ekos::Manager::Instance()->focusModule()->mainFocuser()->findChild<FITSView *>();
+    QVERIFY(focusView != nullptr && focusView->imageData() != nullptr);
+    const QRect trackingBox = focusView->getTrackingBox();
+    const QSize imageSize(focusView->imageData()->width(), focusView->imageData()->height());
     KTRY_FOCUS_CLICK(resetFrameB);
-    QCOMPARE(state_list[0], Ekos::FocusState::FOCUS_PROGRESS);
-    QCOMPARE(state_list[1], Ekos::FocusState::FOCUS_WAITING);
     focusAutoStarEnabled->setCheckState(Qt::CheckState::Unchecked);
+    const QList<Ekos::FocusState> states = state_list;
     state_list.clear();
+    QCOMPARE(states[0], Ekos::FocusState::FOCUS_PROGRESS);
+    // Regression test: without a detected star, FITSData::getSelectedHFRStar() returns a default star at (0, 0).
+    // Focus took it for a selected star, subframed the image corner, found nothing there and returned to IDLE
+    // instead of waiting for a manual star selection.
+    QCOMPARE(states[1], Ekos::FocusState::FOCUS_WAITING);
+    // Regression test: the tracking box for the manual selection is centered in the frame, it used to be
+    // placed at the bottom right corner, mostly outside of the frame
+    QVERIFY2(QRect(QPoint(0, 0), imageSize).contains(trackingBox),
+             qPrintable(QString("tracking box (%1, %2, %3 x %4) outside of the %5 x %6 frame").arg(trackingBox.x())
+                        .arg(trackingBox.y()).arg(trackingBox.width()).arg(trackingBox.height())
+                        .arg(imageSize.width()).arg(imageSize.height())));
+    QVERIFY(std::abs(trackingBox.center().x() - imageSize.width() / 2) <= 2);
+    QVERIFY(std::abs(trackingBox.center().y() - imageSize.height() / 2) <= 2);
 }
 
 void TestEkosFocus::testDuplicateFocusRequest()
@@ -526,6 +625,56 @@ void TestEkosFocus::testFocusAbort()
     QVERIFY(!autofocus.started);
 }
 
+void TestEkosFocus::testFocusAbortWhileFocuserMoves()
+{
+    // Regression test: when autofocus was aborted while the focuser was still moving, the arrival of that move was
+    // taken for the first leg of the overscan move back to the initial position. The overscan correction was
+    // computed from the wrong position, and the focuser ended up near the aborted move's target.
+    KTELL("Sync high on meridian to avoid jitter in CCD Simulator.\nConfigure a fast autofocus.");
+    KTRY_FOCUS_SHOW();
+    KTRY_MOUNT_SYNC(60.0, true, -1);
+    const int initialFocusPosition = 35000;
+    KTRY_FOCUS_MOVETO(initialFocusPosition);
+    KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 100.0, 50);
+    KTRY_FOCUS_EXPOSURE(1, 99);
+
+    KTELL("Slow down the focuser so that each autofocus step takes a few seconds.");
+    // 2 ms per step: the first outward step of 5,100 steps takes about 10 seconds
+    double delay = 0;
+    QVERIFY(setFocuserSimulatorDelay(2000, delay));
+    auto restoreDelay = qScopeGuard([delay]()
+    {
+        double ignored;
+        setFocuserSimulatorDelay(delay, ignored);
+    });
+
+    KTRY_FOCUS_GADGET(QPushButton, startFocusB);
+    KTRY_FOCUS_GADGET(QPushButton, stopFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 1000);
+
+    KTELL("Start autofocus, abort it as soon as it moves the focuser.");
+    KFocusProcedureSteps autofocus;
+    bool moving = false;
+    auto focuser = Ekos::Manager::Instance()->focusModule()->mainFocuser().get();
+    QMetaObject::Connection logConnection = connect(focuser, &Ekos::Focus::newLog, this, [&moving](const QString & text)
+    {
+        if (text.contains("Focusing outward by") || text.contains("Focusing inward by"))
+            moving = true;
+    });
+    KTRY_FOCUS_CLICK(startFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(autofocus.started, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(moving, 30000);
+    disconnect(logConnection);
+    KTRY_FOCUS_CLICK(stopFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(autofocus.aborted, 30000);
+
+    KTELL("Expect the focuser back at its initial position, and no further move.");
+    QTRY_COMPARE_WITH_TIMEOUT(focuserSimulatorPosition(), initialFocusPosition, 60000);
+    // a queued stray move would take seconds to complete
+    QTest::qWait(15000);
+    QCOMPARE(focuserSimulatorPosition(), initialFocusPosition);
+}
+
 void TestEkosFocus::testGuidingSuspendWhileFocusing()
 {
     KTELL("Sync high on meridian to avoid jitter in CCD Simulator\nConfigure a fast autofocus.");
@@ -597,9 +746,10 @@ void TestEkosFocus::testGuidingSuspendWhileFocusing()
 
 void TestEkosFocus::testFocusWhenMountFlips()
 {
-    KTELL("Sync high on meridian to avoid jitter in CCD Simulator.\nConfigure a fast autofocus.");
+    KTELL("Slew high, east of the meridian.\nConfigure a fast autofocus.");
     KTRY_FOCUS_SHOW();
-    KTRY_MOUNT_SYNC(60.0, true, +10.0 / 3600);
+    // far enough east that the slew and the focus configuration complete before the meridian
+    KTRY_MOUNT_SYNC(60.0, true, +90.0 / 3600);
     KTRY_FOCUS_MOVETO(35000);
     KTRY_FOCUS_CONFIGURE("SEP", "Iterative", 0.0, 100.0, 5);
     KTRY_FOCUS_EXPOSURE(3, 99);
@@ -625,6 +775,11 @@ void TestEkosFocus::testFocusWhenMountFlips()
     QVERIFY(!autofocus.started);
     QVERIFY(!autofocus.aborted);
     QVERIFY(!autofocus.complete);
+    // The mount must still be east of the meridian, otherwise the flip already happened before autofocus.
+    // Start autofocus a few seconds before the meridian, so that the flip occurs while it is running.
+    QVERIFY2(Ekos::Manager::Instance()->mountModule()->hourAngle() < -8.0 / 3600,
+             "Mount reached the meridian before autofocus could be configured");
+    QTRY_VERIFY_WITH_TIMEOUT(Ekos::Manager::Instance()->mountModule()->hourAngle() >= -8.0 / 3600, 120000);
     KTRY_FOCUS_CLICK(startFocusB);
     QTRY_VERIFY_WITH_TIMEOUT(autofocus.started, 5000);
 
@@ -765,6 +920,450 @@ void TestEkosFocus::testFocusFailure()
     QVERIFY(!autofocus.started);
 }
 
+void TestEkosFocus::testFocusDiagnosis()
+{
+    Ekos::DiagnosisManager *diagnosis = Ekos::Manager::Instance()->diagnosisManager();
+    QVERIFY(diagnosis);
+    diagnosis->clear();
+
+    QList<QJsonObject> reports;
+    QList<QJsonObject> updates;
+    const auto reportsConnection = connect(diagnosis, &Ekos::DiagnosisManager::newDiagnosis, this,
+                                           [&reports](const QString & module, const QJsonObject & report)
+    {
+        if (module == "focus")
+            reports << report;
+    });
+    const auto updatesConnection = connect(diagnosis, &Ekos::DiagnosisManager::diagnosisUpdated, this,
+                                           [&updates](const QJsonObject & update)
+    {
+        updates << update;
+    });
+    auto disconnectAll = qScopeGuard([reportsConnection, updatesConnection]()
+    {
+        disconnect(reportsConnection);
+        disconnect(updatesConnection);
+    });
+
+    KTELL("Sync high on meridian to avoid jitter in CCD Simulator");
+    KTRY_FOCUS_SHOW();
+    KTRY_MOUNT_SYNC(60.0, true, -1);
+
+    KTELL("Configure an autofocus that cannot see any star, as testFocusFailure does.");
+    KTRY_FOCUS_MOVETO(10000);
+    KTRY_FOCUS_CONFIGURE("SEP", "Polynomial", 0.0, 1.0, 0.1);
+    KTRY_FOCUS_EXPOSURE(0.01, 1);
+
+    KTRY_FOCUS_GADGET(QPushButton, startFocusB);
+    KTRY_FOCUS_GADGET(QPushButton, stopFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 1000);
+
+    KFocusProcedureSteps autofocus;
+    KTRY_FOCUS_CLICK(startFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(autofocus.started, 500);
+    // An earlier test may have left a run whose failed frame was still being measured: its report arrives late.
+    // While this run is in progress, a late measurement is dropped, so only this run's report counts.
+    reports.clear();
+
+    KTELL("The failed run gets one report, with the reason it failed.");
+    QTRY_VERIFY_WITH_TIMEOUT(!reports.isEmpty(), 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 10000);
+    const QJsonObject report = reports.last();
+    QCOMPARE(report["module"].toString(), QString("focus"));
+    QCOMPARE(report["reasonKey"].toString(), QString("no_stars"));
+    QCOMPARE(report["train"].toString(), Ekos::Manager::Instance()->focusModule()->mainFocuser()->opticalTrain());
+    QStringList items;
+    for (const auto &item : report["items"].toArray())
+        items << item.toObject()["id"].toString();
+    QVERIFY2(items.contains("focus_exposure_raise"), qPrintable(QJsonDocument(report).toJson()));
+    // One report per run
+    QTest::qWait(2000);
+    QCOMPARE(reports.size(), 1);
+
+    KTELL("Raising the exposure from the diagnosis changes it and starts autofocus again.");
+    autofocus.started = false;
+    const QJsonObject result = diagnosis->apply(report["id"].toString(), "focus_exposure_raise", true);
+    QVERIFY2(result["state"].toString() != "refused", qPrintable(QJsonDocument(result).toJson()));
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusExposure);
+    QCOMPARE(focusExposure->value(), 1.0);
+    QTRY_VERIFY_WITH_TIMEOUT(autofocus.started, 10000);
+    bool applied = false;
+    for (const auto &update : updates)
+        applied = applied || (update["itemId"].toString() == "focus_exposure_raise" && update["state"].toString() == "done");
+    QVERIFY(applied);
+
+    // Stopping the retried run is an abort: no new report
+    Ekos::Manager::Instance()->focusModule()->mainFocuser()->abort();
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 30000);
+    QTest::qWait(1000);
+    QCOMPARE(reports.size(), 1);
+}
+
+void TestEkosFocus::testAutofocusNeverReachesFocus()
+{
+    Ekos::DiagnosisManager *diagnosis = Ekos::Manager::Instance()->diagnosisManager();
+    QVERIFY(diagnosis);
+    diagnosis->clear();
+    auto focusModule = Ekos::Manager::Instance()->focusModule();
+
+    QList<QJsonObject> reports;
+    bool complete = false;
+    bool aborted = false;
+    // The code of every abort: a retry emits the code of the failed attempt, the end of a run without a retry left
+    // emits a forced abort
+    QList<Ekos::AutofocusFailReason> abortCodes;
+    const auto reportsConnection = connect(diagnosis, &Ekos::DiagnosisManager::newDiagnosis, this,
+                                           [&reports](const QString & module, const QJsonObject & report)
+    {
+        if (module == "focus")
+            reports << report;
+    });
+    const auto abortedConnection = connect(focusModule, &Ekos::FocusModule::autofocusAborted, this,
+                                           [&](const QString &, const QString &, const bool, const Ekos::AutofocusFailReason reason,
+                                               const QString &, const QString &)
+    {
+        abortCodes << reason;
+        aborted = true;
+    });
+    const auto completeConnection = connect(focusModule, &Ekos::FocusModule::autofocusComplete, this,
+                                            [&complete](double, const QString &, const QString &, const bool, const QString &,
+                                                const QString &, const QString &)
+    {
+        complete = true;
+    });
+    double previousDelay = 0;
+    QVERIFY(setFocuserSimulatorDelay(0, previousDelay));
+    auto restore = qScopeGuard([ = ]()
+    {
+        disconnect(reportsConnection);
+        disconnect(abortedConnection);
+        disconnect(completeConnection);
+        double unused;
+        setFocuserSimulatorDelay(previousDelay, unused);
+    });
+
+    KTELL("Sync high on meridian to avoid jitter in CCD Simulator.\nConfigure Linear 1 Pass measuring the HFR.");
+    KTRY_FOCUS_SHOW();
+    KTRY_MOUNT_SYNC(60.0, true, -1);
+    KTRY_FOCUS_CONFIGURE("SEP", "Linear 1 Pass", 0.0, 100.0, 1.0);
+    KTRY_FOCUS_EXPOSURE(2, 99);
+    KTRY_FOCUS_GADGET(QComboBox, focusStarMeasure);
+    focusStarMeasure->setCurrentIndex(Ekos::Focus::FOCUS_STAR_HFR);
+    KTRY_FOCUS_GADGET(QGroupBox, focusDonut);
+    focusDonut->setChecked(false);
+    KTRY_FOCUS_GADGET(QGroupBox, focusScanStartPos);
+    focusScanStartPos->setChecked(false);
+    KTRY_FOCUS_GADGET(QSpinBox, focusTicks);
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusOutSteps);
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusMaxTravel);
+    KTRY_FOCUS_GADGET(QPushButton, startFocusB);
+    // The tests after this one use the step size and the other settings as they were
+    auto restoreSettings = qScopeGuard([focusStarMeasure, focusDonut, focusScanStartPos, focusTicks, focusMaxTravel,
+                                        measure = focusStarMeasure->currentIndex(), donut = focusDonut->isChecked(),
+                                        scan = focusScanStartPos->isChecked(), ticks = focusTicks->value(),
+                                        travel = focusMaxTravel->value()]()
+    {
+        focusStarMeasure->setCurrentIndex(measure);
+        focusDonut->setChecked(donut);
+        focusScanStartPos->setChecked(scan);
+        focusTicks->setValue(ticks);
+        focusMaxTravel->setValue(travel);
+    });
+
+    // The CCD Simulator is in focus at 36,700
+    KTELL("Run autofocus around focus: it succeeds and stores the in-focus HFR of the train.");
+    KTRY_FOCUS_MOVETO(37500);
+    focusTicks->setValue(2500);
+    focusMaxTravel->setValue(std::max(10000.0, 2.0 * focusOutSteps->value() * 2500));
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 5000);
+    KTRY_FOCUS_CLICK(startFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(complete || aborted, 600000);
+    QVERIFY2(complete, "autofocus around focus failed");
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 30000);
+    const int goodPosition = focuserSimulatorPosition();
+    QVERIFY2(qAbs(goodPosition - 36700) < 2500, qPrintable(QString::number(goodPosition)));
+
+    KTELL("Start far from focus with steps of 200, too small to change the stars there.\n"
+          "Autofocus fails as never reaching focus, retried as any failure, instead of a success far from focus.");
+    KTRY_FOCUS_MOVETO(60000);
+    focusTicks->setValue(200);
+    complete = false;
+    aborted = false;
+    abortCodes.clear();
+    reports.clear();
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 5000);
+    KTRY_FOCUS_CLICK(startFocusB);
+    // The report comes when the run is over, after any retries
+    QTRY_VERIFY_WITH_TIMEOUT(complete || !reports.isEmpty(), 900000);
+    QVERIFY2(!complete, "autofocus far from focus reported success");
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 60000);
+    const QJsonObject report = reports.last();
+    QStringList items;
+    for (const auto &item : report["items"].toArray())
+        items << item.toObject()["id"].toString();
+    // Linear 1 Pass extends a run whose stars still shrink at its end. With the simulator's noise it may walk toward
+    // focus until it runs out of steps: that is a failure too, which also suggests the last good focus.
+    const QString reasonKey = report["reasonKey"].toString();
+    if (reasonKey == "max_iterations")
+    {
+        QWARN("Linear 1 Pass walked toward focus until it ran out of steps");
+        QVERIFY2(items.contains("focus_goto_last_good"), qPrintable(QJsonDocument(report).toJson()));
+    }
+    else
+    {
+        QCOMPARE(reasonKey, QString("no_minimum"));
+        // A run that never reached focus is an ordinary failure: Focus retries it as any other, and the run ends
+        // as a forced abort after the retries
+        QStringList codes;
+        for (const auto code : abortCodes)
+            codes << Ekos::AutofocusFailReasonStr[code];
+        QVERIFY2(abortCodes.contains(Ekos::FOCUS_FAIL_NO_MINIMUM) && abortCodes.last() == Ekos::FOCUS_FAIL_FORCE_ABORT,
+                 qPrintable(codes.join(", ")));
+        QVERIFY2(items.contains("focus_near_focus"), qPrintable(QJsonDocument(report).toJson()));
+        // The CCD Simulator's filter wheel keeps the last good position of the filter
+        QVERIFY2(items.first() == "focus_goto_last_good", qPrintable(QJsonDocument(report).toJson()));
+    }
+
+    KTELL("Moving to the last good focus from the diagnosis takes the focuser there.");
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 30000);
+    const QJsonObject result = diagnosis->apply(report["id"].toString(), "focus_goto_last_good", true);
+    QVERIFY2(result["state"].toString() != "refused", qPrintable(QJsonDocument(result).toJson()));
+    QTRY_COMPARE_WITH_TIMEOUT(focuserSimulatorPosition(), goodPosition, 30000);
+}
+
+void TestEkosFocus::testFailedAutofocusKeepsPosition_data()
+{
+    QTest::addColumn<bool>("starsInLateFrame");
+
+    // No stars in any frame, as under thick clouds
+    QTest::newRow("NoStars") << false;
+    // The clouds thin out just when the last attempt has failed
+    QTest::newRow("StarsInLateFrame") << true;
+}
+
+void TestEkosFocus::testFailedAutofocusKeepsPosition()
+{
+    // Regression test: under clouds, an autofocus that failed for lack of stars moved the focuser away from where it
+    // started. A retry that found the focuser already at its start position nudged it by 3 steps and started from
+    // there. When the last attempt had failed, one more frame was still captured, and with stars in it the scan for
+    // the start position moved the focuser by a scan step before the run ended. With the scheduler's retries over an
+    // hour of clouds, the focuser ended up 700 steps (2 mm) out of focus.
+    QFETCH(bool, starsInLateFrame);
+
+    auto focuser = Ekos::Manager::Instance()->focusModule()->mainFocuser().get();
+    double previousDelay = 0;
+    QVERIFY(setFocuserSimulatorDelay(0, previousDelay));
+
+    KTELL("Sync high on meridian to avoid jitter in CCD Simulator.\nConfigure Linear 1 Pass with the scan for the "
+          "start position on retries.");
+    KTRY_FOCUS_SHOW();
+    KTRY_MOUNT_SYNC(60.0, true, -1);
+    KTRY_FOCUS_CONFIGURE("SEP", "Linear 1 Pass", 0.0, 100.0, 1.0);
+    KTRY_FOCUS_GADGET(QComboBox, focusStarMeasure);
+    KTRY_FOCUS_GADGET(QGroupBox, focusDonut);
+    KTRY_FOCUS_GADGET(QGroupBox, focusScanStartPos);
+    KTRY_FOCUS_GADGET(QCheckBox, focusScanAlwaysOn);
+    KTRY_FOCUS_GADGET(QSpinBox, focusTicks);
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusExposure);
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusGain);
+    KTRY_FOCUS_GADGET(QPushButton, startFocusB);
+    // The tests after this one use the settings as they were
+    auto restoreSettings = qScopeGuard([focusStarMeasure, focusDonut, focusScanStartPos, focusScanAlwaysOn, focusTicks,
+                                        measure = focusStarMeasure->currentIndex(), donut = focusDonut->isChecked(),
+                                        scan = focusScanStartPos->isChecked(), alwaysOn = focusScanAlwaysOn->isChecked(),
+                                        ticks = focusTicks->value(), previousDelay]()
+    {
+        focusStarMeasure->setCurrentIndex(measure);
+        focusDonut->setChecked(donut);
+        focusScanStartPos->setChecked(scan);
+        focusScanAlwaysOn->setChecked(alwaysOn);
+        focusTicks->setValue(ticks);
+        double unused;
+        setFocuserSimulatorDelay(previousDelay, unused);
+    });
+    focusStarMeasure->setCurrentIndex(Ekos::Focus::FOCUS_STAR_HFR);
+    focusDonut->setChecked(false);
+    // As on the rig: the scan only runs when a failed autofocus is retried
+    focusScanStartPos->setChecked(true);
+    focusScanAlwaysOn->setChecked(false);
+    focusTicks->setValue(500);
+
+    // The CCD Simulator is in focus at 36,700
+    const int startPosition = 36700;
+    KTRY_FOCUS_MOVETO(startPosition);
+    KTELL("Expose so short that no star is detected, as under clouds.");
+    KTRY_FOCUS_EXPOSURE(0.01, 1);
+
+    // Where each failed attempt moves the focuser back to, and the frames captured after the last attempt failed
+    QList<int> moveBackPositions;
+    int lateCaptures = 0;
+    bool finished = false;
+    const QRegularExpression moveBack("moving back to initial focus position ([0-9.,\\s]+)\\.");
+    const auto logConnection = connect(focuser, &Ekos::Focus::newLog, this, [&](const QString & text)
+    {
+        const QRegularExpressionMatch match = moveBack.match(text);
+        if (match.hasMatch())
+        {
+            QString digits = match.captured(1);
+            digits.remove(QRegularExpression("[^0-9]"));
+            moveBackPositions << digits.toInt();
+            // The last of the three attempts has failed: from now on the sky clears
+            if (moveBackPositions.size() == 3 && starsInLateFrame)
+            {
+                focusGain->setValue(99);
+                focusExposure->setValue(2);
+            }
+        }
+        else if (text.contains("Capturing image...") && moveBackPositions.size() >= 3)
+            lateCaptures++;
+    });
+    const auto statusConnection = connect(focuser, &Ekos::Focus::newStatus, this, [&finished](Ekos::FocusState state,
+                                          const QString &)
+    {
+        if (state == Ekos::FOCUS_ABORTED || state == Ekos::FOCUS_FAILED || state == Ekos::FOCUS_COMPLETE)
+            finished = true;
+    });
+    auto disconnectAll = qScopeGuard([logConnection, statusConnection]()
+    {
+        disconnect(logConnection);
+        disconnect(statusConnection);
+    });
+
+    KTELL("Run autofocus: all attempts fail, and the run ends where it started.");
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 5000);
+    KTRY_FOCUS_CLICK(startFocusB);
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 300000);
+    QTRY_VERIFY_WITH_TIMEOUT(focuserSimulatorIdle(), 30000);
+    // A frame or a move that would still follow the end of the run
+    QTest::qWait(5000);
+
+    QStringList positions;
+    for (const int position : moveBackPositions)
+        positions << QString::number(position);
+    qInfo() << "Attempts moved back to" << positions.join(", ") << "- frames after the last failure:" << lateCaptures
+            << "- focuser at" << focuserSimulatorPosition();
+    QCOMPARE(moveBackPositions.size(), 3);
+    for (const int position : moveBackPositions)
+        QVERIFY2(position == startPosition, qPrintable("Attempts moved back to " + positions.join(", ")));
+    QVERIFY2(lateCaptures == 0, qPrintable(QString("%1 frame(s) captured after the last attempt failed").arg(lateCaptures)));
+    QCOMPARE(focuserSimulatorPosition(), startPosition);
+    QVERIFY(focuserSimulatorIdle());
+    QTRY_VERIFY_WITH_TIMEOUT(startFocusB->isEnabled(), 5000);
+}
+
+void TestEkosFocus::testTiltSettingsPerTrain()
+{
+    KTRY_FOCUS_SHOW();
+    QSharedPointer<Ekos::Focus> focus = Ekos::Manager::Instance()->focusModule()->mainFocuser();
+    const int train = Ekos::OpticalTrainManager::Instance()->id(focus->opticalTrain());
+    QVERIFY(train >= 0);
+    const QVariantMap previous = focus->tiltSettings(train);
+    auto restore = qScopeGuard([focus, train, previous]()
+    {
+        focus->setTiltSettings(train, previous);
+    });
+
+    const QVariantMap tilt = {{"plateType", 1}, {"radius", 71.5}, {"screwPitch", 0.7}};
+    focus->setTiltSettings(train, tilt);
+    QCOMPARE(focus->tiltSettings(train), tilt);
+
+    // Saved at once, as metadata of the Focus settings of the train
+    auto stored = [train]()
+    {
+        Ekos::OpticalTrainSettings::Instance()->setOpticalTrainID(train);
+        return Ekos::OpticalTrainSettings::Instance()->getMetadata(Ekos::OpticalTrainSettings::Focus,
+                Ekos::Focus::TILT_METADATA).toMap();
+    };
+    QCOMPARE(stored().value("radius").toDouble(), 71.5);
+    QCOMPARE(stored().value("plateType").toInt(), 1);
+
+    // Never a setting: the Focus settings of the train leave the metadata out
+    Ekos::OpticalTrainSettings::Instance()->setOpticalTrainID(train);
+    QVariantMap settings = Ekos::OpticalTrainSettings::Instance()->getOneSetting(Ekos::OpticalTrainSettings::Focus)
+                           .toJsonObject().toVariantMap();
+    QVERIFY(!settings.isEmpty());
+    QVERIFY(!settings.contains(Ekos::OpticalTrainSettings::METADATA_KEY));
+
+    // Focus saving its settings keeps it: change a setting and let it settle
+    KTRY_FOCUS_GADGET(QDoubleSpinBox, focusExposure);
+    const double exposure = focusExposure->value();
+    focusExposure->setValue(exposure + 0.5);
+    QTest::qWait(1500);
+    focusExposure->setValue(exposure);
+    QTest::qWait(1500);
+    QCOMPARE(stored().value("radius").toDouble(), 71.5);
+
+    // Loading the train's Focus settings, e.g. when the train is selected again, keeps it, and it never becomes an
+    // option
+    focus->setAllSettings(settings);
+    QCOMPARE(focus->tiltSettings(train).value("radius").toDouble(), 71.5);
+    QVERIFY(!Options::self()->property(Ekos::OpticalTrainSettings::METADATA_KEY).isValid());
+    QVERIFY(!Options::self()->property(Ekos::Focus::TILT_METADATA).isValid());
+}
+
+void TestEkosFocus::testCanAutoFocusWithoutFocuser()
+{
+    KTRY_FOCUS_SHOW();
+    Ekos::FocusModule *focusModule = Ekos::Manager::Instance()->focusModule();
+    Ekos::OpticalTrainManager *otm = Ekos::OpticalTrainManager::Instance();
+    QSharedPointer<Ekos::Focus> mainFocuser = focusModule->mainFocuser();
+    const QString primaryTrain = mainFocuser->opticalTrain();
+    const QString noFocuserTrain = "No Focuser Train";
+
+    KTELL("Precondition: the main focuser train has a focuser capable of autofocus.");
+    QVERIFY(mainFocuser->canAutoFocus());
+    QVERIFY(focusModule->canAutoFocus(primaryTrain));
+
+    KTELL("Create an optical train without focuser.");
+    QVariantMap train;
+    train["name"] = noFocuserTrain;
+    train["mount"] = "Telescope Simulator";
+    train["camera"] = "CCD Simulator";
+    train["filterwheel"] = "-";
+    train["focuser"] = "-";
+    otm->addOpticalTrain(QJsonObject::fromVariantMap(train));
+    QTRY_VERIFY_WITH_TIMEOUT(otm->id(noFocuserTrain) >= 0, 5000);
+
+    // restore the main focuser train and remove the extra train, even if the test fails
+    auto restore = qScopeGuard([&]()
+    {
+        mainFocuser->opticalTrainCombo->setCurrentText(primaryTrain);
+        const int id = focusModule->findFocuser(noFocuserTrain, false);
+        if (id > 0)
+            Q_EMIT focusModule->focusTabs->tabCloseRequested(id);
+        otm->removeOpticalTrain(noFocuserTrain);
+    });
+
+    QTRY_COMPARE_WITH_TIMEOUT(mainFocuser->opticalTrain(), primaryTrain, 5000);
+
+    KTELL("Query autofocus capability by train name, as the Scheduler does.\n"
+          "Expect a new focuser tab and no autofocus capability.");
+    const int count = focusModule->focuserCount();
+    QVERIFY(!focusModule->canAutoFocus(noFocuserTrain));
+    QCOMPARE(focusModule->focuserCount(), count + 1);
+    const int newId = focusModule->findFocuser(noFocuserTrain, false);
+    QVERIFY(newId > 0);
+    QCOMPARE(focusModule->focuser(newId)->opticalTrain(), noFocuserTrain);
+    QVERIFY(!focusModule->canAutoFocus(noFocuserTrain));
+    QCOMPARE(focusModule->focuserCount(), count + 1);
+
+    KTELL("Close the additional focuser tab.");
+    Q_EMIT focusModule->focusTabs->tabCloseRequested(newId);
+    QTRY_COMPARE_WITH_TIMEOUT(focusModule->focuserCount(), count, 5000);
+
+    KTELL("Switch the main focuser to the train without focuser.\nExpect no autofocus capability.");
+    {
+        KTRY_SET_COMBO(mainFocuser.get(), opticalTrainCombo, noFocuserTrain);
+    }
+    QVERIFY(!mainFocuser->canAutoFocus());
+
+    KTELL("Switch back to the primary train.\nExpect autofocus capability again.");
+    {
+        KTRY_SET_COMBO(mainFocuser.get(), opticalTrainCombo, primaryTrain);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(mainFocuser->canAutoFocus(), 5000);
+}
+
 void TestEkosFocus::testStarDetection_data()
 {
 #if QT_VERSION < 0x050900
@@ -822,13 +1421,13 @@ void TestEkosFocus::testStarDetection()
     QFETCH(QString, RA);
     QFETCH(QString, DEC);
 
-    KTELL(QString(NAME + "\nSync to %1/%2 to make the mount teleport to the object.").arg(qPrintable(RA)).arg(qPrintable(DEC)));
+    KTELL(QString(NAME + "\nSlew to %1/%2.").arg(qPrintable(RA)).arg(qPrintable(DEC)));
     QTRY_VERIFY_WITH_TIMEOUT(ekos->mountModule() != nullptr, 5000);
     ekos->mountModule()->setMeridianFlipValues(false, 0);
     dms ra = dms::fromString(RA, false);
     dms de = dms::fromString(DEC, true);
-    QVERIFY(ekos->mountModule()->sync(ra.Hours(), de.Degrees()));
-    ekos->mountModule()->setTrackEnabled(true);
+    // a sync does not move the simulated mount to the object, it has to slew
+    KTRY_MOUNT_SLEW_AND_TRACK(ra.Hours(), de.Degrees());
 
     KTELL(NAME + "\nWait for Focus to come up\nSwitch to Focus tab.");
     KTRY_FOCUS_SHOW();

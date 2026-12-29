@@ -8,6 +8,7 @@
 
 #if defined(HAVE_INDI)
 
+#include <QPointer>
 #include <QStandardItemModel>
 
 #include "artificialhorizoncomponent.h"
@@ -16,6 +17,7 @@
 #include "linelist.h"
 #include "skycomponents/skymapcomposite.h"
 #include "skymap.h"
+#include "starhopperdialog.h"
 #include "test_ekos.h"
 
 TestArtificialHorizon::TestArtificialHorizon(QObject *parent) : QObject(parent)
@@ -50,9 +52,12 @@ void TestArtificialHorizon::testArtificialHorizon_data()
 namespace
 {
 
+// Click on the sky map. The coordinates are relative to a 600 x 600 area in the center of the sky map: at a low
+// zoom level, the sky map ignores clicks beyond the sky horizon, which may include fixed positions near the corner.
 void skyClick(SkyMap *sky, int x, int y)
 {
-    QTest::mouseClick(sky->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(x, y), 100);
+    const QPoint center = sky->viewport()->rect().center();
+    QTest::mouseClick(sky->viewport(), Qt::LeftButton, Qt::NoModifier, center + QPoint(x - 300, y - 300), 100);
 }
 
 // Returns the QModelIndex for the nth point in the mth region
@@ -287,7 +292,7 @@ void TestArtificialHorizon::testArtificialHorizon()
     skyClick(skymap, 400, 400);
 
     // Make sure there are 5 points now for region 0.
-    QVERIFY(5 == getRegion(0)->rowCount());
+    QCOMPARE(getRegion(0)->rowCount(), 5);
     QVERIFY(checkForRepeatedAzAlt(0));
 
     // Turn this region into a ceiling, check it was noted, and turn that off.
@@ -301,14 +306,14 @@ void TestArtificialHorizon::testArtificialHorizon()
     QVERIFY(!selectPointsB->isChecked());
 
     // The new region shouldn't have any points, but the first should still have 5.
-    QVERIFY(5 == getRegion(0)->rowCount());
+    QCOMPARE(getRegion(0)->rowCount(), 5);
     QVERIFY(0 == getRegion(1)->rowCount());
 
     // Add 2 points to the 2nd region.
     KTRY_AH_CLICK(selectPointsB);
     skyClick(skymap, 400, 400);
     skyClick(skymap, 450, 450);
-    QVERIFY(5 == getRegion(0)->rowCount());
+    QCOMPARE(getRegion(0)->rowCount(), 5);
     QVERIFY(2 == getRegion(1)->rowCount());
     QVERIFY(checkForRepeatedAzAlt(0));
     QVERIFY(checkForRepeatedAzAlt(1));
@@ -470,6 +475,37 @@ void TestArtificialHorizon::testArtificialHorizon()
     KStars::Instance()->m_HorizonManager->close();
     QVERIFY(horizonComponent->getHorizon().isVisible(az, alt + 5));
     QVERIFY(!horizonComponent->getHorizon().isVisible(az, alt - 5));
+}
+
+void TestArtificialHorizon::testCloseAfterSkyMapDeleted()
+{
+    KStars * const ks = KStars::Instance();
+    QVERIFY(ks != nullptr);
+
+    // Open the horizon manager
+    if (ks->m_HorizonManager == nullptr || !ks->m_HorizonManager->isVisible())
+        ks->slotHorizonManager();
+    QTRY_VERIFY_WITH_TIMEOUT(ks->m_HorizonManager != nullptr && ks->m_HorizonManager->isVisible(), 1000);
+
+    // An open star-hop dialog is a child of the sky map, so it is destroyed while the sky map
+    // itself is being deleted, after SkyMap::Instance() has been cleared (Sentry KSTARS-HT)
+    QPointer<StarHopperDialog> starHopper = new StarHopperDialog(ks->map());
+    starHopper->show();
+
+    // Closing the main window deletes the sky map in slotAboutToQuit(), while the horizon manager
+    // remains open until the application closes it. Call the slot directly rather than closing the
+    // main window, which would also delete the KStars instance used by the test harness.
+    ks->slotAboutToQuit();
+    QVERIFY(ks->map() == nullptr);
+    QVERIFY(SkyMap::Instance() == nullptr);
+    QVERIFY(starHopper.isNull());
+
+    // The horizon manager forces a sky map update when closed
+    QVERIFY(ks->m_HorizonManager->close());
+    QVERIFY(!ks->m_HorizonManager->isVisible());
+
+    // Setting the time over D-Bus updates the sky map and sky objects too
+    ks->slotSetTimeToNow();
 }
 
 QTEST_KSTARS_MAIN(TestArtificialHorizon)

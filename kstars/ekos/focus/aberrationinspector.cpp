@@ -6,6 +6,7 @@
 
 #include "aberrationinspector.h"
 #include "aberrationinspectorplot.h"
+#include "tiltcorrectionwidget.h"
 #include "sensorgraphic.h"
 #include <kstars_debug.h>
 #include "kstars.h"
@@ -52,6 +53,11 @@ AberrationInspector::AberrationInspector(const abInsData &data, const QVector<in
 
 AberrationInspector::~AberrationInspector()
 {
+    // m_graphic wraps a QQuickWidget that lives in the normal widget hierarchy; it must be
+    // destroyed before that widget is torn down, so delete it explicitly rather than relying
+    // on QObject parent/child destruction order.
+    delete m_graphic;
+    m_graphic = nullptr;
 }
 
 void AberrationInspector::setupGUI()
@@ -85,6 +91,14 @@ void AberrationInspector::setupGUI()
         setOptCentres(setting);
     });
 
+    // Tilt Plate checkbox — persist and update tilt widget visibility
+    // Note: setChecked() is deferred until after m_tiltCorrection is assigned below
+    connect(abInsTiltPlate, &QCheckBox::toggled, this, [this](bool checked)
+    {
+        Options::setTiltPlatePresent(checked);
+        m_tiltCorrection->updateVisibility();
+    });
+
     // Create a plot widget and add to the top of the dialog
     m_plot = new AberrationInspectorPlot(this);
     abInsPlotLayout->addWidget(m_plot);
@@ -116,6 +130,18 @@ void AberrationInspector::setupGUI()
 
     // Setup a SensorGraphic minimal window that acts like a visual tooltip
     sensorGraphic = new SensorGraphic(abInsTable, m_data.sensorWidth, m_data.sensorHeight, m_data.tileWidth);
+
+    // The Tilt Correction Advisory widget is placed via the .ui file (tiltCorrectionWidget).
+    // Assign to member pointer for use in analyseResults().
+    m_tiltCorrection = tiltCorrectionWidget;
+
+    // Tell the tilt widget where its plate settings of the optical train are kept (radius, pitch,
+    // plate type, plate angle, mode). Falls back to global settings when the train has none
+    // stored yet, or when the train is unknown.
+    m_tiltCorrection->setTrainSettingsStore(m_data.tiltSettings);
+
+    // Now safe to sync the checkbox — m_tiltCorrection is valid for the toggled signal
+    abInsTiltPlate->setChecked(Options::tiltPlatePresent());
 }
 
 // Mouse over table row, col. Show the sensor graphic
@@ -443,16 +469,18 @@ void AberrationInspector::fitCurves()
 
     for (int tile = 0; tile < m_measures.count(); tile++)
     {
-        curveFitting->fitCurve(CurveFitting::FittingGoal::BEST, m_positions, m_measures[tile], m_weights[tile], outliers,
-                               m_data.curveFit, m_data.useWeights, m_data.optDir);
+        // Each region is a separate curve, so do not seed it with the previous region's fit.
+        CurveFitting regionalFit;
+        regionalFit.fitCurve(CurveFitting::FittingGoal::BEST, m_positions, m_measures[tile], m_weights[tile], outliers,
+                             m_data.curveFit, m_data.useWeights, m_data.optDir);
 
         double position = 0.0;
         double measure = 0.0;
         double R2 = 0.0;
-        bool foundFit = curveFitting->findMinMax(expected, static_cast<double>(minPos), static_cast<double>(maxPos), &position,
-                        &measure, m_data.curveFit, m_data.optDir);
+        bool foundFit = regionalFit.findMinMax(expected, static_cast<double>(minPos), static_cast<double>(maxPos), &position,
+                                               &measure, m_data.curveFit, m_data.optDir);
         if (foundFit)
-            R2 = curveFitting->calculateR2(m_data.curveFit);
+            R2 = regionalFit.calculateR2(m_data.curveFit);
 
         position = round(position);
         m_minimum.append(position);
@@ -469,8 +497,7 @@ void AberrationInspector::fitCurves()
         }
 
         m_plot->addData(m_positions, m_measures[tile], m_weights[tile], outliers);
-        // Fit the curve - note this needs curveFitting with the parameters for the current solution
-        m_plot->drawCurve(tile, curveFitting.get(), position, measure, foundFit, R2);
+        m_plot->drawCurve(tile, &regionalFit, position, measure, foundFit, R2);
         // Draw solutions on the plot
         m_plot->drawMaxMin(tile, position, measure);
         // Draw the CFZ for the central tile
@@ -600,6 +627,18 @@ void AberrationInspector::analyseResults()
 
     // Set m_resultsOK dependent on whether calcs were successful or not
     m_resultsOK = backfocusOK && tiltOK;
+
+    // Update Tilt Correction Advisory
+    if (tiltOK)
+    {
+        const double sensorWidthMicrons = (m_data.sensorWidth - m_data.tileWidth) * m_data.pixelSize;
+        const double sensorHeightMicrons = (m_data.sensorHeight - m_data.tileWidth) * m_data.pixelSize;
+        m_tiltCorrection->updateTilt(m_LRMicrons, m_TBMicrons, sensorWidthMicrons, sensorHeightMicrons);
+    }
+    else
+    {
+        m_tiltCorrection->setInvalid();
+    }
 }
 
 // Calculate the backfocus in microns
@@ -772,8 +811,16 @@ bool AberrationInspector::avTiles(int tiles[3], double &average)
 void AberrationInspector::initGraphic()
 {
     // Create a 3D Surface widget and add to the dialog
-    m_graphic = new Q3DSurface();
-    QWidget *container = QWidget::createWindowContainer(m_graphic);
+    QQuickWidget *container = new QQuickWidget();
+    m_graphic = new Q3DSurfaceWidgetItem(this);
+    m_graphic->setWidget(container);
+
+    // QQuickWidget has a 0x0 default minimum size, unlike the old QWidget::createWindowContainer
+    // wrapper it replaced. Without a minimum the enclosing splitter collapses the 3D surface to
+    // almost nothing when the Tilt Correction Advisory panel is shown. Give it a sensible minimum
+    // and an expanding policy (mirroring the StarProfileViewer migration) so it stays visible.
+    container->setMinimumSize(QSize(280, 220));
+    container->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     // abInsHSplitter is created in the .ui file but, by default, doesn't work - don't know why
     // Workaround is to create a new QSplitter object and use that.
@@ -791,17 +838,17 @@ void AberrationInspector::initGraphic()
     connect(abInsSelection, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, [&](int index)
     {
         if (index == 0)
-            m_graphic->setSelectionMode(QAbstract3DGraph::SelectionNone);
+            m_graphic->setSelectionMode(QtGraphs3D::SelectionFlag::None);
         else if (index == 1)
-            m_graphic->setSelectionMode(QAbstract3DGraph::SelectionItem);
+            m_graphic->setSelectionMode(QtGraphs3D::SelectionFlag::Item);
         else if (index == 2)
-            m_graphic->setSelectionMode(QAbstract3DGraph::SelectionItemAndColumn | QAbstract3DGraph::SelectionSlice |
-                                        QAbstract3DGraph::SelectionMultiSeries);
+            m_graphic->setSelectionMode(QtGraphs3D::SelectionFlag::ItemAndColumn | QtGraphs3D::SelectionFlag::Slice |
+                                        QtGraphs3D::SelectionFlag::MultiSeries);
     });
 
     connect(abInsTheme, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, [&](int index)
     {
-        m_graphic->activeTheme()->setType(Q3DTheme::Theme(index));
+        m_graphic->activeTheme()->setTheme(QGraphsTheme::Theme(index));
     });
 
     connect(abInsLabels, &QCheckBox::toggled, this, [&](bool setting)
@@ -852,11 +899,11 @@ void AberrationInspector::initGraphic()
     m_graphic->axisY()->setTitleVisible(true);
     m_graphic->axisZ()->setTitleVisible(true);
 
-    m_graphic->activeTheme()->setType(Q3DTheme::ThemePrimaryColors);
+    m_graphic->activeTheme()->setTheme(QGraphsTheme::Theme::QtGreenNeon);
 
     // Set projection and shadows
     m_graphic->setOrthoProjection(false);
-    m_graphic->setShadowQuality(QAbstract3DGraph::ShadowQualityNone);
+    m_graphic->setShadowQuality(QtGraphs3D::ShadowQuality::None);
     // Balance the z-axis with the x-y plane. Without this the z-axis is crushed to a very small scale
     m_graphic->setHorizontalAspectRatio(2.0);
 }
@@ -965,7 +1012,7 @@ void AberrationInspector::updateGraphic(TileSelection tileSelection)
     }
 
     // Display / don't display the graphic
-    ok ? m_graphic->show() : m_graphic->hide();
+    m_graphic->widget()->setVisible(ok);
 }
 
 // Draw the sensor on the graphic
@@ -1001,12 +1048,12 @@ bool AberrationInspector::processSensor()
 
     // We've successfully solved the plane of the sensor so load the sensor vertices in the 3D Surface
     // getSensorVertex will perform the necessary rotations
-    QSurfaceDataArray *data = new QSurfaceDataArray;
-    QSurfaceDataRow *dataRow1 = new QSurfaceDataRow;
-    QSurfaceDataRow *dataRow2 = new QSurfaceDataRow;
-    *dataRow1 << getSensorVertex(TILE_TL) << getSensorVertex(TILE_TR);
-    *dataRow2 << getSensorVertex(TILE_BL) << getSensorVertex(TILE_BR);
-    *data << dataRow1 << dataRow2;
+    QSurfaceDataArray data;
+    QSurfaceDataRow dataRow1;
+    QSurfaceDataRow dataRow2;
+    dataRow1 << QSurfaceDataItem(getSensorVertex(TILE_TL)) << QSurfaceDataItem(getSensorVertex(TILE_TR));
+    dataRow2 << QSurfaceDataItem(getSensorVertex(TILE_BL)) << QSurfaceDataItem(getSensorVertex(TILE_BR));
+    data << dataRow1 << dataRow2;
     m_sensorProxy->resetArray(data);
     m_sensor->setDrawMode(QSurface3DSeries::DrawSurface);
     return true;
@@ -1099,7 +1146,7 @@ bool AberrationInspector::processPetzval(TileSelection tileSelection)
     }
 
     // Now we have the Petzval equation load a data array of 21 x 21 points
-    auto *dataArray = new QSurfaceDataArray;
+    QSurfaceDataArray dataArray;
     float x_step = m_data.sensorWidth * m_data.pixelSize * 2.0 / 21.0;
     float y_step = m_data.sensorHeight * m_data.pixelSize * 2.0 / 21.0;
 
@@ -1109,20 +1156,20 @@ bool AberrationInspector::processPetzval(TileSelection tileSelection)
     // Seems like the x values in the data row need to be increasing / decreasing for the dataProxy to work
     for (int j = -10; j < 11; j++)
     {
-        auto *newRow = new QSurfaceDataRow;
+        QSurfaceDataRow newRow;
         float y = y_step * j;
         for (int i = -10; i < 11; i++)
         {
             float x = x_step * i;
             float z = sign * (pow(x / a, 2.0) + pow(y / a, 2.0));
-            newRow->append(QSurfaceDataItem({x, y, z}));
+            newRow.append(QSurfaceDataItem(x, y, z));
             if (i == 10 && j == 10)
             {
                 m_maxZ = std::max(m_maxZ, z);
                 m_minZ = std::min(m_minZ, z);
             }
         }
-        dataArray->append(newRow);
+        dataArray.append(newRow);
     }
     m_petzvalProxy->resetArray(dataArray);
     return true;

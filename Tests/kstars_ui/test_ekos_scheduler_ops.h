@@ -20,6 +20,8 @@
 #include <QSpinBox>
 #include <QCheckBox>
 
+#include "indi/indiweather.h"
+
 #include <QtGlobal>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QtTest/QTest>
@@ -55,30 +57,97 @@ class TestEkosSchedulerOps : public QObject
         void cleanup();
 
         void testBasics();
+        void testKeepOpticalTrainSelection();
+        // "Save Schedule" writes the file after a job was added with [+].
+        void testSaveAfterJobChange_data();
+        void testSaveAfterJobChange();
+        // Removing all jobs reports the empty list, so that clients such as EkosLive don't keep the removed jobs.
+        void testRemoveAllJobsReported();
+        // A job removed while it is edited ends the edit: the next [+] adds a job and does not access the removed one.
+        void testRemoveJobUnderEdit_data();
+        void testRemoveJobUnderEdit();
+        // A job on another optical train can stop guiding after the jobs of an earlier run were removed.
+        void testStopGuidingAfterRemovingFinishedJobs();
+        // Jobs created by the mosaic planner get the completion condition chosen in the planner (bug 528292).
+        void testMosaicJobCompletion_data();
+        void testMosaicJobCompletion();
+        // The planner's completion condition matches its selected option when no condition was stored yet.
+        void testMosaicDefaultCompletion_data();
+        void testMosaicDefaultCompletion();
+        // Settings changed by a client are stored and reported back with the values the scheduler took.
+        void testSetAllSettingsReported();
         void testSimpleJob();
         void testTimeZone();
         void testDawnShutdown();
+        // A job that fails with an error is restarted after the error delay when "Re-schedule errors"
+        // is checked, also when it has an "On" startup time that has passed (bug 528417).
+        void testRescheduleErrorsRetriesJob_data();
+        void testRescheduleErrorsRetriesJob();
+        // A parked mount is unparked for the slew and parked until the next job also when the startup queue is on
+        // but no collection loaded the task templates.
+        void testParkedSlewWithoutTemplates();
+        void testParkUntilNextJobWithoutTemplates();
         void testPreemptiveShutdown();
+        void testResumeCompletesStartup();
+        void testResumeAfterJobCompletedWhilePaused_data();
+        void testResumeAfterJobCompletedWhilePaused();
+        void testPreemptiveWakeupCompletesStartup_data();
+        void testPreemptiveWakeupCompletesStartup();
+        void testSlewSwitchesTrackingOn_data();
+        void testSlewSwitchesTrackingOn();
+        void testSlewRestartLimit_data();
+        void testSlewRestartLimit();
+        void testGuidingTimeoutAfterStopDuringGuiding();
+        // A guiding restart within the run keeps the job running, also with "Restart after all jobs" and a delay.
+        void testGuideRecoveryKeepsJob_data();
+        void testGuideRecoveryKeepsJob();
+        void testGuideRecoveryResumesSequence_data();
+        void testGuideRecoveryResumesSequence();
         void testPreemptiveShutdownTimerSwitchOnQueueComplete();
-        void testWeatherRecoveryAfterDawnRunsShutdown();
 
-        // Weather soft-shutdown → recovery state-machine tests.
-        // testWeatherSoftShutdownSimulator goes through the full Ekos/INDI simulator
-        // startup, injects a weather alert, verifies the soft-shutdown state, then
-        // injects WEATHER_OK and verifies the post-startup queue runs (the fix).
-        void testWeatherSoftShutdownSimulator();
-        // testWeatherHardShutdownSimulator tests the scenario where weather remains
-        // bad and the grace period expires, leading to a full hard shutdown.
-        void testWeatherHardShutdownSimulator();
-        // testWeatherMonitoringModeSimulator tests the scenario where weather remains
-        // bad and the grace period is 0 (wait indefinitely), entering monitoring mode.
-        void testWeatherMonitoringModeSimulator();
+        // The shutdown and the park before sleeping wait for a meridian flip or a slew to finish.
+        void testShutdownWaitsForMountMotion_data();
+        void testShutdownWaitsForMountMotion();
+        // The same wait decision for every mount status x meridian flip state.
+        void testMountMotionWaitDecision_data();
+        void testMountMotionWaitDecision();
+        // The wait lasts at most 5 minutes, 2 minutes during a weather shutdown.
+        void testMountMotionWaitTimeout_data();
+        void testMountMotionWaitTimeout();
+        // A failed pre- or post-shutdown task is reported instead of "Shutdown complete.".
+        void testShutdownReportsQueueFailure_data();
+        void testShutdownReportsQueueFailure();
+        // A shutdown whose pre-shutdown queue failed switches tracking off if the mount isn't parked.
+        void testShutdownSafetyNetTrackingOff_data();
+        void testShutdownSafetyNetTrackingOff();
+
+        // Weather soft-shutdown tests driven through the mock modules and a simulated
+        // clock, so the scheduler's 5-minute monitoring wakeups run in milliseconds.
+        void testWeatherMonitoringWakeupDuringAlert();
+        void testWeatherAlertOutlastsJobEndTime();
+        void testWeatherClearsAfterJobEndTime();
+        void testWeatherAlertThroughDawn();
+        void testWeatherAlertBeforeFirstJobCheck();
+        void testInvalidShutdownCollection_data();
+        void testInvalidShutdownCollection();
+        void testPartialShutdownCollection_data();
+        void testPartialShutdownCollection();
+        // A weather alert during a meridian flip, or with a mount stuck slewing: the soft shutdown waits at most
+        // 2 minutes, and the grace period wakeup stays where it was.
+        void testWeatherShutdownWaitsForMountMotion_data();
+        void testWeatherShutdownWaitsForMountMotion();
+        // A weather alert while the post-startup tasks run: the pre-shutdown tasks start when those are done.
+        void testWeatherAlertDuringStartupQueue_data();
+        void testWeatherAlertDuringStartupQueue();
+
+        // Weather tests with the INDI simulators are in test_ekos_scheduler_weather.
 
         void testTwilightStartup();
         void testTwilightStartup_data();
         void testArtificialHorizonConstraints();
         void testGreedySchedulerRun();
         void testRememberJobProgress();
+        void testLoopCycleLastFrameCount();
         void testGreedy();
         void testMaxMoonAltitude();
         void testGroups();
@@ -88,6 +157,7 @@ class TestEkosSchedulerOps : public QObject
         void testEstimateTimeBug();
         void testGreedyMessier();
         void testGreedyStartAt();
+        void testGreedyStartAtFinishAt();
 
         // test data
         void testCulminationStartup_data();
@@ -103,7 +173,16 @@ class TestEkosSchedulerOps : public QObject
                         KStarsDateTime &currentUTime, int &sleepMs, int tolerance, const QString &label = "",
                         const QDateTime &captureCompleteUTime = QDateTime());
         void parkAndSleep(KStarsDateTime &testUTime, int &sleepMs);
+        void startWeatherTestJob(int gracePeriodMinutes, const TestEkosSchedulerHelper::CompletionCondition &completion,
+                                 KStarsDateTime &currentUTime, int &sleepMs, QTemporaryDir &dir);
+        void injectWeather(ISD::Weather::Status status);
+        bool iterateDuringWeatherHold(const QString &label, int iterations, int &sleepMs, KStarsDateTime &currentUTime,
+                                      std::function<bool ()> done);
         void wakeupAndRestart(const QDateTime &restartTime, KStarsDateTime &testUTime, int &sleepMs);
+        int schedulerLogCount(const QString &text) const;
+        void checkShutdownWaitAtJobEnd(int busyMountStatus, int busyFlipStatus, int doneFlipStatus,
+                                       const QString &waitLog, bool neverDone);
+        void checkMountWaitAtDawn(bool preemptive, int busyFlipStatus, int doneFlipStatus, const QString &waitLog);
 
 
     private:
@@ -132,7 +211,9 @@ class TestEkosSchedulerOps : public QObject
             const GeoLocation &geo, const QDateTime &startUTime,
             QTemporaryDir *dir, const QString &esl, const QString &esq,
             const QDateTime &wakeupTime, KStarsDateTime &endTestUTime, int &endSleepMs);
-        void startModules(KStarsDateTime &testUTime, int &sleepMs);
+        // Runs the mount, focus and align modules through the job startup. Waits for guiding too
+        // unless waitForGuiding is false.
+        void startModules(KStarsDateTime &testUTime, int &sleepMs, bool waitForGuiding = true);
 
         void disableSkyMap();
         int timeTolerance(int seconds);
@@ -158,6 +239,13 @@ class TestEkosSchedulerOps : public QObject
         TestEkosSchedulerHelper::StartupCondition m_startupCondition;
         TestEkosSchedulerHelper::CompletionCondition m_completionCondition;
         QElapsedTimer testTimer;
+
+        // Scheduler log lines received since the last weather test job started.
+        QStringList m_schedulerLog;
+        // Mount slews issued before a weather alert, and whether iterateDuringWeatherHold()
+        // saw the scheduler run a job, the post-startup phase or a slew while it should hold.
+        int m_weatherSlewBaseline { 0 };
+        QString m_weatherHoldViolation;
 };
 
 #endif // HAVE_INDI

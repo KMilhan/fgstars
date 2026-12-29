@@ -144,6 +144,18 @@ inline QString kstarsDataDir()
 #endif
 }
 
+/** @brief The build-tree data folder, holding data files generated at build time (e.g. citydb.sqlite).
+ * Empty when the tests were not built with KSTARS_TEST_BUILDDIR.
+ */
+inline QString kstarsGeneratedDataDir()
+{
+#ifdef KSTARS_TEST_BUILDDIR
+    return QDir(QString::fromUtf8(KSTARS_TEST_BUILDDIR)).filePath(QStringLiteral("kstars/data"));
+#else
+    return {};
+#endif
+}
+
 inline void setupTestEnvironment()
 {
     // Only disable networking when a test explicitly requests it.
@@ -215,25 +227,47 @@ inline void installSharedKStarsTestData(const QString &source)
 
     const QString shareRoot = devShareDir();
     const QString shareKstars = QDir(shareRoot).filePath(QStringLiteral("kstars"));
-    if (!QFileInfo::exists(shareKstars))
+    QDir shareKstarsDir(shareKstars);
+    if (!shareKstarsDir.exists())
+        shareKstarsDir.mkpath(QStringLiteral("."));
+
+    QDir sourceDir(source);
+    const QFileInfoList entries = sourceDir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot);
+    for (const QFileInfo &entry : entries)
     {
-        if (!QFile::link(source, shareKstars))
-            copyRecursively(source, shareKstars);
+        const QString target = shareKstarsDir.filePath(entry.fileName());
+        if (QFileInfo::exists(target))
+            continue;
+        if (!QFile::link(entry.filePath(), target))
+            copyRecursively(entry.filePath(), target);
     }
-    else if (!QFileInfo(shareKstars).isSymLink())
+
+    const QString generated = kstarsGeneratedDataDir();
+    if (!generated.isEmpty())
     {
-        const QString shareVsop = QDir(shareKstars).filePath(QStringLiteral("vsop87"));
-        if (QDir(shareVsop).exists())
+        const QStringList generatedFiles { QStringLiteral("citydb.sqlite") };
+        for (const QString &name : generatedFiles)
         {
-            const QFileInfoList vsopEntries = QDir(shareVsop).entryInfoList(QStringList() << QStringLiteral("*.vsop"), QDir::Files);
-            for (const QFileInfo &entry : vsopEntries)
-            {
-                const QString target = QDir(shareKstars).filePath(entry.fileName());
-                if (QFileInfo::exists(target))
-                    continue;
-                if (!QFile::link(entry.filePath(), target))
-                    QFile::copy(entry.filePath(), target);
-            }
+            const QString generatedFile = QDir(generated).filePath(name);
+            const QString target = shareKstarsDir.filePath(name);
+            if (!QFileInfo::exists(generatedFile) || QFileInfo::exists(target))
+                continue;
+            if (!QFile::link(generatedFile, target))
+                QFile::copy(generatedFile, target);
+        }
+    }
+
+    const QString shareVsop = shareKstarsDir.filePath(QStringLiteral("vsop87"));
+    if (QDir(shareVsop).exists())
+    {
+        const QFileInfoList vsopEntries = QDir(shareVsop).entryInfoList(QStringList() << QStringLiteral("*.vsop"), QDir::Files);
+        for (const QFileInfo &entry : vsopEntries)
+        {
+            const QString target = shareKstarsDir.filePath(entry.fileName());
+            if (QFileInfo::exists(target))
+                continue;
+            if (!QFile::link(entry.filePath(), target))
+                QFile::copy(entry.filePath(), target);
         }
     }
 }
@@ -260,6 +294,23 @@ inline void installAppLocalTestData(const QString &source)
             continue;
         if (!QFile::link(entry.filePath(), target))
             copyRecursively(entry.filePath(), target);
+    }
+
+    // Data files the build generates are not in the source tree: without them KStarsData::initialize() fails
+    // on a machine where KStars is not installed.
+    const QString generated = kstarsGeneratedDataDir();
+    if (!generated.isEmpty())
+    {
+        const QStringList generatedFiles { QStringLiteral("citydb.sqlite") };
+        for (const QString &name : generatedFiles)
+        {
+            const QString generatedFile = QDir(generated).filePath(name);
+            const QString target = destDir.filePath(name);
+            if (!QFileInfo::exists(generatedFile) || QFileInfo::exists(target))
+                continue;
+            if (!QFile::link(generatedFile, target))
+                QFile::copy(generatedFile, target);
+        }
     }
 
     const QString vsopSource = QDir(source).filePath(QStringLiteral("vsop87"));

@@ -89,6 +89,7 @@ if (INDI_FOUND)
         indi/indicommon.cpp
         indi/indiguider.cpp
         indi/indimount.cpp
+        indi/indiparkstate.cpp
         indi/indicamera.cpp
         indi/indicamerachip.cpp
         indi/indifocuser.cpp
@@ -152,6 +153,7 @@ if (INDI_FOUND)
             ekos/capture/sequenceeditorui.ui
             ekos/capture/opsdslrsettings.ui
             ekos/capture/opsmiscsettings.ui
+            ekos/capture/opsstreamtrackingsettings.ui
 
             # Exposure Calculator
             ekos/capture/exposurecalculator/exposurecalculatordialog.ui
@@ -190,6 +192,8 @@ if (INDI_FOUND)
             ekos/guide/guidestatewidget.ui
             ekos/guide/opscalibration.ui
             ekos/guide/opsguide.ui
+            ekos/guide/aiguidewizard.ui
+            ekos/guide/opsaiconfig.ui
             ekos/guide/opsdither.ui
             ekos/guide/opsgpg.ui
             ekos/guide/manualdither.ui
@@ -207,7 +211,7 @@ if (INDI_FOUND)
             ekos/ekoslive/ekoslivedialog.ui
         )
         # Aberration Inspector
-        if (Qt6DataVisualization_FOUND)
+        if (Qt6Graphs_FOUND AND Qt6GraphsWidgets_FOUND)
             set(ekosui_SRCS ${ekosui_SRCS} ekos/focus/aberrationinspector.ui)
         endif()
 
@@ -234,6 +238,9 @@ if (INDI_FOUND)
             ekos/auxiliary/defectmap.cpp
             ekos/auxiliary/opticaltrainmanager.cpp
             ekos/auxiliary/opticaltraindbusinterface.cpp
+            ekos/auxiliary/diagnosis.cpp
+            ekos/auxiliary/diagnosismanager.cpp
+            ekos/auxiliary/devicecleanupdialog.cpp
             ekos/auxiliary/profilesettings.cpp
             ekos/auxiliary/opticaltrainsettings.cpp
             ekos/auxiliary/filtermanager.cpp
@@ -241,6 +248,7 @@ if (INDI_FOUND)
             ekos/auxiliary/tabledelegate.cpp
             ekos/auxiliary/opslogs.cpp
 	        ekos/auxiliary/rotatorutils.cpp
+            ekos/auxiliary/fieldderotation.cpp
             ekos/auxiliary/serialportassistant.cpp
             ekos/auxiliary/portselector.cpp
             ekos/auxiliary/ledstatuswidget.cpp
@@ -252,7 +260,11 @@ if (INDI_FOUND)
             ekos/capture/cameraprocess.cpp
             ekos/capture/camerastate.cpp
             ekos/capture/capturedeviceadaptor.cpp
+            ekos/capture/flatbrightnesscalibration.cpp
+            ekos/capture/flatbrightnesswait.cpp
+            ekos/capture/flatcalibrationmethod.cpp
             ekos/capture/camera.cpp
+            ekos/capture/streamtracker.cpp
             ekos/capture/camera_actions.cpp
             ekos/capture/camera_config.cpp
             ekos/capture/camera_device.cpp
@@ -273,6 +285,7 @@ if (INDI_FOUND)
             ekos/capture/sequenceeditor.cpp
             ekos/capture/opsdslrsettings.cpp
             ekos/capture/opsmiscsettings.cpp
+            ekos/capture/opsstreamtrackingsettings.cpp
             
             # Exposure Calculator
             ekos/capture/exposurecalculator/exposurecalculatordialog.cpp
@@ -331,6 +344,8 @@ if (INDI_FOUND)
 
             # Focus
             ekos/focus/focus.cpp
+            ekos/focus/focus_diagnosis.cpp
+            ekos/focus/focusdiagnosis.cpp
             ekos/focus/focusmodule.cpp
             ekos/focus/focusfitsview.cpp
             ekos/focus/focushfrvplot.cpp
@@ -362,6 +377,9 @@ if (INDI_FOUND)
             ekos/align/align.cpp
             ekos/align/align_components.cpp
             ekos/align/align_devices.cpp
+            ekos/align/align_diagnosis.cpp
+            ekos/align/aligndiagnosis.cpp
+            ekos/align/indexfiles.cpp
             ekos/align/align_fov.cpp
             ekos/align/align_goto.cpp
             ekos/align/align_settings.cpp
@@ -379,6 +397,7 @@ if (INDI_FOUND)
             ekos/align/polaralign.cpp
             ekos/align/rotations.cpp
             ekos/align/mountmodel.cpp
+            ekos/align/paccorrectionplanner.cpp
             ekos/align/polaralignmentassistant.cpp
             ekos/align/manualrotator.cpp
             ekos/align/polaralignwidget.cpp
@@ -386,20 +405,31 @@ if (INDI_FOUND)
 
             # Guide
             ekos/guide/guide.cpp
+            ekos/guide/guide_diagnosis.cpp
+            ekos/guide/guidediagnosis.cpp
             ekos/guide/guidestatewidget.cpp
             ekos/guide/guideinterface.cpp
             ekos/guide/opscalibration.cpp
             ekos/guide/opsguide.cpp
             ekos/guide/opsdither.cpp
             ekos/guide/opsgpg.cpp
+            ekos/guide/opsaiconfig.cpp
+            ekos/guide/aiguidewizard.cpp
+            ekos/guide/aiguideprotocol.cpp
             ekos/guide/guidedriftgraph.cpp
             ekos/guide/guidetargetplot.cpp
             ekos/guide/manualpulse.cpp
             # Internal Guide
+            ekos/guide/internalguide/assistant_stats.cpp
             ekos/guide/internalguide/gmath.cpp
+           ekos/guide/internalguide/mount_guider.cpp
+           ekos/guide/internalguide/worm_gear_guider.cpp
+           ekos/guide/internalguide/direct_drive_guider.cpp
+           ekos/guide/internalguide/harmonic_guider.cpp
             ekos/guide/internalguide/guidealgorithms.cpp
             ekos/guide/internalguide/calibrationprocess.cpp
             ekos/guide/internalguide/internalguider.cpp
+            ekos/guide/internalguide/mount_guider_factory.cpp
             ekos/guide/internalguide/matr.cpp
             ekos/guide/internalguide/vect.cpp
             ekos/guide/internalguide/imageautoguiding.cpp
@@ -416,11 +446,8 @@ if (INDI_FOUND)
             ekos/guide/externalguide/linguider.cpp
 
             #Observatory
-            # Needs to migrate Observatory
             ekos/observatory/observatory.cpp
-#            ekos/observatory/observatorymodel.cpp
-#            ekos/observatory/observatorydomemodel.cpp
-#            ekos/observatory/observatoryweathermodel.cpp
+            ekos/observatory/observatoryprocess.cpp
 
             # Ekos Live
             ekos/ekoslive/ekosliveclient.cpp
@@ -436,11 +463,12 @@ if (INDI_FOUND)
             
         )
         # Aberration Inspector
-        if (Qt6DataVisualization_FOUND)
+        if (Qt6Graphs_FOUND AND Qt6GraphsWidgets_FOUND)
             set(ekos_SRCS ${ekos_SRCS} ekos/focus/aberrationinspector.cpp)
             set(ekos_SRCS ${ekos_SRCS} ekos/focus/aberrationinspectorplot.cpp)
             set(ekos_SRCS ${ekos_SRCS} ekos/focus/sensorgraphic.cpp)
             set(ekos_SRCS ${ekos_SRCS} ekos/focus/abinstablewidget.cpp)
+            set(ekos_SRCS ${ekos_SRCS} ekos/focus/tiltcorrectionwidget.cpp)
         endif()
 
     endif(CFITSIO_FOUND)
@@ -470,14 +498,31 @@ if (CFITSIO_FOUND)
         fitsviewer/bayerparameters.cpp
         fitsviewer/opsfits.cpp
         fitsviewer/fitsdirwatcher.cpp
+        fitsviewer/blinklist.cpp
         fitsviewer/fitsmemmonitor.cpp
         fitsviewer/fitsstackmonitor.cpp
         fitsviewer/qrcodegen.cpp
         fitsviewer/fitsstack.cpp
         fitsviewer/fitsstackwebcast.cpp
+        fitsviewer/pipeline/stackcontroller.cpp
+        fitsviewer/pipeline/masterbuilder.cpp
+        fitsviewer/pipeline/directoryinspector.cpp
+        fitsviewer/pipeline/denoiseoperation.cpp
+        fitsviewer/pipeline/previewrenderer.cpp
+        fitsviewer/pipeline/bgeoperation.cpp
+        fitsviewer/pipeline/cropoperation.cpp
+        fitsviewer/pipeline/autostretch.cpp
+        fitsviewer/pipeline/curveoperation.cpp
+        fitsviewer/pipeline/histogrambuilder.cpp
+        fitsviewer/pipeline/saturationoperation.cpp
+        fitsviewer/pipeline/contrastoperation.cpp
+        fitsviewer/pipeline/channelblendoperation.cpp
+        fitsviewer/pipeline/photometriccalibration.cpp
+        fitsviewer/pipeline/photometriccatalog.cpp
+        fitsviewer/pipeline/stackmemoryestimator.cpp
         )
 
-    if (Qt6DataVisualization_FOUND)
+    if (Qt6Graphs_FOUND AND Qt6GraphsWidgets_FOUND)
         set(fits_SRCS ${fits_SRCS} fitsviewer/starprofileviewer.cpp)
     endif()
 
@@ -522,6 +567,7 @@ if (CFITSIO_FOUND)
 	ekos/auxiliary/stellarsolverprofileeditor.cpp
         ekos/auxiliary/stellarsolverprofile.cpp
         ekos/auxiliary/solverutils.cpp
+        ekos/auxiliary/imageanalysis.cpp
         )
     set (ekosui_SRCS
 	${ekosui_SRCS}
@@ -752,6 +798,7 @@ set(kstars_dialogs_SRCS
     dialogs/addlinkdialog.cpp
     dialogs/detaildialog.cpp
     dialogs/finddialog.cpp
+    dialogs/skyobjectsearchadapter.cpp
     dialogs/focusdialog.cpp
     dialogs/fovdialog.cpp
     dialogs/viewsdialog.cpp
@@ -969,6 +1016,7 @@ set(kstars_extra_SRCS
     auxiliary/geolocation.cpp
     auxiliary/ksfilereader.cpp
     auxiliary/ksuserdb.cpp
+    auxiliary/cdsmirrors.cpp
     auxiliary/binfilehelper.cpp
     auxiliary/ksutils.cpp
     auxiliary/ksdssimage.cpp
@@ -1261,6 +1309,7 @@ ecm_qt_declare_logging_category(kstars_SRCS HEADER ekos_mount_debug.h IDENTIFIER
 ecm_qt_declare_logging_category(kstars_SRCS HEADER ekos_scheduler_debug.h IDENTIFIER KSTARS_EKOS_SCHEDULER CATEGORY_NAME org.kde.kstars.ekos.scheduler)
 ecm_qt_declare_logging_category(kstars_SRCS HEADER ekos_analyze_debug.h IDENTIFIER KSTARS_EKOS_ANALYZE CATEGORY_NAME org.kde.kstars.ekos.analyze)
 ecm_qt_declare_logging_category(kstars_SRCS HEADER ekos_observatory_debug.h IDENTIFIER KSTARS_EKOS_OBSERVATORY CATEGORY_NAME org.kde.kstars.ekos.observatory)
+ecm_qt_declare_logging_category(kstars_SRCS HEADER ekos_mcp_debug.h IDENTIFIER KSTARS_EKOS_MCP CATEGORY_NAME org.kde.kstars.ekos.mcp)
 
 ecm_qt_declare_logging_category(kstars_SRCS HEADER catalogsdb_debug.h IDENTIFIER KSTARS_CATALOGS CATEGORY_NAME org.kde.kstars.catalogdb)
 
@@ -1320,7 +1369,7 @@ IF (NOT ANDROID)
         qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.Align.xml ekos/align/align.h Ekos::Align)
         qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.Mount.xml ekos/mount/mount.h Ekos::Mount)
         qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.Scheduler.xml ekos/scheduler/schedulerprocess.h Ekos::SchedulerProcess)
-        qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.Observatory.xml ekos/observatory/observatory.h Ekos::Observatory)
+        qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.Observatory.xml ekos/observatory/observatoryprocess.h Ekos::ObservatoryProcess)
         qt6_add_dbus_adaptor(kstars_SRCS org.kde.kstars.Ekos.OpticalTrain.xml ekos/auxiliary/opticaltraindbusinterface.h Ekos::OpticalTrainDBusInterface)
     ENDIF ()
 
@@ -1377,6 +1426,7 @@ IF (NOT ANDROID)
         GSL::gsl
     )
     target_link_libraries(KStarsLib
+        KF6::ConfigWidgets
         KF6::I18n
         KF6::XmlGui
         KF6::NewStuffWidgets
@@ -1388,13 +1438,17 @@ IF (NOT ANDROID)
         Qt6::SvgWidgets
     )
 
+    if (HAVE_DBUSADDONS)
+        target_link_libraries(KStarsLib KF6::DBusAddons)
+    endif()
+
     if (Qt6Keychain_FOUND)
         target_include_directories(KStarsLib PUBLIC ${QTKEYCHAIN_INCLUDE_DIRS})
         target_link_libraries(KStarsLib ${QTKEYCHAIN_LIBRARIES})
     endif()
 
-    if (Qt6DataVisualization_FOUND)
-        target_link_libraries(KStarsLib Qt::DataVisualization)
+    if (Qt6Graphs_FOUND AND Qt6GraphsWidgets_FOUND)
+        target_link_libraries(KStarsLib Qt::GraphsWidgets)
     endif()
 
     if (KF6NotifyConfig_FOUND)
@@ -1473,6 +1527,8 @@ if(INDI_FOUND)
         endif(BUILD_KSTARS_LITE)
         target_link_libraries(KStarsLib ${INDI_CLIENT_LIBRARIES} ${NOVA_LIBRARIES} z)
     endif(WIN32 OR ANDROID)
+
+    add_subdirectory(ekos/mcp)
 
 endif(INDI_FOUND)
 
@@ -1681,6 +1737,13 @@ install(TARGETS kstars starstudio ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 ########### install files ###############
 if(NOT APPLE) # The desktop file is not needed on MacOS and the other two are bundled above
 install(PROGRAMS org.kde.kstars.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+if(HAVE_DBUSADDONS)
+    ecm_generate_dbus_service_file(
+        NAME org.kde.kstars
+        EXECUTABLE ${KDE_INSTALL_FULL_BINDIR}/kstars
+        DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR}
+    )
+endif()
 install(FILES kstars.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 install(FILES kstars.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 endif(NOT APPLE)

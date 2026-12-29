@@ -32,6 +32,8 @@ RotatorSettings::RotatorSettings(QWidget *parent) : QDialog(parent)
 
     connect(this, &RotatorSettings::newLog, Ekos::Manager::Instance()->captureModule(), &Ekos::Capture::appendLogText);
     connect(RotatorUtils::Instance(), &RotatorUtils::changedPierside, this, &RotatorSettings::updateGaugeZeroPos);
+    connect(RotatorUtils::Instance(), &RotatorUtils::fieldRotationChanged, this, &RotatorSettings::derotate);
+    connect(RotatorUtils::Instance(), &RotatorUtils::altAzChanged, this, &RotatorSettings::updateAltAzMode);
     connect(FlipPolicy, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &RotatorSettings::setFlipPolicy);
     connect(AlignOptions,  &QPushButton::clicked, this, &RotatorSettings::showAlignOptions);
 
@@ -44,7 +46,11 @@ RotatorSettings::RotatorSettings(QWidget *parent) : QDialog(parent)
         double RAngle = RotatorUtils::Instance()->calcRotatorAngle(PAngle);
         RotatorAngle->setValue(RAngle);
         syncFOV(PAngle);
-        activateRotator(RAngle);
+        if (!m_inhibitActivate)
+        {
+            holdPA(PAngle);
+            activateRotator(RAngle);
+        }
         CameraPASlider->setSliderPosition(PAngle * 100); // Prevent rounding to integer
     });
     connect(CameraPASlider, &QSlider::sliderReleased, this, [this]()
@@ -53,7 +59,7 @@ RotatorSettings::RotatorSettings(QWidget *parent) : QDialog(parent)
     });
     connect(CameraPASlider, &QSlider::valueChanged, this, [this](int PAngle100)
     {
-        double PAngle = PAngle100 / 100;
+        double PAngle = PAngle100 / 100.0;
         paGauge->setValue(-(PAngle)); // Preview cameraPA in gauge
         syncFOV(PAngle); // Preview FOV
     });
@@ -64,6 +70,28 @@ RotatorSettings::RotatorSettings(QWidget *parent) : QDialog(parent)
     {
         commitRotatorDirection(toggled);
     });
+
+    // -- Field derotation (Alt-Az mounts)
+    m_DerotationEnabled = Options::rotatorFieldDerotation();
+    derotateField->setChecked(m_DerotationEnabled);
+    derotationThreshold->setValue(Options::rotatorDerotationThreshold());
+    m_Derotation.setThreshold(Options::rotatorDerotationThreshold() / 60.0);
+    connect(derotateField, &QCheckBox::toggled, this, [this](bool toggled)
+    {
+        Options::setRotatorFieldDerotation(toggled);
+        m_DerotationEnabled = toggled;
+        // Hold the position angle the camera has when derotation starts
+        m_Derotation.clearHold();
+        Q_EMIT newLog(toggled ? i18n("Field derotation enabled.") : i18n("Field derotation disabled."));
+    });
+    connect(derotationThreshold, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double value)
+    {
+        Options::setRotatorDerotationThreshold(value);
+        m_Derotation.setThreshold(value / 60.0);
+    });
+    // EkosLive clients change these options directly (option_set saves them): follow those changes
+    connect(Options::self(), &Options::configChanged, this, &RotatorSettings::syncOptions);
+    updateAltAzMode(false);
 
     // Rotator Gauge
     rotatorGauge->setFormat("R");   // dummy format
@@ -108,12 +136,28 @@ void RotatorSettings::initRotator(const QString &train, const QSharedPointer<Eko
 {
     m_CaptureDA = CaptureDA;
     RotatorUtils::Instance()->initRotatorUtils(train);
+    updateAltAzMode(RotatorUtils::Instance()->isAltAz());
+    m_Derotation.clearHold();
+    m_HasPosition = false;
 
     m_Rotator = device;
     RotatorName->setText(m_Rotator->getDeviceName());
     updateFlipPolicy(Options::astrometryFlipRotationAllowed());
-    // Give getState() a second
-    QTimer::singleShot(1000, [ = ]
+
+    // Initialize the reverse direction checkbox from the actual INDI device state.
+    // The reverseToggled signal from the INDI device may have already fired before the
+    // connection chain (CaptureDeviceAdaptor -> CameraProcess -> Camera) was fully
+    // established, leaving the checkbox in its default (unchecked) state. Reading the
+    // value directly from the device here ensures the UI always reflects reality.
+    reverseDirection->blockSignals(true);
+    reverseDirection->setChecked(m_Rotator->isReversed());
+    reverseDirection->blockSignals(false);
+    // Keep RotatorUtils in sync so that calcRotatorAngle() sends the correct compensated
+    // angle to the driver when the rotator is reversed (see RotatorUtils::calcRotatorAngle).
+    RotatorUtils::Instance()->setReversed(m_Rotator->isReversed());
+
+    // Give getState() a second to settle before reading the initial angle
+    QTimer::singleShot(1000, this, [this]()
     {
         if (m_CaptureDA->getRotatorAngleState() < IPS_BUSY)
         {
@@ -148,6 +192,14 @@ void RotatorSettings::updateGauge(double RAngle)
 
 void RotatorSettings::updateGaugeZeroPos(ISD::Mount::PierSide Pierside)
 {
+    // An Alt-Az mount does not flip, so its pier side is only shown. The rotator must not follow it.
+    if (RotatorUtils::Instance()->isAltAz())
+    {
+        MountPierside->setStyleSheet("QComboBox {}");
+        MountPierside->setCurrentIndex(Pierside);
+        return;
+    }
+
     double RAngle = 0;
     if (Pierside == ISD::Mount::PIER_UNKNOWN)
         MountPierside->setStyleSheet("QComboBox {border: 1px solid red;}");
@@ -207,13 +259,29 @@ void RotatorSettings::activateRotator(double Angle)
 void RotatorSettings::commitRotatorDirection(bool Reverse)
 {
     m_CaptureDA->reverseRotator(Reverse);
+    // Keep RotatorUtils in sync so that calcRotatorAngle() immediately uses the
+    // correct (reversed or normal) formula for any subsequent PA → RAngle conversion.
+    RotatorUtils::Instance()->setReversed(Reverse);
 }
 
 void RotatorSettings::refresh(double PAngle) // Call from setAlignResults() in Module Capture
 {
+    // Inhibit activateRotator() from the CameraPA::valueChanged lambda —
+    // refresh() only updates the UI (gauges, spinboxes), rotation commands
+    // come exclusively through commandRotator().
+    m_inhibitActivate = true;
     CameraPA->setValue(PAngle);
+    m_inhibitActivate = false;
     syncFOV(PAngle);
     CameraOffset->setValue(Options::pAOffset());
+}
+
+void RotatorSettings::commandRotator(double targetPA)
+{
+    holdPA(targetPA);
+    double RAngle = RotatorUtils::Instance()->calcRotatorAngle(targetPA);
+    RotatorAngle->setValue(RAngle);
+    activateRotator(RAngle);
 }
 
 void RotatorSettings::syncFOV(double PA)
@@ -240,5 +308,106 @@ void RotatorSettings::syncFOV(double PA)
             oneFOV->setPA(PA);
             break;
         }
+    }
+}
+
+void RotatorSettings::updateAltAzMode(bool AltAz)
+{
+    DerotationGroup->setEnabled(AltAz);
+    // An Alt-Az mount does not flip, so there is no flip policy
+    label_6->setHidden(AltAz);
+    FlipPolicy->setHidden(AltAz);
+}
+
+void RotatorSettings::syncOptions()
+{
+    const bool enabled = Options::rotatorFieldDerotation();
+    if (enabled != m_DerotationEnabled)
+    {
+        m_DerotationEnabled = enabled;
+        derotateField->blockSignals(true);
+        derotateField->setChecked(enabled);
+        derotateField->blockSignals(false);
+        // As when toggled here: hold the position angle the camera has when derotation starts
+        m_Derotation.clearHold();
+        Q_EMIT newLog(enabled ? i18n("Field derotation enabled.") : i18n("Field derotation disabled."));
+    }
+
+    const double threshold = Options::rotatorDerotationThreshold();
+    if (!qFuzzyCompare(threshold, derotationThreshold->value()))
+    {
+        derotationThreshold->blockSignals(true);
+        derotationThreshold->setValue(threshold);
+        derotationThreshold->blockSignals(false);
+    }
+    m_Derotation.setThreshold(threshold / 60.0);
+
+    updateFlipPolicy(Options::astrometryFlipRotationAllowed());
+}
+
+void RotatorSettings::holdPA(double PAngle)
+{
+    if (m_HasPosition)
+        m_Derotation.hold(PAngle, m_PositionRA, m_PositionDec);
+    else
+        m_Derotation.clearHold();
+}
+
+void RotatorSettings::derotate(const SkyPoint &position, bool tracking)
+{
+    m_PositionRA = position.ra().Degrees();
+    m_PositionDec = position.dec().Degrees();
+    m_HasPosition = true;
+
+    if (m_Rotator == nullptr || m_CaptureDA.isNull())
+        return;
+
+    // The offset follows the field rotation, so the camera PA changes even if the rotator does not move.
+    // Only refresh the display here: no rotator command, and the sensor FOV is not forced visible.
+    const double RAngle = m_CaptureDA->getRotatorAngle();
+    const bool rotatorIdle = m_CaptureDA->getRotatorAngleState() < IPS_BUSY;
+    const double PAngle = RotatorUtils::Instance()->calcCameraAngle(RAngle, false);
+    CameraOffset->setValue(Options::pAOffset());
+    CameraPA->blockSignals(true);
+    CameraPA->setValue(PAngle);
+    CameraPA->blockSignals(false);
+    CameraPASlider->blockSignals(true);
+    CameraPASlider->setSliderPosition(PAngle * 100);
+    CameraPASlider->blockSignals(false);
+    paGauge->setValue(-PAngle);
+    if (Options::showSensorFOV())
+        syncFOV(PAngle);
+
+    if (!Options::rotatorFieldDerotation())
+        return;
+
+    Ekos::FieldDerotation::Sample sample;
+    sample.cameraPA = PAngle;
+    sample.tracking = tracking;
+    sample.rotatorIdle = rotatorIdle;
+    sample.ra = m_PositionRA;
+    sample.dec = m_PositionDec;
+
+    const auto decision = m_Derotation.update(sample);
+    switch (decision.action)
+    {
+        case Ekos::FieldDerotation::ROTATE:
+        {
+            const double target = RotatorUtils::Instance()->calcRotatorAngle(decision.targetPA);
+            qCDebug(KSTARS_EKOS_CAPTURE) << "Field derotation: PA" << sample.cameraPA << "held PA" << decision.targetPA
+                                         << "parallactic angle" << RotatorUtils::Instance()->parallacticAngle()
+                                         << "rotator" << RAngle << "->" << target;
+            activateRotator(target);
+            break;
+        }
+        case Ekos::FieldDerotation::LIMIT_EXCEEDED:
+            qCWarning(KSTARS_EKOS_CAPTURE) << "Field derotation: PA error" << decision.error
+                                           << "exceeds the correction limit, holding PA" << decision.targetPA;
+            Q_EMIT newLog(i18n("Field derotation: the position angle changed by %1° at once. "
+                               "Holding the new position angle instead of rotating.",
+                               QString::number(decision.error, 'f', 1)));
+            break;
+        case Ekos::FieldDerotation::NONE:
+            break;
     }
 }

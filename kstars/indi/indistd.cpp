@@ -45,6 +45,9 @@
 namespace ISD
 {
 
+// Maximum number of times to retry an unconfirmed TIME_UTC/GEOGRAPHIC_COORD write before giving up.
+constexpr uint8_t MAX_SYNC_RETRIES = 3;
+
 GDSetCommand::GDSetCommand(INDI_PROPERTY_TYPE inPropertyType, const QString &inProperty, const QString &inElement,
                            QVariant qValue, QObject *parent)
     : QObject(parent), propType(inPropertyType), indiProperty((inProperty)), indiElement(inElement), elementValue(qValue)
@@ -52,17 +55,19 @@ GDSetCommand::GDSetCommand(INDI_PROPERTY_TYPE inPropertyType, const QString &inP
 }
 
 uint8_t GenericDevice::m_ID = 1;
-GenericDevice::GenericDevice(DeviceInfo &idv, ClientManager *cm, QObject *parent) : GDInterface(parent)
+GenericDevice::GenericDevice(const QSharedPointer<DeviceInfo> &idv, ClientManager *cm,
+                             QObject *parent) : GDInterface(parent)
 {
     // Register DBus
     new GenericDeviceAdaptor(this);
     QDBusConnection::sessionBus().registerObject(QString("/KStars/INDI/GenericDevice/%1").arg(getID()), this);
 
-    m_DeviceInfo    = &idv;
-    m_DriverInfo    = idv.getDriverInfo();
-    m_BaseDevice    = idv.getBaseDevice();
+    m_DeviceInfo    = idv;
+    m_DriverInfo    = idv->getDriverInfo();
+    m_BaseDevice    = idv->getBaseDevice();
     m_ClientManager = cm;
 
+    Q_ASSERT_X(idv, __FUNCTION__, "DeviceInfo is invalid.");
     Q_ASSERT_X(m_BaseDevice, __FUNCTION__, "Base device is invalid.");
     Q_ASSERT_X(m_ClientManager, __FUNCTION__, "Client manager is invalid.");
 
@@ -89,6 +94,14 @@ GenericDevice::GenericDevice(DeviceInfo &idv, ClientManager *cm, QObject *parent
         }
     });
 
+    // Re-apply KStars time/location once the device is connected and its properties have
+    // settled. Connected() cannot be used here: libindi emits CONNECTION=IPS_OK *before*
+    // updateProperties() defines TIME_UTC / GEOGRAPHIC_COORD, so those properties do not
+    // exist yet at that point. ready() is emitted ~250ms after the last property definition
+    // (m_ReadyTimer is restarted by every registerProperty()), so they exist and we are known
+    // to be connected. This also covers drivers that only update (never re-define) them.
+    connect(this, &GenericDevice::ready, this, &GenericDevice::syncTimeLocation);
+
     m_ReadyTimer = new QTimer(this);
     m_ReadyTimer->setInterval(250);
     m_ReadyTimer->setSingleShot(true);
@@ -103,13 +116,17 @@ GenericDevice::GenericDevice(DeviceInfo &idv, ClientManager *cm, QObject *parent
     m_LocationUpdateTimer->setInterval(5000);
     m_LocationUpdateTimer->setSingleShot(true);
     connect(m_LocationUpdateTimer, &QTimer::timeout, this, &GenericDevice::checkLocationUpdate, Qt::UniqueConnection);
-
 }
 
 GenericDevice::~GenericDevice()
 {
     for (auto &metadata : streamFileMetadata)
         metadata.file->close();
+}
+
+ClientManager *GenericDevice::getClientManager() const
+{
+    return m_ClientManager;
 }
 
 void GenericDevice::handleTimeout()
@@ -123,6 +140,42 @@ void GenericDevice::handleTimeout()
     //m_ReadyTimer->disconnect(this);
     m_Ready = true;
     Q_EMIT ready();
+}
+
+void GenericDevice::syncTimeLocation()
+{
+    if (isConnected() == false)
+        return;
+
+    if (m_TimeSynced == false && Options::useTimeUpdate() && Options::timeSource() == "KStars")
+    {
+        auto tvp = getProperty("TIME_UTC");
+        if (tvp)
+        {
+            auto timeTP = INDI::PropertyText(tvp);
+            if (timeTP && timeTP.getPermission() != IP_RO)
+            {
+                updateTime();
+                m_TimeSynced = true;
+                m_TimeSyncRetries = 0;
+            }
+        }
+    }
+
+    if (m_LocationSynced == false && Options::useGeographicUpdate() && Options::locationSource() == "KStars")
+    {
+        auto nvp = getProperty("GEOGRAPHIC_COORD");
+        if (nvp)
+        {
+            auto locationNP = INDI::PropertyNumber(nvp);
+            if (locationNP && locationNP.getPermission() != IP_RO)
+            {
+                updateLocation();
+                m_LocationSynced = true;
+                m_LocationSyncRetries = 0;
+            }
+        }
+    }
 }
 
 void GenericDevice::checkTimeUpdate()
@@ -194,6 +247,8 @@ void GenericDevice::registerProperty(INDI::Property prop)
 
         if (m_Connected == false && svp.getState() == IPS_OK && conSP->getState() == ISS_ON)
         {
+            m_TimeSynced = m_LocationSynced = false;
+            m_TimeSyncRetries = m_LocationSyncRetries = 0;
             m_Connected = true;
             Q_EMIT Connected();
             createDeviceInit();
@@ -250,7 +305,14 @@ void GenericDevice::registerProperty(INDI::Property prop)
         if (tvp)
         {
             if (Options::timeSource() == "KStars" && tvp.getPermission() != IP_RO)
+            {
                 updateTime();
+                m_TimeSyncRetries = 0;
+                // If we are not connected yet the write can be discarded by the driver, so
+                // leave the flag clear and let syncTimeLocation() (called on ready()) retry it.
+                if (isConnected())
+                    m_TimeSynced = true;
+            }
             else
                 m_TimeUpdateTimer->start();
         }
@@ -258,7 +320,12 @@ void GenericDevice::registerProperty(INDI::Property prop)
     else if (name == "GEOGRAPHIC_COORD" && Options::useGeographicUpdate())
     {
         if (Options::locationSource() == "KStars" && prop.getPermission() != IP_RO)
+        {
             updateLocation();
+            m_LocationSyncRetries = 0;
+            if (isConnected())
+                m_LocationSynced = true;
+        }
         else
             m_LocationUpdateTimer->start();
     }
@@ -273,7 +340,7 @@ void GenericDevice::registerProperty(INDI::Property prop)
         if (m_Connected && INDI::PropertyNumber(prop)[0].getValue() > 0)
         {
             // Send immediately a heart beat
-            m_ClientManager->sendNewProperty(prop);
+            sendNewProperty(prop);
         }
     }
 
@@ -323,6 +390,8 @@ void GenericDevice::processSwitch(INDI::Property prop)
             m_Ready = false;
             connect(m_ReadyTimer, &QTimer::timeout, this, &GenericDevice::handleTimeout, Qt::UniqueConnection);
 
+            m_TimeSynced = m_LocationSynced = false;
+            m_TimeSyncRetries = m_LocationSyncRetries = 0;
             m_Connected = true;
             Q_EMIT Connected();
             createDeviceInit();
@@ -333,7 +402,7 @@ void GenericDevice::processSwitch(INDI::Property prop)
                 if (nvp && nvp[0].getValue() > 0)
                 {
                     // Send immediately
-                    m_ClientManager->sendNewProperty(nvp);
+                    sendNewProperty(nvp);
                 }
             }
 
@@ -428,6 +497,22 @@ void GenericDevice::processNumber(INDI::Property prop)
 
         KStars::Instance()->data()->setLocation(*geo);
     }
+    // We are the ones pushing our location to this device; watch for the driver's response
+    // in case it silently rejected the write (e.g. still settling right after connecting).
+    else if (nvp.isNameMatch("GEOGRAPHIC_COORD") && Options::useGeographicUpdate() && Options::locationSource() == "KStars"
+             && nvp.getPermission() != IP_RO && nvp.getState() == IPS_ALERT)
+    {
+        if (m_LocationSyncRetries < MAX_SYNC_RETRIES)
+        {
+            m_LocationSyncRetries++;
+            qCWarning(KSTARS_INDI) << "GEOGRAPHIC_COORD update for" << getDeviceName() << "was rejected by the driver, retrying"
+                                   << m_LocationSyncRetries << "/" << MAX_SYNC_RETRIES;
+            updateLocation();
+        }
+        else
+            qCWarning(KSTARS_INDI) << "Giving up on GEOGRAPHIC_COORD update for" << getDeviceName()
+                                   << "after" << MAX_SYNC_RETRIES << "attempts.";
+    }
     else if (nvp.isNameMatch("WATCHDOG_HEARTBEAT"))
     {
         if (watchDogTimer == nullptr)
@@ -454,6 +539,10 @@ void GenericDevice::processNumber(INDI::Property prop)
 void GenericDevice::processText(INDI::Property prop)
 {
     auto tvp = INDI::PropertyText(prop);
+    // Only updates: a driver that has run for hours defines TIME_UTC with the time it was last set
+    if (tvp.isNameMatch("TIME_UTC"))
+        recordReportedTime(tvp);
+
     // If DRIVER_INFO is updated after being defined, make sure to re-generate concrete devices accordingly.
     if (tvp.isNameMatch("DRIVER_INFO"))
     {
@@ -534,6 +623,22 @@ void GenericDevice::processText(INDI::Property prop)
         // TZ0 is the timezone WITHOUT any DST offsets. Above, we take INDI UTC Offset (with DST already included)
         // and subtract from it the deltaTZ from the current TZ rule.
         geo->setTZ0(utcOffset);
+    }
+    // We are the ones pushing our time to this device; watch for the driver's response in case
+    // it silently rejected the write (e.g. still settling right after connecting).
+    else if (tvp.isNameMatch("TIME_UTC") && Options::useTimeUpdate() && Options::timeSource() == "KStars"
+             && tvp.getPermission() != IP_RO && tvp.getState() == IPS_ALERT)
+    {
+        if (m_TimeSyncRetries < MAX_SYNC_RETRIES)
+        {
+            m_TimeSyncRetries++;
+            qCWarning(KSTARS_INDI) << "TIME_UTC update for" << getDeviceName() << "was rejected by the driver, retrying"
+                                   << m_TimeSyncRetries << "/" << MAX_SYNC_RETRIES;
+            updateTime();
+        }
+        else
+            qCWarning(KSTARS_INDI) << "Giving up on TIME_UTC update for" << getDeviceName()
+                                   << "after" << MAX_SYNC_RETRIES << "attempts.";
     }
 
     Q_EMIT propertyUpdated(prop);
@@ -721,7 +826,7 @@ bool GenericDevice::setConfig(INDIConfig tConfig)
         sp->setState(ISS_ON);
     }
 
-    m_ClientManager->sendNewProperty(svp);
+    sendNewProperty(svp);
 
     return true;
 }
@@ -732,6 +837,30 @@ void GenericDevice::createDeviceInit()
         KStars::Instance()->statusBar()->showMessage(i18n("%1 is online.", m_Name), 0);
 
     KStars::Instance()->map()->forceUpdateNow();
+}
+
+void GenericDevice::recordReportedTime(const INDI::PropertyText &tvp)
+{
+    auto utc = tvp.findWidgetByName("UTC");
+    if (!utc)
+        return;
+
+    QDateTime reported = QDateTime::fromString(QString(utc->getText()), Qt::ISODate);
+    if (!reported.isValid())
+        return;
+    reported.setTimeZone(QTimeZone::utc());
+
+    m_ReportedUTC = reported;
+    m_ReportedUTCReceived = QDateTime::currentDateTimeUtc();
+}
+
+bool GenericDevice::reportedTime(QDateTime &reported, QDateTime &received) const
+{
+    if (!m_ReportedUTC.isValid())
+        return false;
+    reported = m_ReportedUTC;
+    received = m_ReportedUTCReceived;
+    return true;
 }
 
 /*********************************************************************************/
@@ -748,7 +877,8 @@ void GenericDevice::updateTime(const QString &iso8601, const QString &utcOffset)
 
     if (iso8601.isEmpty())
     {
-        isoTS = KStars::Instance()->data()->ut().toString(Qt::ISODate).remove('Z');
+        // TIME_UTC carries whole seconds: round rather than truncate, or a driver runs up to a second behind KStars
+        isoTS = KStars::Instance()->data()->ut().addMSecs(500).toString(Qt::ISODate).remove('Z');
         offset = QString().setNum(KStars::Instance()->data()->geo()->TZ(), 'g', 2);
     }
     else
@@ -768,7 +898,7 @@ void GenericDevice::updateTime(const QString &iso8601, const QString &utcOffset)
     if (timeEle && offsetEle)
     {
         qCInfo(KSTARS_INDI) << "Updating" << getDeviceName() << "Time UTC:" << isoTS << "Offset:" << offset;
-        m_ClientManager->sendNewProperty(timeUTC);
+        sendNewProperty(timeUTC);
     }
 }
 
@@ -824,16 +954,28 @@ void GenericDevice::updateLocation(double longitude, double latitude, double ele
     qCInfo(KSTARS_INDI) << "Updating" << getDeviceName() << "Location Longitude:" << longitude_degrees << "Latitude:" <<
                         latitude_degrees << "Elevation:" << elevation_meters;
 
-    m_ClientManager->sendNewProperty(nvp);
+    sendNewProperty(nvp);
 }
 
 void GenericDevice::Connect()
 {
+    if (m_ClientManager.isNull())
+    {
+        qCWarning(KSTARS_INDI) << "Cannot connect" << getDeviceName() << "client manager is no longer valid.";
+        return;
+    }
+
     m_ClientManager->connectDevice(m_Name.toLatin1().constData());
 }
 
 void GenericDevice::Disconnect()
 {
+    if (m_ClientManager.isNull())
+    {
+        qCWarning(KSTARS_INDI) << "Cannot disconnect" << getDeviceName() << "client manager is no longer valid.";
+        return;
+    }
+
     m_ClientManager->disconnectDevice(m_Name.toLatin1().constData());
 }
 
@@ -868,7 +1010,7 @@ bool GenericDevice::setProperty(QObject *setPropCommand)
             sp->setState(indiCommand->elementValue.toInt() == 0 ? ISS_OFF : ISS_ON);
 
             //qDebug() << Q_FUNC_INFO << "Sending switch " << sp->name << " with status " << ((sp->s == ISS_ON) ? "On" : "Off");
-            m_ClientManager->sendNewProperty(svp);
+            sendNewProperty(svp);
 
             return true;
         }
@@ -893,7 +1035,7 @@ bool GenericDevice::setProperty(QObject *setPropCommand)
             np->setValue(value);
 
             //qDebug() << Q_FUNC_INFO << "Sending switch " << sp->name << " with status " << ((sp->s == ISS_ON) ? "On" : "Off");
-            m_ClientManager->sendNewProperty(nvp);
+            sendNewProperty(nvp);
         }
         break;
         // TODO: Add set property for other types of properties
@@ -963,7 +1105,7 @@ bool GenericDevice::setJSONProperty(const QString &propName, const QJsonArray &p
                         }
                     }
 
-                    m_ClientManager->sendNewProperty(svp);
+                    sendNewProperty(svp);
                     return true;
                 }
 
@@ -985,7 +1127,7 @@ bool GenericDevice::setJSONProperty(const QString &propName, const QJsonArray &p
                         }
                     }
 
-                    m_ClientManager->sendNewProperty(nvp);
+                    sendNewProperty(nvp);
                     return true;
                 }
 
@@ -997,10 +1139,10 @@ bool GenericDevice::setJSONProperty(const QString &propName, const QJsonArray &p
                         QJsonObject oneElementObject = oneElement.toObject();
                         auto tp = tvp.findWidgetByName(oneElementObject["name"].toString().toLatin1().constData());
                         if (tp)
-                            tp->setText(oneElementObject["text"].toString().toLatin1().constData());
+                            tp->setText(oneElementObject["text"].toString().toUtf8().constData());
                     }
 
-                    m_ClientManager->sendNewProperty(tvp);
+                    sendNewProperty(tvp);
                     return true;
                 }
 
@@ -1082,7 +1224,7 @@ void GenericDevice::resetWatchdog()
 
     if (nvp)
         // Send heartbeat to driver
-        m_ClientManager->sendNewProperty(nvp);
+        sendNewProperty(nvp);
 }
 
 bool GenericDevice::findConcreteDevice(uint32_t interface, QSharedPointer<ConcreteDevice> &device)
@@ -1703,6 +1845,16 @@ bool GenericDevice::generateDevices()
 
 void GenericDevice::sendNewProperty(INDI::Property prop)
 {
+    // m_ClientManager can go null if the underlying ClientManager was torn down
+    // (e.g. a rapid profile stop) while this GenericDevice is still referenced
+    // elsewhere (Ekos module objects hold their own QSharedPointer to it).
+    if (m_ClientManager.isNull())
+    {
+        qCWarning(KSTARS_INDI) << "Cannot send property" << prop.getName() << "for" << getDeviceName() <<
+                                  "client manager is no longer valid.";
+        return;
+    }
+
     m_ClientManager->sendNewProperty(prop);
 }
 

@@ -183,6 +183,7 @@ void Camera::resetJobs()
         if (!job.isNull())
         {
             job->resetStatus();
+            state()->resetSequenceStatus(queueTable->currentRow());
             updateJobTable(job);
         }
     }
@@ -200,6 +201,7 @@ void Camera::resetJobs()
             job->resetStatus();
             updateJobTable(job);
         }
+        state()->resetSequenceStatus();
     }
 
     // Also reset the storage count for all jobs
@@ -295,11 +297,7 @@ void Camera::moveJob(bool up)
     state()->allJobs().removeOne(job);
     state()->allJobs().insert(destinationRow, job);
 
-    QJsonArray seqArray = state()->getSequence();
-    QJsonObject currentJob = seqArray[currentRow].toObject();
-    seqArray.replace(currentRow, seqArray[destinationRow]);
-    seqArray.replace(destinationRow, currentJob);
-    Q_EMIT sequenceChanged(seqArray);
+    state()->swapSequences(currentRow, destinationRow);
 
     queueTable->selectRow(destinationRow);
 
@@ -537,6 +535,7 @@ void Camera::updateJobFromUI(const QSharedPointer<SequenceJob> &job, FilenamePre
 {
     job->setCoreProperty(SequenceJob::SJ_Format, captureFormatS->currentText());
     job->setCoreProperty(SequenceJob::SJ_Encoding, captureEncodingS->currentText());
+    job->setCoreProperty(SequenceJob::SJ_StreamDepth, videoStreamDepthS->currentIndex());
 
     if (captureISOS)
         job->setISO(captureISOS->currentIndex());
@@ -544,11 +543,14 @@ void Camera::updateJobFromUI(const QSharedPointer<SequenceJob> &job, FilenamePre
     job->setCoreProperty(SequenceJob::SJ_Gain, getGain());
     job->setCoreProperty(SequenceJob::SJ_Offset, getOffset());
 
-    if (cameraTemperatureN->isEnabled())
-    {
-        job->setCoreProperty(SequenceJob::SJ_EnforceTemperature, cameraTemperatureS->isChecked());
+    // Only a field the user can actually change carries a target temperature: a disabled field means
+    // the camera has no cooling support at all, and a read-only field means it only reports a sensor
+    // temperature. In both cases the target is "unset", so no temperature is sent to the device.
+    if (cameraTemperatureN->isEnabled() && !cameraTemperatureN->isReadOnly() &&
+            cameraTemperatureN->value() != TemperatureSpinSpecialValue)
         job->setTargetTemperature(cameraTemperatureN->value());
-    }
+    else
+        job->setTargetTemperature(Ekos::INVALID_VALUE);
 
     job->setScripts(m_scriptsManager->getScripts());
     job->setUploadMode(static_cast<ISD::Camera::UploadMode>(fileUploadModeS->currentIndex()));
@@ -657,6 +659,7 @@ void Camera::syncGUIToJob(const QSharedPointer<SequenceJob> &job)
     captureTypeS->setCurrentIndex(job->getFrameType());
     captureFormatS->setCurrentText(job->getCoreProperty(SequenceJob::SJ_Format).toString());
     captureEncodingS->setCurrentText(job->getCoreProperty(SequenceJob::SJ_Encoding).toString());
+    videoStreamDepthS->setCurrentIndex(job->getCoreProperty(SequenceJob::SJ_StreamDepth).toInt());
     captureExposureN->setValue(job->getCoreProperty(SequenceJob::SJ_Exposure).toDouble());
     captureBinHN->setValue(job->getCoreProperty(SequenceJob::SJ_Binning).toPoint().x());
     captureBinVN->setValue(job->getCoreProperty(SequenceJob::SJ_Binning).toPoint().y());
@@ -664,7 +667,13 @@ void Camera::syncGUIToJob(const QSharedPointer<SequenceJob> &job)
     captureFrameYN->setValue(roi.y());
     captureFrameWN->setValue(roi.width());
     captureFrameHN->setValue(roi.height());
-    FilterPosCombo->setCurrentIndex(job->getTargetFilter() - 1);
+    // In standalone mode, targetFilter index may be wrong (filterLabels() is empty during load),
+    // so resolve by filter name from the combo box contents instead.
+    const QString filterName = job->getCoreProperty(SequenceJob::SJ_Filter).toString();
+    if (!filterName.isEmpty() && FilterPosCombo->findText(filterName) >= 0)
+        FilterPosCombo->setCurrentText(filterName);
+    else
+        FilterPosCombo->setCurrentIndex(job->getTargetFilter() - 1);
     captureCountN->setValue(job->getCoreProperty(SequenceJob::SJ_Count).toInt());
     captureDelayN->setValue(job->getCoreProperty(SequenceJob::SJ_Delay).toInt() / 1000);
     targetNameT->setText(job->getCoreProperty(SequenceJob::SJ_TargetName).toString());
@@ -675,9 +684,10 @@ void Camera::syncGUIToJob(const QSharedPointer<SequenceJob> &job)
     formatSuffixN->setValue(job->getCoreProperty(SequenceJob::SJ_PlaceholderSuffix).toUInt());
 
     // Temperature Options
-    cameraTemperatureS->setChecked(job->getCoreProperty(SequenceJob::SJ_EnforceTemperature).toBool());
-    if (job->getCoreProperty(SequenceJob::SJ_EnforceTemperature).toBool())
+    if (job->getTargetTemperature() != Ekos::INVALID_VALUE)
         cameraTemperatureN->setValue(job->getTargetTemperature());
+    else
+        cameraTemperatureN->setValue(TemperatureSpinSpecialValue);
 
     // Start guider drift options
     m_LimitsUI->enableDitherPerJob->setChecked(job->getCoreProperty(SequenceJob::SJ_DitherPerJobEnabled).toBool());
@@ -878,8 +888,8 @@ QJsonObject Camera::createJsonJob(const QSharedPointer<SequenceJob> &job, int cu
     jsonJob.insert("Offset", queueTable->item(currentRow, JOBTABLE_COL_OFFSET)->text());
     jsonJob.insert("Encoding", job->getCoreProperty(SequenceJob::SJ_Encoding).toJsonValue());
     jsonJob.insert("Format", job->getCoreProperty(SequenceJob::SJ_Format).toJsonValue());
-    jsonJob.insert("Temperature", job->getTargetTemperature());
-    jsonJob.insert("EnforceTemperature", job->getCoreProperty(SequenceJob::SJ_EnforceTemperature).toJsonValue());
+    jsonJob.insert("Temperature", job->getTargetTemperature() != Ekos::INVALID_VALUE ?
+                   QJsonValue(job->getTargetTemperature()) : QJsonValue(QLatin1String("--")));
     jsonJob.insert("DitherPerJobEnabled", job->getCoreProperty(SequenceJob::SJ_DitherPerJobEnabled).toJsonValue());
     jsonJob.insert("DitherPerJobFrequency", job->getCoreProperty(SequenceJob::SJ_DitherPerJobFrequency).toJsonValue());
 

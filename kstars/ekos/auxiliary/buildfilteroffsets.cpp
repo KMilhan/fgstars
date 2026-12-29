@@ -45,7 +45,9 @@ namespace Ekos
 // AF run is requested on a filter then AF is always run on that filter so the lock filter policy is not honoured when
 // running AF from BFO.
 //
-// The user can interrupt processing by pressing stop. A confirm dialog then allows the user to stop BFO or resume.
+// The user can interrupt processing by pressing stop. Processing stops and the dialog stays open with the results so
+// far, which the user can save, discard with close, or continue with resume. Resume redoes an interrupted AF run.
+// A stop from EkosLive ends processing and closes the dialog.
 //
 // BFO can take a while to complete. For example if 5 AF runs are requested on 8 filters and AF takes, say 2 mins per
 // run, then BFO will take over an hour. During this time environmental conditions such as temperature and altitude
@@ -67,62 +69,176 @@ namespace Ekos
 // any outliers (set the AF value to 0 to exclude from processing, or adjust the number). In addition, it is possible
 // to override the offset with a manually entered value.
 //
-BuildFilterOffsets::BuildFilterOffsets(QSharedPointer<FilterManager> filterManager)
+BuildFilterOffsets::BuildFilterOffsets(FilterManager *filterManager) : QDialog(filterManager)
 {
 #ifdef Q_OS_MACOS
     setWindowFlags(Qt::Tool | Qt::WindowStaysOnTopHint);
 #endif
 
-    if (filterManager.isNull())
-        return;
-
     m_filterManager = filterManager;
 
     setupUi(this);
     setupConnections();
-    initBuildFilterOffsets();
-    setupBuildFilterOffsetsTable();
-    setupGUI();
+    setupGUIOnce();
 
-    // Launch the dialog - synchronous call
-    this->exec();
+    setObjectName(QString("BuildFilterOffsets:%1").arg(filterManager->filterWheel()->getDeviceName()));
 }
 
 BuildFilterOffsets::~BuildFilterOffsets()
 {
 }
 
+void BuildFilterOffsets::showDialog()
+{
+    // Reset selection so all filters are used in GUI mode
+    m_selectedFilters.clear();
+
+    // Initialize for a fresh session
+    initialize();
+
+    // Re-setup the per-show GUI elements (buttons, status bar, etc.)
+    setupGUI();
+
+    // Reset the adapt focus checkbox to match saved option
+    buildOffsetsAdaptFocus->setChecked(Options::adaptFocusBFO());
+
+    // Reset the progress bar
+    buildOffsetsProgressBar->reset();
+
+    // Resize the dialog
+    buildOffsetsDialogResize();
+
+    // Show the dialog - synchronous call
+    this->exec();
+}
+
+void BuildFilterOffsets::initialize()
+{
+    // Re-initialize state each time
+    initBuildFilterOffsets();
+
+    // Reset the model - clear all data and reset to initial columns. The row delegates of a previous run
+    // would otherwise stay on the view and block editing the number of AF runs of those filters.
+    clearRowDelegates();
+    m_BFOModel.clear();
+
+    // Clear AF solutions from previous runs
+    m_AFSolutions.clear();
+
+    // Re-setup the table with current filter data
+    setupBuildFilterOffsetsTable();
+}
+
+void BuildFilterOffsets::setFilterSelection(const QStringList &filters)
+{
+    m_selectedFilters = filters;
+    // Request 5 AF runs by default for each selected filter
+    for (const auto &filter : filters)
+        setNumAFRuns(filter, 5);
+}
+
+void BuildFilterOffsets::setNumAFRuns(const QString &filter, int runs)
+{
+    // Find the row for this filter and set the AF runs
+    for (int row = 0; row < m_BFOModel.rowCount(); row++)
+    {
+        if (m_BFOModel.item(row, getColumn(BFO_FILTER))->text().remove(" *") == filter)
+        {
+            m_BFOModel.setItem(row, getColumn(BFO_NUM_FOCUS_RUNS), new QStandardItem(QString::number(runs)));
+            return;
+        }
+    }
+}
+
+void BuildFilterOffsets::setNumAFRuns(int runs)
+{
+    // Apply to selected filters, or all filters if no selection
+    QStringList targets = m_selectedFilters.isEmpty() ? m_filters.toList() : m_selectedFilters;
+    for (const auto &filter : targets)
+        setNumAFRuns(filter, runs);
+}
+
+void BuildFilterOffsets::setRefFilter(const QString &filter)
+{
+    // Find the row for this filter and set it as reference
+    for (int row = 0; row < m_filters.count(); row++)
+    {
+        if (m_filters[row] == filter)
+        {
+            m_refFilter = row;
+            // Update display: remove * from old ref, add to new
+            for (int r = 0; r < m_BFOModel.rowCount(); r++)
+            {
+                QString text = m_BFOModel.item(r, getColumn(BFO_FILTER))->text();
+                if (text.endsWith(" *"))
+                    m_BFOModel.setItem(r, getColumn(BFO_FILTER), new QStandardItem(m_filters[r]));
+                if (r == row)
+                    m_BFOModel.setItem(r, getColumn(BFO_FILTER), new QStandardItem(m_filters[r] + " *"));
+            }
+            return;
+        }
+    }
+}
+
+void BuildFilterOffsets::startProcessing()
+{
+    buildTheOffsets();
+}
+
+void BuildFilterOffsets::saveOffsets()
+{
+    saveTheOffsets();
+}
+
+QVector<BuildFilterOffsets::AFSolutionDetail> BuildFilterOffsets::getAFSolutions() const
+{
+    return m_AFSolutions;
+}
+
+QMap<QString, int> BuildFilterOffsets::getCalculatedOffsets() const
+{
+    QMap<QString, int> offsets;
+    for (int row = 0; row < m_filters.count(); row++)
+    {
+        auto *item = m_BFOModel.item(row, getColumn(BFO_NEW_OFFSET));
+        if (item)
+            offsets.insert(m_filters[row], item->text().toInt());
+    }
+    return offsets;
+}
+
+QStringList BuildFilterOffsets::getSelectedFilters() const
+{
+    return m_selectedFilters;
+}
+
 void BuildFilterOffsets::setupConnections()
 {
+    if (!m_filterManager)
+        return;
+
     // Connections to FilterManager
-    connect(this, &BuildFilterOffsets::runAutoFocus, m_filterManager.get(), &FilterManager::signalRunAutoFocus);
-    connect(this, &BuildFilterOffsets::abortAutoFocus, m_filterManager.get(), &FilterManager::signalAbortAutoFocus);
+    connect(this, &BuildFilterOffsets::runAutoFocus, m_filterManager, &FilterManager::runAutoFocus);
+    connect(this, &BuildFilterOffsets::abortAutoFocus, m_filterManager, &FilterManager::abortAutoFocus);
 
     // Connections from FilterManager
-    connect(m_filterManager.get(), &FilterManager::autoFocusDone, this, &BuildFilterOffsets::autoFocusComplete);
-    connect(m_filterManager.get(), &FilterManager::ready, this, &BuildFilterOffsets::buildTheOffsetsTaskComplete);
+    connect(m_filterManager, &FilterManager::autoFocusDone, this, &BuildFilterOffsets::autoFocusComplete);
+    // FilterManager signals ready after every filter change, including those requested by Capture or Focus.
+    // Only a filter change requested by BFO itself completes a BFO task.
+    connect(m_filterManager, &FilterManager::ready, this, [this]()
+    {
+        if (m_inBuildOffsets && m_qItemInProgress.changeFilter)
+            buildTheOffsetsTaskComplete();
+    });
 
     // Connections internal to BuildFilterOffsets
     connect(this, &BuildFilterOffsets::ready, this, &BuildFilterOffsets::buildTheOffsetsTaskComplete);
 }
 
-void BuildFilterOffsets::setupGUI()
+void BuildFilterOffsets::setupGUIOnce()
 {
-    // Add action buttons to the button box
-    m_runButton = buildOffsetsButtonBox->addButton("Run", QDialogButtonBox::ActionRole);
-    m_stopButton = buildOffsetsButtonBox->addButton("Stop", QDialogButtonBox::ActionRole);
-
-    // Set tooltips for the buttons
-    m_runButton->setToolTip("Run Build Filter Offsets utility");
-    m_stopButton->setToolTip("Interrupt processing when utility is running");
-    buildOffsetsButtonBox->button(QDialogButtonBox::Save)->setToolTip("Save New Offsets");
-
-    // Set the buttons' state
-    setBuildFilterOffsetsButtons(BFO_INIT);
-
+    // These are one-time connections that only need to be set up once
     // Connect up button callbacks
-    connect(m_runButton, &QPushButton::clicked, this, &BuildFilterOffsets::buildTheOffsets);
-    connect(m_stopButton, &QPushButton::clicked, this, &BuildFilterOffsets::stopProcessing);
     connect(buildOffsetsButtonBox->button(QDialogButtonBox::Save), &QPushButton::clicked, this,
             &BuildFilterOffsets::saveTheOffsets);
     connect(buildOffsetsButtonBox->button(QDialogButtonBox::Close), &QPushButton::clicked, this, [this]()
@@ -135,8 +251,31 @@ void BuildFilterOffsets::setupGUI()
             this->done(QDialog::Rejected);
     });
 
-    // Setup the Adapt Focus checkbox
-    buildOffsetsAdaptFocus->setChecked(Options::adaptFocusBFO());
+    m_runButton = buildOffsetsButtonBox->addButton(i18n("Run"), QDialogButtonBox::ActionRole);
+    m_stopButton = buildOffsetsButtonBox->addButton(i18n("Stop"), QDialogButtonBox::ActionRole);
+    m_resumeButton = buildOffsetsButtonBox->addButton(i18n("Resume"), QDialogButtonBox::ActionRole);
+
+    // Set tooltips for the buttons
+    m_runButton->setToolTip(i18n("Run Build Filter Offsets utility"));
+    m_stopButton->setToolTip(i18n("Interrupt processing when utility is running"));
+    m_resumeButton->setToolTip(i18n("Continue processing where it was stopped"));
+    buildOffsetsButtonBox->button(QDialogButtonBox::Save)->setToolTip(i18n("Save New Offsets"));
+
+    connect(m_runButton, &QPushButton::clicked, this, &BuildFilterOffsets::buildTheOffsets);
+    connect(m_stopButton, &QPushButton::clicked, this, [this]()
+    {
+        requestStop(false);
+    });
+    connect(m_resumeButton, &QPushButton::clicked, this, &BuildFilterOffsets::resumeProcessing);
+
+    // A stopped run cannot be resumed once the dialog has been closed
+    connect(this, &QDialog::finished, this, [this]()
+    {
+        if (!m_inBuildOffsets)
+            m_buildOffsetsQ.clear();
+    });
+
+    // Setup the Adapt Focus checkbox - connect just once
     connect(buildOffsetsAdaptFocus, &QCheckBox::toggled, this, [&](bool checked)
     {
         Options::setAdaptFocusBFO(checked);
@@ -148,9 +287,17 @@ void BuildFilterOffsets::setupGUI()
 
     // Connect double click callback
     connect(buildOffsetsTableView, &QAbstractItemView::doubleClicked, this, &BuildFilterOffsets::refChanged);
+}
+
+void BuildFilterOffsets::setupGUI()
+{
+    // Buttons are created once in setupGUIOnce(); here we only reset per-show state
+
+    // Set the buttons' state
+    setBuildFilterOffsetsButtons(BFO_INIT);
 
     // Display an initial message in the status bar
-    buildOffsetsStatusBar->showMessage(i18n("Idle"));
+    updateStatusBar(i18n("Idle"));
 
     // Resize the dialog based on the data
     buildOffsetsDialogResize();
@@ -232,6 +379,12 @@ void BuildFilterOffsets::setupBuildFilterOffsetsTable()
 
 void BuildFilterOffsets::setBuildFilterOffsetsButtons(const BFOButtonState state)
 {
+    // In programmatic mode, buttons are not created
+    if (!m_runButton || !m_stopButton || !m_resumeButton)
+        return;
+
+    m_resumeButton->setEnabled(state == BFO_STOPPED);
+
     switch (state)
     {
         case BFO_INIT:
@@ -262,6 +415,13 @@ void BuildFilterOffsets::setBuildFilterOffsetsButtons(const BFOButtonState state
             buildOffsetsButtonBox->button(QDialogButtonBox::Close)->setEnabled(false);
             break;
 
+        case BFO_STOPPED:
+            m_runButton->setEnabled(false);
+            m_stopButton->setEnabled(false);
+            buildOffsetsButtonBox->button(QDialogButtonBox::Save)->setEnabled(true);
+            buildOffsetsButtonBox->button(QDialogButtonBox::Close)->setEnabled(true);
+            break;
+
         default:
             break;
     }
@@ -276,6 +436,19 @@ void BuildFilterOffsets::setBuildFilterOffsetsButtons(const BFOButtonState state
 // - Calculate the average AF solution for that filter and display it
 void BuildFilterOffsets::buildTheOffsets()
 {
+    // If the dialog hasn't been set up yet (programmatic/EkosLive path),
+    // initialize and show it non-modally so the user can see progress,
+    // then fall through to continue processing.
+    if (m_BFOModel.rowCount() == 0)
+    {
+        initialize();
+        setupGUI();
+        buildOffsetsAdaptFocus->setChecked(Options::adaptFocusBFO());
+        buildOffsetsProgressBar->reset();
+        buildOffsetsDialogResize();
+        show();
+    }
+
     buildOffsetsQItem qItem;
 
     // Set the buttons
@@ -362,6 +535,9 @@ void BuildFilterOffsets::buildTheOffsets()
 
     // The Q has been loaded with all required actions so lets start processing
     m_inBuildOffsets = true;
+
+    // Emit progress
+    emit progressUpdated(0, m_buildOffsetsQ.count(), i18n("Starting Build Filter Offsets..."));
     runBuildOffsets();
 }
 
@@ -371,34 +547,20 @@ void BuildFilterOffsets::buildTheOffsetsTaskComplete()
 {
     if (m_stopFlag)
     {
-        // User hit the stop button, so see what they want to do
-        if (KMessageBox::warningContinueCancel(KStars::Instance(),
-                                               i18n("Are you sure you want to stop Build Filter Offsets?"), i18n("Stop Build Filter Offsets"),
-                                               KStandardGuiItem::stop(), KStandardGuiItem::cancel(), "") == KMessageBox::Cancel)
+        // The in-flight task has now finished or been aborted
+        if (m_remoteStop)
         {
-            // User wants to retry processing
-            m_stopFlag = false;
-            setBuildFilterOffsetsButtons(BFO_RUN);
-
-            if (m_abortAFPending)
-            {
-                // If the in-flight task was aborted then retry - don't take the next task off the Q
-                m_abortAFPending = false;
-                processQItem(m_qItemInProgress);
-            }
-            else
-            {
-                // No tasks were aborted so we can just start the next task in the queue
-                buildOffsetsProgressBar->setValue(buildOffsetsProgressBar->value() + 1);
-                runBuildOffsets();
-            }
-        }
-        else
-        {
-            // User wants to abort
-            m_stopFlag = m_abortAFPending = false;
+            // EkosLive hit stop, so end processing and close the dialog
+            m_inBuildOffsets = false;
+            m_stopFlag = m_abortAFPending = m_remoteStop = false;
+            m_buildOffsetsQ.clear();
+            // Notify listeners that processing has stopped
+            emit progressUpdated(0, 0, i18n("Stopped"));
             this->done(QDialog::Rejected);
         }
+        else
+            // User hit the stop button, so keep the dialog open for save, close or resume
+            stopBuildOffsets();
     }
     else if (m_problemFlag)
     {
@@ -415,14 +577,15 @@ void BuildFilterOffsets::buildTheOffsetsTaskComplete()
         else
         {
             // User wants to abort
-            m_problemFlag = false;
-            this->done(QDialog::Rejected);
+            stopBuildOffsets();
         }
     }
     else
     {
         // All good so update the progress bar and process the next task
         buildOffsetsProgressBar->setValue(buildOffsetsProgressBar->value() + 1);
+        emit progressUpdated(buildOffsetsProgressBar->value(), buildOffsetsProgressBar->maximum(),
+                             buildOffsetsStatusBar->currentMessage());
         runBuildOffsets();
     }
 }
@@ -440,15 +603,24 @@ void BuildFilterOffsets::buildOffsetsDialogResize()
     this->resize(width, height);
 }
 
+void BuildFilterOffsets::updateStatusBar(const QString &message)
+{
+    buildOffsetsStatusBar->showMessage(message);
+    emit progressUpdated(buildOffsetsProgressBar->value(), buildOffsetsProgressBar->maximum(),
+                         message);
+}
+
 void BuildFilterOffsets::runBuildOffsets()
 {
     if (m_buildOffsetsQ.isEmpty())
     {
         // All tasks have been actioned so allow the user to edit the results, save them or quit.
+        m_inBuildOffsets = false;
         setCellsEditable();
         setBuildFilterOffsetsButtons(BFO_SAVE);
         m_tableInEditMode = true;
-        buildOffsetsStatusBar->showMessage(i18n("Processing complete."));
+        updateStatusBar(i18n("Processing complete."));
+        Q_EMIT processingComplete();
     }
     else
     {
@@ -463,13 +635,13 @@ void BuildFilterOffsets::processQItem(const buildOffsetsQItem currentItem)
     if (currentItem.changeFilter)
     {
         // Need to change filter
-        buildOffsetsStatusBar->showMessage(i18n("Changing filter to %1...", currentItem.color));
+        updateStatusBar(i18n("Changing filter to %1...", currentItem.color));
 
         auto pos = m_filterManager->m_currentFilterLabels.indexOf(currentItem.color) + 1;
         if (!m_filterManager->setFilterPosition(pos, m_filterManager->CHANGE_POLICY))
         {
             // Filter wheel position change failed.
-            buildOffsetsStatusBar->showMessage(i18n("Problem changing filter to %1...", currentItem.color));
+            updateStatusBar(i18n("Problem changing filter to %1...", currentItem.color));
             m_problemFlag = true;
         }
     }
@@ -478,7 +650,7 @@ void BuildFilterOffsets::processQItem(const buildOffsetsQItem currentItem)
         // Signal an AF run with an arg of "build offsets"
         const int run = m_colIdx - getColumn(BFO_AF_RUN_1) + 1;
         const int numRuns = m_BFOModel.item(m_rowIdx, getColumn(BFO_NUM_FOCUS_RUNS))->text().toInt();
-        buildOffsetsStatusBar->showMessage(i18n("Running Autofocus on %1 (%2/%3)...", currentItem.color, run, numRuns));
+        updateStatusBar(i18n("Running Autofocus on %1 (%2/%3)...", currentItem.color, run, numRuns));
         Q_EMIT runAutoFocus(AutofocusReason::FOCUS_FILTER_OFFSETS, "");
     }
 }
@@ -498,7 +670,9 @@ void BuildFilterOffsets::autoFocusComplete(FocusState completionState, int posit
     }
     else
     {
-        // AF run was successful so load the solution results
+        // AF run was successful so load the solution results. If Stop was pressed the AF run completed before
+        // the abort took effect, so there is nothing to redo on resume.
+        m_abortAFPending = false;
         processAFcomplete(position, temperature, altitude);
 
         // Load the result into the table. The Model update will trigger further updates
@@ -658,10 +832,12 @@ void BuildFilterOffsets::saveTheOffsets()
     for (int row = 0; row < m_filters.count(); row++)
     {
         // Check there's an item set for the current row before accessing
-        if (m_BFOModel.item(row, getColumn(BFO_SAVE_CHECK))->text().toInt())
+        auto *saveItem = m_BFOModel.item(row, getColumn(BFO_SAVE_CHECK));
+        if (saveItem && saveItem->text().toInt())
         {
             // Save item is set so persist the offset
-            const int offset = m_BFOModel.item(row, getColumn(BFO_NEW_OFFSET))->text().toInt();
+            auto *offsetItem = m_BFOModel.item(row, getColumn(BFO_NEW_OFFSET));
+            const int offset = offsetItem ? offsetItem->text().toInt() : 0;
             if (!m_filterManager->setFilterOffset(m_filters[row], offset))
                 qCDebug(KSTARS) << "Unable to save calculated offset for filter " << m_filters[row];
         }
@@ -694,7 +870,7 @@ void BuildFilterOffsets::setCellsEditable()
     }
 
     // Offset column
-    IntegerDelegate *offsetDel = new IntegerDelegate(buildOffsetsTableView, -10000, 10000, 1);
+    IntegerDelegate *offsetDel = new IntegerDelegate(buildOffsetsTableView, -500000, 500000, 1);
     buildOffsetsTableView->setItemDelegateForColumn(getColumn(BFO_NEW_OFFSET), offsetDel);
 
     // Save column
@@ -717,7 +893,23 @@ void BuildFilterOffsets::setCellsEditable()
 
 void BuildFilterOffsets::stopProcessing()
 {
+    requestStop(true);
+}
+
+void BuildFilterOffsets::requestStop(const bool remote)
+{
+    if (!m_inBuildOffsets)
+        return;
+
+    if (m_stopFlag)
+    {
+        // Already stopping. A stop from EkosLive still closes the dialog once the in-flight task has finished.
+        m_remoteStop = m_remoteStop || remote;
+        return;
+    }
+
     m_stopFlag = true;
+    m_remoteStop = remote;
     setBuildFilterOffsetsButtons(BFO_STOP);
 
     if (m_qItemInProgress.changeFilter)
@@ -728,10 +920,84 @@ void BuildFilterOffsets::stopProcessing()
     else
     {
         // AF run is currently in progress so signal an abort
-        buildOffsetsStatusBar->showMessage(i18n("Aborting Autofocus..."));
+        updateStatusBar(i18n("Aborting Autofocus..."));
         m_abortAFPending = true;
         Q_EMIT abortAutoFocus();
     }
+}
+
+// Stop processing early. The dialog stays open with the results so far for the user to save, close or resume.
+// The remaining tasks are kept for resume, but are only processed again after resume so that later filter
+// changes from Capture cannot restart BFO.
+void BuildFilterOffsets::stopBuildOffsets()
+{
+    // An aborted or failed task has no result yet, so redo it on resume
+    if (m_abortAFPending || m_problemFlag)
+        m_buildOffsetsQ.prepend(m_qItemInProgress);
+
+    m_inBuildOffsets = false;
+    m_stopFlag = m_problemFlag = m_abortAFPending = false;
+
+    setCellsEditable();
+    setBuildFilterOffsetsButtons(BFO_STOPPED);
+    m_tableInEditMode = true;
+    buildOffsetsStatusBar->showMessage(i18n("Processing stopped."));
+
+    // Notify listeners that processing has stopped
+    emit progressUpdated(0, 0, i18n("Stopped"));
+}
+
+void BuildFilterOffsets::resumeProcessing()
+{
+    if (m_inBuildOffsets || m_buildOffsetsQ.isEmpty())
+        return;
+
+    // The filter may have been changed while stopped (e.g. by Capture), so change back before the next AF run
+    if (!m_buildOffsetsQ.head().changeFilter)
+    {
+        buildOffsetsQItem qItem = m_buildOffsetsQ.head();
+        qItem.changeFilter = true;
+        m_buildOffsetsQ.prepend(qItem);
+        buildOffsetsProgressBar->setMaximum(buildOffsetsProgressBar->maximum() + 1);
+    }
+
+    setCellsNotEditable();
+    m_tableInEditMode = false;
+    setBuildFilterOffsetsButtons(BFO_RUN);
+    m_inBuildOffsets = true;
+
+    emit progressUpdated(buildOffsetsProgressBar->value(), buildOffsetsProgressBar->maximum(),
+                         i18n("Resuming Build Filter Offsets"));
+    runBuildOffsets();
+}
+
+void BuildFilterOffsets::setCellsNotEditable()
+{
+    // Undo setCellsEditable() for the AF run results and the new offset, as set up by buildTheOffsets()
+    QPointer<NotEditableDelegate> noEditDel = new NotEditableDelegate(buildOffsetsTableView);
+    for (int col = getColumn(BFO_AF_RUN_1); col < getColumn(BFO_AF_RUN_1) + getMaxRuns(); col++)
+        buildOffsetsTableView->setItemDelegateForColumn(col, noEditDel);
+    buildOffsetsTableView->setItemDelegateForColumn(getColumn(BFO_NEW_OFFSET), noEditDel);
+    clearRowDelegates();
+}
+
+// Remove the row delegates setCellsEditable() puts on filters with zero AF runs
+void BuildFilterOffsets::clearRowDelegates()
+{
+    for (int row = 0; row < m_BFOModel.rowCount(); row++)
+        buildOffsetsTableView->setItemDelegateForRow(row, nullptr);
+}
+
+// Whether the filter has at least one AF result. Only then can an average and an offset be calculated.
+bool BuildFilterOffsets::hasAFResult(const int row) const
+{
+    for (int col = getColumn(BFO_AF_RUN_1); col < getColumn(BFO_AF_RUN_1) + getNumRuns(row); col++)
+    {
+        auto *item = m_BFOModel.item(row, col);
+        if (item && item->text().toInt() > 0)
+            return true;
+    }
+    return false;
 }
 
 // Callback when an item in the Model is changed
@@ -745,7 +1011,11 @@ void BuildFilterOffsets::itemChanged(QStandardItem *item)
     }
     else if ((item->column() >= getColumn(BFO_AF_RUN_1)) && (item->column() < getColumn(BFO_AVERAGE)))
     {
-        // One of the AF runs has changed so recalc the Average and Offset
+        // One of the AF runs has changed so recalc the Average and Offset. Skip filters without any AF result:
+        // setCellsEditable() also changes AF cells of filters that have not been processed (yet), and they must
+        // not get an offset calculated from an average of 0.
+        if (!hasAFResult(item->row()))
+            return;
         calculateAFAverage(item->row(), item->column());
         calculateOffset(item->row());
     }
@@ -754,7 +1024,7 @@ void BuildFilterOffsets::itemChanged(QStandardItem *item)
 // Callback when a row in the Model is changed
 void BuildFilterOffsets::refChanged(QModelIndex index)
 {
-    if (m_inBuildOffsets)
+    if (m_inBuildOffsets || m_tableInEditMode)
         return;
 
     const int row = index.row();
@@ -795,7 +1065,8 @@ void BuildFilterOffsets::calculateAFAverage(const int row, const int col)
     int useableRuns = numRuns;
     for(int i = 0; i < numRuns; i++)
     {
-        int j = m_BFOModel.item(row, getColumn(BFO_AF_RUN_1) + i)->text().toInt();
+        auto *item = m_BFOModel.item(row, getColumn(BFO_AF_RUN_1) + i);
+        int j = item ? item->text().toInt() : 0;
         if (j > 0)
             total += j;
         else
@@ -814,6 +1085,10 @@ void BuildFilterOffsets::calculateAFAverage(const int row, const int col)
 // 2. The updated row is another filter in which case just update its offset
 void BuildFilterOffsets::calculateOffset(const int row)
 {
+    // No AF result, no offset (see itemChanged())
+    if (!hasAFResult(row))
+        return;
+
     if (row == m_refFilter)
     {
         // The first filter has been changed so loop through the other filters and adjust the offsets
@@ -841,8 +1116,12 @@ void BuildFilterOffsets::calculateOffset(const int row)
     if (m_rowIdx >= m_refFilter)
     {
         // The ref filter has been processed so we can calculate the offset from it
-        const int average = m_BFOModel.item(row, getColumn(BFO_AVERAGE))->text().toInt();
-        const int refFilterAverage = m_BFOModel.item(m_refFilter, getColumn(BFO_AVERAGE))->text().toInt();
+        auto *avgItem = m_BFOModel.item(row, getColumn(BFO_AVERAGE));
+        auto *refAvgItem = m_BFOModel.item(m_refFilter, getColumn(BFO_AVERAGE));
+        if (!avgItem || !refAvgItem)
+            return;
+        const int average = avgItem->text().toInt();
+        const int refFilterAverage = refAvgItem->text().toInt();
 
         // Calculate the offset and set it in the model
         const int offset = average - refFilterAverage;
@@ -852,6 +1131,9 @@ void BuildFilterOffsets::calculateOffset(const int row)
         // Set the save checkbox
         QStandardItem *saveItem = new QStandardItem(QString::number(1));
         m_BFOModel.setItem(row, getColumn(BFO_SAVE_CHECK), saveItem);
+
+        // Notify listeners that a filter's offset has been calculated
+        Q_EMIT offsetCalculated(m_filters[row], offset, average);
     }
 }
 
@@ -864,7 +1146,7 @@ void BuildFilterOffsets::calculateOffset(const int row)
 // Col x -- BFO_AVERAGE        -- Average AF run. User selects the number of AF runs at run time
 // Col y -- BFO_NEW_OFFSET     -- New offset.
 // Col z -- BFO_SAVE_CHECK     -- Save checkbox
-int BuildFilterOffsets::getColumn(const BFOColID id)
+int BuildFilterOffsets::getColumn(const BFOColID id) const
 {
     switch (id)
     {
@@ -894,15 +1176,137 @@ int BuildFilterOffsets::getColumn(const BFOColID id)
 }
 
 // Get the number of AF runs for the passed in row
-int BuildFilterOffsets::getNumRuns(const int row)
+int BuildFilterOffsets::getNumRuns(const int row) const
 {
-    return m_BFOModel.item(row, getColumn(BFO_NUM_FOCUS_RUNS))->text().toInt();
+    auto *item = m_BFOModel.item(row, getColumn(BFO_NUM_FOCUS_RUNS));
+    return item ? item->text().toInt() : 0;
 }
 
 // Get the maximum number of AF runs
-int BuildFilterOffsets::getMaxRuns()
+int BuildFilterOffsets::getMaxRuns() const
 {
     return getColumn(BFO_AVERAGE) - getColumn(BFO_AF_RUN_1);
+}
+
+QVariantMap BuildFilterOffsets::getAllSettings()
+{
+    // Lazy-initialize if called before the dialog is shown (programmatic path)
+    if (m_BFOModel.rowCount() == 0)
+        initialize();
+
+    QVariantMap settings;
+    QVariantList filtersList;
+
+    for (int row = 0; row < m_filters.count(); row++)
+    {
+        QVariantMap filterData;
+        filterData["filter"] = m_filters[row];
+        filterData["selected"] = true;
+
+        if (m_BFOModel.item(row, getColumn(BFO_OFFSET)))
+            filterData["offset"] = m_BFOModel.item(row, getColumn(BFO_OFFSET))->text().toInt();
+        else
+            filterData["offset"] = 0;
+
+        if (m_BFOModel.item(row, getColumn(BFO_LOCK)))
+            filterData["lock"] = m_BFOModel.item(row, getColumn(BFO_LOCK))->text();
+        else
+            filterData["lock"] = QString();
+
+        if (m_BFOModel.item(row, getColumn(BFO_NUM_FOCUS_RUNS)))
+            filterData["numFocusRuns"] = m_BFOModel.item(row, getColumn(BFO_NUM_FOCUS_RUNS))->text().toInt();
+        else
+            filterData["numFocusRuns"] = 0;
+
+        // Include AF run results
+        {
+            QVariantList afRuns;
+            const int numRuns = getNumRuns(row);
+            for (int run = 0; run < numRuns; run++)
+            {
+                auto *item = m_BFOModel.item(row, getColumn(BFO_AF_RUN_1) + run);
+                if (item)
+                    afRuns.append(item->text().toInt());
+                else
+                    afRuns.append(0);
+            }
+            filterData["afRuns"] = afRuns;
+
+            auto *avgItem = m_BFOModel.item(row, getColumn(BFO_AVERAGE));
+            filterData["average"] = avgItem ? avgItem->text().toInt() : 0;
+
+            auto *newOffsetItem = m_BFOModel.item(row, getColumn(BFO_NEW_OFFSET));
+            filterData["newOffset"] = newOffsetItem ? newOffsetItem->text().toInt() : 0;
+
+            auto *saveItem = m_BFOModel.item(row, getColumn(BFO_SAVE_CHECK));
+            filterData["save"] = saveItem ? saveItem->text().toInt() : 0;
+        }
+
+        filtersList.append(filterData);
+    }
+
+    settings["filters"] = filtersList;
+    settings["refFilter"] = (m_refFilter >= 0 && m_refFilter < m_filters.count()) ? m_filters[m_refFilter] : QString();
+    settings["adaptFocus"] = buildOffsetsAdaptFocus->isChecked();
+    settings["inBuildOffsets"] = m_inBuildOffsets;
+    settings["tableInEditMode"] = m_tableInEditMode;
+    settings["progress"] = buildOffsetsProgressBar->value();
+    settings["progressMax"] = buildOffsetsProgressBar->maximum();
+    settings["status"] = buildOffsetsStatusBar->currentMessage();
+
+    return settings;
+}
+
+void BuildFilterOffsets::setAllSettings(const QVariantMap &settings)
+{
+    // Lazy-initialize if called before the dialog is shown (programmatic path)
+    if (m_BFOModel.rowCount() == 0)
+        initialize();
+
+    if (settings.contains("adaptFocus"))
+        buildOffsetsAdaptFocus->setChecked(settings["adaptFocus"].toBool());
+
+    if (settings.contains("filters"))
+    {
+        const QVariantList filtersList = settings["filters"].toList();
+        for (int row = 0; row < filtersList.size() && row < m_filters.count(); row++)
+        {
+            const QVariantMap filterData = filtersList[row].toMap();
+
+            if (filterData.contains("numFocusRuns"))
+            {
+                QStandardItem *item = new QStandardItem(QString::number(filterData["numFocusRuns"].toInt()));
+                m_BFOModel.setItem(row, getColumn(BFO_NUM_FOCUS_RUNS), item);
+            }
+
+            if (filterData.contains("offset"))
+            {
+                QStandardItem *item = new QStandardItem(QString::number(filterData["offset"].toInt()));
+                m_BFOModel.setItem(row, getColumn(BFO_OFFSET), item);
+            }
+
+            if (filterData.contains("lock"))
+            {
+                QStandardItem *item = new QStandardItem(filterData["lock"].toString());
+                m_BFOModel.setItem(row, getColumn(BFO_LOCK), item);
+            }
+
+            // Support the "selected" field from the app
+            if (filterData.contains("selected") && !filterData["selected"].toBool())
+            {
+                QStandardItem *item = new QStandardItem(QString::number(0));
+                m_BFOModel.setItem(row, getColumn(BFO_NUM_FOCUS_RUNS), item);
+            }
+        }
+    }
+
+    // Restore the reference filter by name
+    if (settings.contains("refFilter"))
+    {
+        QString refName = settings["refFilter"].toString();
+        if (!refName.isEmpty())
+            setRefFilter(refName);
+    }
 }
 
 }

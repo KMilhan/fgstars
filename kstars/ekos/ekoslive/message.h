@@ -9,6 +9,7 @@
 #pragma once
 
 #include <QtWebSockets/QWebSocket>
+#include <functional>
 #include <memory>
 
 #include "ekos/ekos.h"
@@ -17,7 +18,15 @@
 #include "ekos/capture/sequencejob.h"
 #include "catalogsdb.h"
 #include "nodemanager.h"
+#include "fitsviewer/pipeline/stackcontroller.h"
+#include "fitsviewer/pipeline/channelblendoperation.h"
+#include "fitsviewer/pipeline/stackmemoryestimator.h"
 #include <QQueue>
+#include <QPointF>
+#include <QVector>
+#include <QSet>
+#include <QHash>
+#include <QAtomicInt>
 
 namespace EkosLive
 {
@@ -50,6 +59,14 @@ class Message : public QObject
         void updateCapStatus(const QJsonObject &status);
         void updateAlignStatus(const QJsonObject &status);
 
+        /**
+         * @brief sendDiagnosis Send a failure diagnosis report (ekos_diagnosis). Delivered even when no client is
+         * attached, like notifications; clients that connect later get it from get_states or diagnosis_get.
+         */
+        void sendDiagnosis(const QJsonObject &report);
+        /** @brief sendDiagnosisUpdate Send the progress of a diagnosis item (ekos_diagnosis_update). */
+        void sendDiagnosisUpdate(const QJsonObject &update);
+
         // Send devices as they come
         void sendEvent(const QString &message, KSNotification::EventSource source, KSNotification::EventType event);
         void sendScopes();
@@ -72,6 +89,11 @@ class Message : public QObject
         void resetPolarView();
         // Emitted when the native KStars livestacker starts (true) or stops (false)
         void liveStackingActiveChanged(bool active);
+        // Emitted whenever a postprocess_* command has a fresh preview to send
+        void postProcessPreviewReady(const QByteArray &jpeg, const QString &uuid, const QJsonObject &metadata);
+        // Emitted when the native livestacker saved a stacked frame. Media sends it on to the online server
+        // only when a client is watching there; see Media::sendLiveStackImage().
+        void liveStackImageReady(const QImage &image, const QJsonObject &metadata);
 
     public Q_SLOTS:
         // Connection
@@ -99,8 +121,13 @@ class Message : public QObject
         // Mount
         void sendMountSettings(const QVariantMap &settings);
 
+        // Mount Model
+        void sendMountModelSettings(const QVariantMap &settings);
+
         // Dark Library
         void sendDarkLibrarySettings(const QVariantMap &settings);
+        void sendDarkLibraryMasters();
+        void sendDarkLibraryDefectSettings();
 
         //Scheduler
         void sendSchedulerSettings(const QVariantMap &settings);
@@ -149,6 +176,20 @@ class Message : public QObject
 
         void sendManualRotatorStatus(double currentPA, double targetPA, double threshold);
 
+        // Filter Offset
+        void sendFilterOffsetProgress(int current, int total, const QString &status);
+        void sendFilterOffsetCalculated(const QString &filter, int newOffset, int average);
+
+        // AI Guider
+        void sendAIGuideProgress(int current, int total, const QString &status);
+        void sendAIGuideLog(const QString &message);
+        void sendAIGuideComplete();
+
+        // AI Guider Training
+        void sendAIGuideTrainingProgress(const QString &message);
+        void sendAIGuideTrainingComplete();
+        void sendAIGuideTrainingError(const QString &error);
+
     private Q_SLOTS:
 
         // Connection
@@ -179,6 +220,9 @@ class Message : public QObject
 
         // Align
         void processAlignCommands(const QString &command, const QJsonObject &payload);
+
+        // Mount Model
+        void processMountModelCommands(const QString &command, const QJsonObject &payload);
 
         // Scheduler
         void processSchedulerCommands(const QString &command, const QJsonObject &payload);
@@ -213,6 +257,11 @@ class Message : public QObject
         // Process Astronomy Library command
         void processAstronomyCommands(const QString &command, const QJsonObject &payload);
 
+        // Apply a requested simulation date/time (Julian Date) to the SimClock.
+        // Forces the clock out of realtime mode first, otherwise
+        // SimClock::setUTC() silently ignores the request.
+        void applySimulationTime(const KStarsDateTime &jd);
+
         // Process file commands
         void processFileCommands(const QString &command, const QJsonObject &payload);
 
@@ -221,8 +270,134 @@ class Message : public QObject
 
         // LiveStacker commands
         void processLiveStackerCommands(const QString &command, const QJsonObject &payload);
+
+        // Batch post-processing pipeline commands — drives one or more
+        // StackController sessions directly, no FITSViewer/FITSTab involved. Multiple
+        // sessions exist concurrently to support independent per-filter stacking (e.g.
+        // Ha + OIII for a narrowband blend) — see postprocess_stack's "channels" and
+        // postprocess_blend_channels.
+        void processPostProcessCommands(const QString &command, const QJsonObject &payload);
+        // Failure diagnosis: diagnosis_get, diagnosis_apply and diagnosis_mark. Handled before Ekos is started.
+        void processDiagnosisCommands(const QString &command, const QJsonObject &payload);
+        // Parses control points from a payload array of {"x":.., "y":..} objects.
+        QVector<QPointF> parseCurvePoints(const QJsonArray &points) const;
+        // Resolves payload["sessionId"] (defaulting to the single-session key used when
+        // it's omitted) to an existing session, or null if none exists under that id.
+        QSharedPointer<StackController> resolvePostProcessSession(const QJsonObject &payload) const;
+        // Reads a weighted-input list for one output channel of postprocess_blend_channels
+        // — an array of {"filter"/"sessionId": <id>, "weight": <number>} objects — and
+        // resolves each named session's currently-stacked image. Returns an empty vector
+        // (with `error` set) if any named session doesn't exist or has no stacked image.
+        QVector<ChannelBlendOperation::WeightedInput> parseBlendInputs(const QJsonArray &inputs, QString &error) const;
+        // Finds the calibration "session root" for an input directory — the common
+        // ancestor of a target's Lights/Darks/Flats/Bias folders, however deep the
+        // caller's own `directory` sits under one of them (Mono/Flats/HA,
+        // NGC_3572/Light-Flats/H-Alpha, .../Light/OIII, ...). Walks up from
+        // sourceDirectory looking for the first ancestor segment that's a recognized
+        // calibration-type folder name (case-insensitive, singular or plural, and
+        // hyphen/space/underscore-joined compounds like "Dark-Flats"/"Light-Flats") and
+        // returns *that segment's own parent*. Falls back to sourceDirectory's immediate
+        // parent (the old "sibling of the input directory" rule) if nothing recognized
+        // turns up within a few levels — an unrecognized/custom layout still gets a
+        // sane, if less consolidated, default. See isCalibrationTypeFolderName().
+        QString pipelineSessionRootFor(const QString &sourceDirectory) const;
+        // Resolves (and creates, if missing) the single shared "Output" directory for a
+        // whole target — pipelineSessionRootFor(sourceDirectory) + "/Output" — used by
+        // every auto-path generator below, so build_master/stack/save/blend_channels
+        // calls against the same target (however differently nested their own input
+        // directories are) all converge on one folder instead of scattering an "output"
+        // subfolder under each individual input directory.
+        QString pipelineOutputDirFor(const QString &sourceDirectory) const;
+        // Same as pipelineOutputDirFor(), but starting from an already-resolved root
+        // (e.g. one looked up in m_PostProcessSessionRoots for an existing session)
+        // instead of re-deriving it from a directory — used by postprocess_save and
+        // postprocess_blend_channels, which don't have a source `directory` of their own.
+        QString pipelineOutputDirForRoot(const QString &root) const;
+        // Auto-generates an output FITS path for postprocess_build_master when its
+        // caller didn't supply an explicit outputPath: "<baseName>_<msec-timestamp>.fits"
+        // in pipelineOutputDirFor(sourceDirectory). Timestamped (rather than a fixed
+        // name) because multiple distinct masters legitimately come from the same
+        // directory (e.g. matchExptime-filtered dark groups) — a fixed name would have
+        // each overwrite the last.
+        QString generatePipelineOutputPath(const QString &sourceDirectory, const QString &baseName) const;
+        // Auto-generates the output FITS path for a completed postprocess_stack session,
+        // an explicitly-saved postprocess_save, or a postprocess_blend_channels result —
+        // deterministic (not timestamped): "light_master.fits", or
+        // "light_master_<identity>.fits" when identity is non-empty — the per-channel
+        // `filter` for a Mode A stack session, an explicit non-default `sessionId` for a
+        // Mode B stack or a later postprocess_save (e.g. the "ha_600"/"ha_900"/"ha_final"
+        // intermediate sessions a split-exposure merge uses, see "Split-exposure light
+        // sequences" below — without this, every such intermediate would collide on the
+        // same plain "light_master.fits" and clobber the last one's auto-save), or a
+        // blend's `outputSessionId` (always used as identity there, since blend_channels'
+        // own default, "blended", is already meaningful, unlike postprocess_stack Mode
+        // B's meaningless internal default session key). Re-stacking/re-saving the same
+        // directory/identity is expected to replace its master, the same "current best
+        // result" semantics a session replacement in m_PostProcessSessions already has.
+        QString generateStackOutputPath(const QString &sourceDirectory, const QString &identity) const;
+        // Same as generateStackOutputPath(), but from an already-resolved root — see
+        // pipelineOutputDirForRoot().
+        QString generateStackOutputPathForRoot(const QString &root, const QString &identity) const;
+        // Derives the auto-saved master path (see generateStackOutputPath()) for a session
+        // whose in-memory stacked image has since been released — e.g. a
+        // postprocess_blend_channels input after a previous successful blend called
+        // FITSData::releaseStackedImage() on it. postprocess_blend_channels uses this to
+        // transparently reload such an input from disk before blending again, instead of
+        // failing with "has no stacked image yet". Empty if the session has no tracked
+        // root in m_PostProcessSessionRoots. Filename follows the documented naming rule
+        // exactly: light_master_<sessionId>.fits, or plain light_master.fits for the
+        // internal default session key (the one case a Mode B stack auto-saves without an
+        // identity — see "Auto-generated output paths" in the pipeline README).
+        QString blendInputMasterPath(const QString &sessionId) const;
+        // Records payload's "state" against its "sessionId" in m_LastPostProcessState
+        // (for postprocess_get_state) before forwarding it as a normal
+        // new_postprocess_state push — use for every postprocess_* response that
+        // reports a session's state, not for the query response itself.
+        void sendPostProcessState(const QJsonObject &state);
+        // Human-readable label for a StackController::postProcessProgress signal, e.g.
+        // "Red: Gradient correction" — just the bare stage name for a SINGLE/NONE
+        // channel (the common mono-session case), where naming the channel would be
+        // redundant noise.
+        QString describePostProcessStage(StackChannel channel, const QString &stage) const;
+
+        // Session memory (see "Memory" in the pipeline README). A session whose image
+        // matches a file on disk — its auto-saved stack, a loaded master, or its last
+        // postprocess_save — can be evicted when memory is short and is reloaded
+        // from that file the next time a command needs it.
+        void recordPostProcessBacking(const QString &sessionId, const QString &path);
+        bool hasValidPostProcessBacking(const QString &sessionId) const;
+        void touchPostProcessSession(const QString &sessionId);
+        // Evict least recently used candidates until availability reaches needBytes (or
+        // nothing evictable is left); sessions in keep are never evicted.
+        void ensurePostProcessHeadroom(double needBytes, const QSet<QString> &keep);
+        // Finished, unmodified sessions outside keep whose image can be reloaded from disk
+        QVector<StackMemoryEstimator::EvictionCandidate> postProcessEvictionCandidates(const QSet<QString> &keep) const;
+        // Memory the sessions outside keep would give back if evicted
+        double evictablePostProcessBytes(const QSet<QString> &keep) const;
+        void evictPostProcessSession(const QString &sessionId);
+        // Reload evicted sessions from their backing files on a worker thread, then run
+        // onReady on the GUI thread. Reports errors against busyKey.
+        void reloadPostProcessSessions(const QVector<QPair<QString, QString>> &sessions, const QString &busyKey,
+                                       const QString &command, const std::function<void()> &onReady);
+        // Drop a session. One that is still stacking is cancelled first and kept alive
+        // until its worker threads are done.
+        void retirePostProcessSession(const QString &sessionId);
+        // Stack pre-flight: evicts what's needed and returns the memory estimate for the
+        // response, or an empty object (and has sent the error) when the stack can't fit.
+        // channelStacks: channel stacks one session holds at once (positional RGB/RGBL);
+        // concurrentSessions: sessions this request starts at once (filter-tagged mode),
+        // which share the memory.
+        QJsonObject preflightPostProcessStack(const QString &sessionId, const QStringList &directories,
+                                              const StackData &params, int channelStacks, int concurrentSessions, bool &ok);
+
+        // Filter Offset Builder commands
+        void processFilterOffsetCommands(const QString &command, const QJsonObject &payload);
+        void sendFilterOffsetSettings(const QVariantMap &settings);
+
         void sendLiveStackerProgress(bool ok, int sub, int total, double meanSNR, double minSNR, double maxSNR);
         void sendLiveStackerComplete();
+        // Connected to FITSView::stackFrameSaved: emits liveStackImageReady for the saved stacked frame.
+        void sendLiveStackerImage(int frameNumber, const QString &path);
         // Slot called for each captured frame when livestacking in looping mode.
         // Saves the full-resolution FITSData to stackingDirectory so the native LiveStacker can pick it up.
         void saveLiveStackerFrame(const QSharedPointer<Ekos::SequenceJob> &job, const QSharedPointer<FITSData> &data);
@@ -241,6 +416,8 @@ class Message : public QObject
         void sendResponse(const QString &command, const QString &payload);
         void sendResponse(const QString &command, bool payload);
         void sendEvent(const QString &command, const QJsonObject &payload);
+        // Tell every client that a module is about to be stopped on request. stateCommand is its NEW_*_STATE command.
+        void sendStopRequested(int stateCommand);
 
         void sendPendingProperties();
 
@@ -265,8 +442,6 @@ class Message : public QObject
         Ekos::Manager *m_Manager { nullptr };
         QVector < QSharedPointer < NodeManager >> m_NodeManagers;
 
-        bool m_sendBlobs { true};
-
         QMap < QString, QSet < QString >> m_PropertySubscriptions;
         QLineF correctionVector;
         QRect m_BoundingRect;
@@ -278,7 +453,12 @@ class Message : public QObject
         QTimer m_DebouncedSend;
         QMap < QString, QVariantMap > m_DebouncedMap;
 
-        QDateTime m_ThrottleTS;
+        // When each kind of throttled mount update was last sent, by its keys ("ra,de,..."
+        // for coordinates, "meridianFlipText" for the flip countdown): one shared timestamp
+        // let the countdown, sent every second, starve the coordinates.
+        QHash < QString, QDateTime > m_MountThrottle;
+        // The latest mount coordinates, sent or not, for clients that connect later.
+        QJsonObject m_MountCoords;
         CatalogsDB::DBManager m_DSOManager;
 
         // LiveStacker
@@ -290,6 +470,56 @@ class Message : public QObject
         // in active-sequence mode and restart the stacker for the new job.
         QString m_LiveStackerCurrentTarget;
         QString m_LiveStackerCurrentFilter;
+
+        // Batch post-processing pipeline — separate from the
+        // LiveStacker session above; no FITSViewer/FITSTab involved. Keyed by
+        // "sessionId" (defaults to m_DefaultPostProcessSession when the caller omits
+        // it, preserving single-session behavior for simple LRGB-in-one-call use) so
+        // multiple filters (e.g. Ha + OIII) can be stacked independently and kept alive
+        // concurrently for postprocess_blend_channels.
+        QMap < QString, QSharedPointer < StackController>> m_PostProcessSessions;
+        const QString m_DefaultPostProcessSession { QStringLiteral("default") };
+        // The calibration "session root" (see pipelineSessionRootFor()) each stack
+        // session was started from, keyed the same way m_PostProcessSessions is. Lets a
+        // later postprocess_save (with no explicit outputPath) or postprocess_blend_channels
+        // (which has no source directory of its own — only named sessions) find the same
+        // shared "Output" folder a build_master/postprocess_stack call against this
+        // target would have used, without needing the original directory again. A blend's
+        // outputSessionId inherits its root from whichever input session has one.
+        QHash < QString, QString > m_PostProcessSessionRoots;
+        // The file each session's image is identical to, if any (see
+        // recordPostProcessBacking()). Cleared by anything that changes the image.
+        struct PostProcessBacking
+        {
+            QString path;
+            QDateTime modified;
+            qint64 size { 0 };
+        };
+        QHash < QString, PostProcessBacking > m_PostProcessBacking;
+        // Sessions whose image was evicted and must be reloaded before use
+        QSet < QString > m_EvictedPostProcessSessions;
+        // Last use of each session, for evicting the least recently used first
+        QHash < QString, qint64 > m_PostProcessLastUsed;
+        qint64 m_PostProcessUseCounter { 0 };
+        // Sessions dropped while still stacking, kept alive until their cancel completes
+        QList < QSharedPointer < StackController >> m_RetiredPostProcessSessions;
+        // crop/apply_*/save/build_master run on a worker thread (QtConcurrent) so they
+        // don't block the GUI thread or the caller. A session id present here has an
+        // operation in flight; a new command against it is rejected with "state":"busy"
+        // instead of queued. build_master has no session of its own, so it's tracked
+        // under the fixed key "build_master".
+        QSet < QString > m_BusyPostProcessSessions;
+        // Last new_postprocess_state payload sent for each session id (or
+        // "build_master"), so postprocess_get_state can answer without waiting on a
+        // push the caller might have missed (e.g. after a reconnect).
+        QHash < QString, QJsonObject > m_LastPostProcessState;
+        // Cancel flags for postprocess_* operations with no StackController session of
+        // their own to call cancel() on — build_master (fixed key "build_master") and
+        // blend_channels (keyed by outputSessionId, so independent concurrent blends
+        // can each be stopped without affecting the others). postprocess_stop sets the
+        // entry for its sessionId; the matching worker thread polls it between steps.
+        // Entry removed once that job's QFutureWatcher::finished fires.
+        QHash < QString, QSharedPointer < QAtomicInt>> m_PostProcessCancelFlags;
 
         typedef enum
         {

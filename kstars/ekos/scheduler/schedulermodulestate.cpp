@@ -20,7 +20,11 @@ namespace Ekos
 QDateTime SchedulerModuleState::m_Dawn, SchedulerModuleState::m_Dusk, SchedulerModuleState::m_PreDawnDateTime;
 GeoLocation *SchedulerModuleState::storedGeo = nullptr;
 
-SchedulerModuleState::SchedulerModuleState() {}
+SchedulerModuleState::SchedulerModuleState()
+{
+    m_currentPositionDebouncer.setInterval(300);
+    connect(&m_currentPositionDebouncer, &QTimer::timeout, this, &SchedulerModuleState::emitCurrentPosition);
+}
 
 void SchedulerModuleState::init()
 {
@@ -85,6 +89,9 @@ SchedulerJob *SchedulerModuleState::activeJob(const QString &trainname) const
 
 void SchedulerModuleState::setActiveJob(SchedulerJob *newActiveJob)
 {
+    // A pending capture restart belongs to the run of the previous job
+    if (newActiveJob != m_activeJob)
+        m_captureRestartPending = false;
     m_activeJob = newActiveJob;
 }
 
@@ -110,6 +117,10 @@ QList<SchedulerJob *> SchedulerModuleState::followerJobs()
 
 void SchedulerModuleState::updateJobStage(SchedulerJobStage stage)
 {
+    // A job run that ends or starts over loads its sequence again
+    if (stage == SCHEDSTAGE_IDLE)
+        m_captureRestartPending = false;
+
     if (activeJob() == nullptr)
     {
         Q_EMIT jobStageChanged(SCHEDSTAGE_IDLE);
@@ -140,7 +151,22 @@ void SchedulerModuleState::setSchedulerState(const SchedulerState &newState)
 void SchedulerModuleState::setCurrentPosition(int newCurrentPosition)
 {
     m_currentPosition = newCurrentPosition;
-    Q_EMIT currentPositionChanged(newCurrentPosition);
+    m_currentPositionDebouncer.stop();
+    m_currentPositionDebouncer.start();
+}
+
+void SchedulerModuleState::emitCurrentPosition()
+{
+    Q_EMIT currentPositionChanged(m_currentPosition);
+}
+
+void SchedulerModuleState::flushCurrentPosition()
+{
+    if (m_currentPositionDebouncer.isActive())
+    {
+        m_currentPositionDebouncer.stop();
+        emitCurrentPosition();
+    }
 }
 
 void SchedulerModuleState::setStartupState(StartupState state)
@@ -326,6 +352,7 @@ void SchedulerModuleState::resetFailureCounters()
     resetGuideFailureCount();
     resetAlignFailureCount();
     resetCaptureFailureCount();
+    resetSlewFailureCount();
 }
 
 bool SchedulerModuleState::increaseIndiConnectFailureCount()
@@ -394,6 +421,11 @@ bool SchedulerModuleState::increaseAlignFailureCount()
     return (++m_alignFailureCount <= MAX_FAILURE_ATTEMPTS);
 }
 
+bool SchedulerModuleState::increaseSlewFailureCount()
+{
+    return (++m_slewFailureCount <= MAX_FAILURE_ATTEMPTS);
+}
+
 void SchedulerModuleState::setIndiState(INDIState state)
 {
     if (m_indiState != state)
@@ -432,6 +464,28 @@ void SchedulerModuleState::startGuidingTimer(int milliseconds)
 {
     m_restartGuidingInterval = milliseconds;
     m_restartGuidingTime = KStarsData::Instance()->ut();
+}
+
+void SchedulerModuleState::startGuidingStageTimer()
+{
+    if (!m_guidingStageStarted)
+    {
+        m_guidingStageStartTime = KStarsData::Instance()->ut();
+        m_guidingStageStarted = true;
+    }
+}
+
+void SchedulerModuleState::resetGuidingStageTimer()
+{
+    m_guidingStageStarted = false;
+    m_guidingStageStartTime = KStarsDateTime();
+}
+
+qint64 SchedulerModuleState::guidingStageTotalMsec() const
+{
+    if (!m_guidingStageStarted)
+        return 0;
+    return m_guidingStageStartTime.msecsTo(KStarsData::Instance()->ut());
 }
 
 // Allows for unit testing of static Scheduler methods,

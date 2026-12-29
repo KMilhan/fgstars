@@ -175,12 +175,36 @@ class TestEkosFocus : public QObject
         void testDuplicateFocusRequest();
         void testAutofocusSignalEmission();
         void testFocusAbort();
+        /** @brief Regression test: aborting autofocus while the focuser moves returns it to its initial position. */
+        void testFocusAbortWhileFocuserMoves();
         void testGuidingSuspendWhileFocusing();
         void testFocusWhenHFRChecking();
         void testFocusFailure();
+        /**
+         * @brief A failed autofocus gets one diagnosis with the reason it failed, and an item applied from it changes
+         * the setting and starts autofocus again. Stopping that run is an abort, which gets no diagnosis.
+         */
+        void testFocusDiagnosis();
+        /**
+         * @brief Autofocus far from focus with a step size that is too small. A run around focus first stores the
+         * in-focus HFR of the train. A run that starts far away and moves too little to reach focus then fails as
+         * "no_minimum", retried like any failure, instead of succeeding far from focus. Its report suggests the position
+         * of the good run, and applying that moves the focuser there.
+         */
+        void testAutofocusNeverReachesFocus();
+        /**
+         * @brief Regression test: an autofocus that fails for lack of stars, as under clouds, leaves the focuser where
+         * it started. Every retry starts there, and no frame is captured once the last attempt has failed, also when
+         * that frame would show stars again.
+         */
+        void testFailedAutofocusKeepsPosition_data();
+        void testFailedAutofocusKeepsPosition();
+        /** @brief The tilt plate settings are kept with the Focus settings of the optical train, and are not an option. */
+        void testTiltSettingsPerTrain();
         void testFocusWhenMountFlips();
         void testWorkspaceSessionTracksFocusFrame();
         void testWorkspaceSessionPreservesCaptureAndFocusViewports();
+        void testCanAutoFocusWithoutFocuser();
 
         void testStarDetection_data();
         void testStarDetection();

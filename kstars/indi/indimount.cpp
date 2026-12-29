@@ -130,6 +130,8 @@ void Mount::registerProperty(INDI::Property prop)
             Q_EMIT pierSideChanged(m_PierSide);
         }
     }
+    else if (prop.isNameMatch("TELESCOPE_MOUNT_TYPE"))
+        updateMountType(prop);
     else if (prop.isNameMatch("TELESCOPE_PARK"))
         updateParkStatus();
     else if (prop.isNameMatch("TELESCOPE_TRACK_STATE"))
@@ -351,6 +353,8 @@ void Mount::processSwitch(INDI::Property prop)
             Q_EMIT pierSideChanged(m_PierSide);
         }
     }
+    else if (svp->isNameMatch("TELESCOPE_MOUNT_TYPE"))
+        updateMountType(prop);
     else if (svp->isNameMatch("TELESCOPE_TRACK_MODE"))
     {
         auto sp = svp->findOnSwitch();
@@ -467,6 +471,40 @@ void Mount::processText(INDI::Property prop)
     }
 }
 
+bool Mount::processBLOB(INDI::Property prop)
+{
+    auto bvp = INDI::PropertyBlob(prop);
+    auto size = bvp[0].getSize();
+    // Ignore write-only BLOBs since we only receive it for state-change
+    if (bvp.getPermission() == IP_WO || size == 0)
+        return false;
+
+    auto format = QString(bvp[0].getFormat()).toLower();
+
+    // Only process JSON BLOBs
+    if (!format.endsWith(".json"))
+        return false;
+
+    // Read JSON data from the BLOB
+    QByteArray data = QByteArray::fromRawData(reinterpret_cast<const char *>(bvp[0].getBlob()), static_cast<int>(size));
+
+    QJsonParseError parseError;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+
+    if (parseError.error != QJsonParseError::NoError)
+    {
+        qCWarning(KSTARS_INDI) << "Failed to parse alignment JSON BLOB:" << parseError.errorString();
+        return false;
+    }
+
+    // Replace the stored alignment model document
+    m_AlignmentModelDocument = doc;
+
+    qCDebug(KSTARS_INDI) << "Received alignment model JSON BLOB. Points:" << doc.object().value("points").toArray().size();
+
+    return true;
+}
+
 void Mount::updateParkStatus()
 {
     auto svp = getSwitch("TELESCOPE_PARK");
@@ -476,17 +514,21 @@ void Mount::updateParkStatus()
     auto sp = svp.findWidgetByName("PARK");
     if (sp)
     {
+        const auto update = updateParkState(m_ParkStatus, m_ParkRecoveryPending, svp.getState(),
+                                            sp->getState() == ISS_ON);
+        m_ParkRecoveryPending = update.recoveryPending;
         if (svp.getState() == IPS_ALERT)
         {
-            // First, inform everyone watch this that an error occurred.
-            Q_EMIT newParkStatus(PARK_ERROR);
-            // JM 2021-03-08: Reset parking internal state to either PARKED or UNPARKED.
-            // Whatever the current switch is set to
-            m_ParkStatus = (sp->getState() == ISS_ON) ? PARK_PARKED : PARK_UNPARKED;
+            Q_EMIT newParkStatus(update.notification);
+            m_ParkStatus = update.status;
             KSNotification::event(QLatin1String("MountParkingFailed"), i18n("Mount parking failed"), KSNotification::Mount,
                                   KSNotification::Alert);
         }
-        else if (svp.getState() == IPS_BUSY && sp->getState() == ISS_ON && m_ParkStatus != PARK_PARKING)
+        else if (!update.notify)
+        {
+            m_ParkStatus = update.status;
+        }
+        else if (svp.getState() == IPS_BUSY && sp->getState() == ISS_ON)
         {
             m_ParkStatus = PARK_PARKING;
             KSNotification::event(QLatin1String("MountParking"), i18n("Mount parking is in progress"), KSNotification::Mount);
@@ -494,14 +536,14 @@ void Mount::updateParkStatus()
 
             Q_EMIT newParkStatus(m_ParkStatus);
         }
-        else if (svp.getState() == IPS_BUSY && sp->getState() == ISS_OFF && m_ParkStatus != PARK_UNPARKING)
+        else if (svp.getState() == IPS_BUSY && sp->getState() == ISS_OFF)
         {
             m_ParkStatus = PARK_UNPARKING;
             KSNotification::event(QLatin1String("MountUnParking"), i18n("Mount unparking is in progress"), KSNotification::Mount);
 
             Q_EMIT newParkStatus(m_ParkStatus);
         }
-        else if (svp.getState() == IPS_OK && sp->getState() == ISS_ON && m_ParkStatus != PARK_PARKED)
+        else if ((svp.getState() == IPS_OK || svp.getState() == IPS_IDLE) && sp->getState() == ISS_ON)
         {
             m_ParkStatus = PARK_PARKED;
             KSNotification::event(QLatin1String("MountParked"), i18n("Mount parked"), KSNotification::Mount);
@@ -519,8 +561,7 @@ void Mount::updateParkStatus()
             Q_EMIT newTarget(currentCoords);
             Q_EMIT newTargetName(QString());
         }
-        else if ( (svp.getState() == IPS_OK || svp.getState() == IPS_IDLE) && sp->getState() == ISS_OFF
-                  && m_ParkStatus != PARK_UNPARKED)
+        else if ( (svp.getState() == IPS_OK || svp.getState() == IPS_IDLE) && sp->getState() == ISS_OFF)
         {
             m_ParkStatus = PARK_UNPARKED;
             KSNotification::event(QLatin1String("MountUnparked"), i18n("Mount unparked"), KSNotification::Mount);
@@ -1590,6 +1631,33 @@ ISD::Mount::Status Mount::toMountStatus(const QString &str)
         return ISD::Mount::MOUNT_TRACKING;
     else
         return ISD::Mount::MOUNT_ERROR;
+}
+
+Mount::MountType Mount::mountTypeFromSwitchName(const QString &name)
+{
+    if (name == QLatin1String("ALTAZ"))
+        return MOUNT_TYPE_ALTAZ;
+    if (name == QLatin1String("EQ_FORK"))
+        return MOUNT_TYPE_EQ_FORK;
+    if (name == QLatin1String("EQ_GEM"))
+        return MOUNT_TYPE_EQ_GEM;
+    return MOUNT_TYPE_UNKNOWN;
+}
+
+void Mount::updateMountType(INDI::Property prop)
+{
+    auto svp = prop.getSwitch();
+    if (!svp)
+        return;
+
+    auto sp = svp->findOnSwitch();
+    MountType type = sp ? mountTypeFromSwitchName(QString(sp->getName())) : MOUNT_TYPE_UNKNOWN;
+    if (type != m_MountType)
+    {
+        m_MountType = type;
+        qCInfo(KSTARS_INDI) << getDeviceName() << "mount type is" << (sp ? sp->getName() : "unknown");
+        Q_EMIT mountTypeChanged(m_MountType);
+    }
 }
 
 const dms Mount::hourAngle() const

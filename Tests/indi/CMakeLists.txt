@@ -1,0 +1,11 @@
+ADD_EXECUTABLE(test_indiparkstate test_indiparkstate.cpp ../../kstars/indi/indiparkstate.cpp)
+target_include_directories(test_indiparkstate PRIVATE ../../kstars/indi ${INDI_INCLUDE_DIR})
+TARGET_LINK_LIBRARIES(test_indiparkstate Qt6::Core Qt6::Test)
+ADD_TEST(NAME INDIParkStateTest COMMAND test_indiparkstate)
+SET_TESTS_PROPERTIES(INDIParkStateTest PROPERTIES LABELS "stable" TIMEOUT 30)
+
+ADD_EXECUTABLE(test_driverinfo test_driverinfo.cpp)
+target_include_directories(test_driverinfo PRIVATE ../../kstars/indi ${INDI_INCLUDE_DIR})
+TARGET_LINK_LIBRARIES(test_driverinfo ${TEST_LIBRARIES})
+ADD_TEST(NAME DriverInfoTest COMMAND test_driverinfo)
+SET_TESTS_PROPERTIES(DriverInfoTest PROPERTIES LABELS "stable" TIMEOUT 30)

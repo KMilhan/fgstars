@@ -4,10 +4,7 @@
     SPDX-License-Identifier: GPL-2.0-or-later
 */
 
-#include "kstarsdata.h"
-
 #include "observatory.h"
-#include "observatoryadaptor.h"
 #include "Options.h"
 
 #include "ekos_observatory_debug.h"
@@ -15,16 +12,48 @@
 #include <QToolTip>
 #include "qtcompat.h"
 #include <QButtonGroup>
+#include <QSignalBlocker>
 
 namespace Ekos
 {
 Observatory::Observatory()
 {
-    qRegisterMetaType<ISD::Weather::Status>("ISD::Weather::Status");
-    qDBusRegisterMetaType<ISD::Weather::Status>();
-
-    new ObservatoryAdaptor(this);
-    QDBusConnection::sessionBus().registerObject("/KStars/Ekos/Observatory", this);
+    m_Process = new ObservatoryProcess(this);
+    connect(m_Process, &ObservatoryProcess::newLog, this, &Observatory::newLog);
+    connect(m_Process, &ObservatoryProcess::newStatus, this, &Observatory::showWeatherStatus);
+    connect(m_Process, &ObservatoryProcess::newStatus, this, &Observatory::newStatus);
+    connect(m_Process, &ObservatoryProcess::newWeatherData, this, &Observatory::newWeatherData);
+    connect(m_Process, &ObservatoryProcess::newWeatherData, this, &Observatory::updateSensorData);
+    // The list shows the process's sources. Choosing one in the list makes it the default.
+    connect(m_Process, &ObservatoryProcess::weatherSourceAdded, this, [this](const QString & name)
+    {
+        QSignalBlocker blocker(weatherSourceCombo);
+        weatherSourceCombo->addItem(name);
+    });
+    connect(m_Process, &ObservatoryProcess::weatherSourceRemoved, this, [this](const QString & name)
+    {
+        QSignalBlocker blocker(weatherSourceCombo);
+        weatherSourceCombo->removeItem(weatherSourceCombo->findText(name));
+    });
+    connect(m_Process, &ObservatoryProcess::weatherSourceChanged, this, &Observatory::initWeather);
+    connect(m_Process, &ObservatoryProcess::weatherSourceReady, this, &Observatory::startupWeather);
+    connect(m_Process, &ObservatoryProcess::weatherSourceDisconnected, this, &Observatory::shutdownWeather);
+    connect(m_Process, &ObservatoryProcess::domeReady, this, &Observatory::initDomeControls);
+    connect(m_Process, &ObservatoryProcess::domeDisconnected, this, &Observatory::shutdownDome);
+    connect(m_Process, &ObservatoryProcess::newDomeStatus, this, &Observatory::setDomeStatus);
+    connect(m_Process, &ObservatoryProcess::newDomeParkStatus, this, &Observatory::setDomeParkStatus);
+    connect(m_Process, &ObservatoryProcess::newShutterStatus, this, &Observatory::setShutterStatus);
+    connect(m_Process, &ObservatoryProcess::domePositionChanged, this, &Observatory::domeAzimuthChanged);
+    connect(m_Process, &ObservatoryProcess::domeAutoSyncChanged, this, &Observatory::showAutoSync);
+    connect(m_Process, &ObservatoryProcess::sensorHistoryCleared, this, [this]()
+    {
+        if (selectedSensorID.isEmpty())
+            return;
+        // the last reading kept, then the graph rebuilt from the history
+        if (!m_Process->sensorHistory(selectedSensorID).isEmpty())
+            showSensorReading(selectedSensorID);
+        selectedSensorChanged(selectedSensorID);
+    });
 
     setupUi(this);
 
@@ -35,10 +64,12 @@ Observatory::Observatory()
     connect(useShutterCB, &QCheckBox::clicked, this, &Ekos::Observatory::statusControlSettingsChanged);
     connect(useWeatherCB, &QCheckBox::clicked, this, &Ekos::Observatory::statusControlSettingsChanged);
     // ready button deactivated
-    // connect(statusReadyButton, &QPushButton::clicked, mObservatoryModel, &Ekos::ObservatoryModel::makeReady);
     statusReadyButton->setEnabled(false);
 
     // weather controls
+    // stopping the scheduler on a warning or an alert is not implemented yet
+    weatherWarningSchedulerCB->setVisible(false);
+    weatherAlertSchedulerCB->setVisible(false);
     connect(weatherWarningShutterCB, &QCheckBox::clicked, this, &Observatory::weatherWarningSettingsChanged);
     connect(weatherWarningDomeCB, &QCheckBox::clicked, this, &Observatory::weatherWarningSettingsChanged);
     connect(weatherWarningDelaySB, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), [this](int i)
@@ -56,33 +87,7 @@ Observatory::Observatory()
     });
 
     // read the default values
-    warningActionsActive = Options::warningActionsActive();
-    m_WarningActions.parkDome = Options::weatherWarningCloseDome();
-    m_WarningActions.closeShutter = Options::weatherWarningCloseShutter();
-    m_WarningActions.delay = Options::weatherWarningDelay();
-    alertActionsActive = Options::alertActionsActive();
-    m_AlertActions.parkDome = Options::weatherAlertCloseDome();
-    m_AlertActions.closeShutter = Options::weatherAlertCloseShutter();
-    m_AlertActions.delay = Options::weatherAlertDelay();
     m_autoScaleValues = Options::weatherAutoScaleValues();
-
-    // not implemented yet
-    m_WarningActions.stopScheduler = false;
-    m_AlertActions.stopScheduler = false;
-
-    warningTimer.setInterval(static_cast<int>(m_WarningActions.delay * 1000));
-    warningTimer.setSingleShot(true);
-    alertTimer.setInterval(static_cast<int>(m_AlertActions.delay * 1000));
-    alertTimer.setSingleShot(true);
-
-    connect(&warningTimer, &QTimer::timeout, [this]()
-    {
-        execute(m_WarningActions);
-    });
-    connect(&alertTimer, &QTimer::timeout, [this]()
-    {
-        execute(m_AlertActions);
-    });
 
     connect(weatherSourceCombo, &QComboBox::currentTextChanged, this, &Observatory::setWeatherDefaultSource);
 
@@ -92,10 +97,10 @@ Observatory::Observatory()
 
     initSensorGraphs();
 
-    connect(weatherWarningBox, &QGroupBox::clicked, this, &Observatory::setWarningActionsActive);
-    connect(weatherAlertBox, &QGroupBox::clicked, this, &Observatory::setAlertActionsActive);
+    connect(weatherWarningBox, &QGroupBox::clicked, m_Process, &ObservatoryProcess::setWarningActionsActive);
+    connect(weatherAlertBox, &QGroupBox::clicked, m_Process, &ObservatoryProcess::setAlertActionsActive);
 
-    connect(clearGraphHistory, &QPushButton::clicked, this, &Observatory::clearSensorDataHistory);
+    connect(clearGraphHistory, &QPushButton::clicked, m_Process, &ObservatoryProcess::clearSensorHistory);
     connect(autoscaleValuesCB, &QCheckBox::clicked, [this](bool checked)
     {
         setAutoScaleValues(checked);
@@ -107,25 +112,21 @@ Observatory::Observatory()
         weatherAlertStatusLabel->setText(getAlertActionsStatus());
     });
 
+    connectDomeButtons();
+
 
 }
 
 bool Observatory::setDome(ISD::Dome *device)
 {
-    if (m_Dome == device)
-        return false;
+    return m_Process->setDome(device);
+}
 
-    if (m_Dome)
-        m_Dome->disconnect(this);
-
-    m_Dome = device;
-
+void Observatory::initDomeControls()
+{
     domeBox->setEnabled(true);
 
-    // Connect signals
-    connectDomeSignals();
-
-    if (m_Dome->canPark())
+    if (dome()->canPark())
     {
         domePark->setEnabled(true);
         domeUnpark->setEnabled(true);
@@ -138,7 +139,7 @@ bool Observatory::setDome(ISD::Dome *device)
 
     enableMotionControl(true);
 
-    if (m_Dome->isRolloffRoof())
+    if (dome()->isRolloffRoof())
     {
         SlavingBox->setVisible(false);
         domeAzimuthPosition->setText(i18nc("Not Applicable", "N/A"));
@@ -146,30 +147,20 @@ bool Observatory::setDome(ISD::Dome *device)
     else
     {
         // initialize the dome motion controls
-        domeAzimuthChanged(m_Dome->position());
+        domeAzimuthChanged(dome()->position());
 
         // slaving
-        showAutoSync(m_Dome->isAutoSync());
-        connect(slavingEnableButton, &QPushButton::clicked, this, [this]()
-        {
-            enableAutoSync(true);
-        });
-        connect(slavingDisableButton, &QPushButton::clicked, this, [this]()
-        {
-            enableAutoSync(false);
-        });
+        showAutoSync(dome()->isAutoSync());
     }
 
     // shutter handling
-    if (m_Dome->hasShutter())
+    if (dome()->hasShutter())
     {
         shutterBox->setVisible(true);
         shutterBox->setEnabled(true);
-        connect(shutterOpen, &QPushButton::clicked, m_Dome, &ISD::Dome::openShutter);
-        connect(shutterClosed, &QPushButton::clicked, m_Dome, &ISD::Dome::closeShutter);
         shutterClosed->setEnabled(true);
         shutterOpen->setEnabled(true);
-        setShutterStatus(m_Dome->shutterStatus());
+        setShutterStatus(dome()->shutterStatus());
         useShutterCB->setVisible(true);
     }
     else
@@ -187,12 +178,10 @@ bool Observatory::setDome(ISD::Dome *device)
     statusDefinitionBox->setEnabled(true);
 
     // update the dome parking status
-    setDomeParkStatus(m_Dome->parkStatus());
+    setDomeParkStatus(dome()->parkStatus());
 
     // enable the UI controls for dome weather actions
-    initWeatherActions(m_Dome && m_WeatherSource);
-
-    return true;
+    initWeatherActions(dome() && m_Process->weatherSource());
 }
 
 void Observatory::shutdownDome()
@@ -204,111 +193,66 @@ void Observatory::shutdownDome()
     shutterClosed->setEnabled(false);
     shutterOpen->setEnabled(false);
 
-    if (m_Dome)
-        disconnect(m_Dome);
-
     // disable the UI controls for dome weather actions
     initWeatherActions(false);
     statusDefinitionBox->setVisible(false);
     domeBox->setEnabled(false);
 }
 
-void Observatory::startupDome()
+void Observatory::connectDomeButtons()
 {
-    shutterBox->setEnabled(true);
-    domePark->setEnabled(true);
-    domeUnpark->setEnabled(true);
-    shutterClosed->setEnabled(true);
-    shutterOpen->setEnabled(true);
-
-    // Reconnect signals if dome is valid
-    if (m_Dome)
-        connectDomeSignals();
-
-    // enable the UI controls for dome weather actions
-    initWeatherActions(m_Dome && m_WeatherSource);
-    statusDefinitionBox->setVisible(true);
-    domeBox->setEnabled(true);
-}
-
-void Observatory::connectDomeSignals()
-{
-    if (!m_Dome)
-        return;
-
-    // Disconnect first to avoid duplicate connections if called multiple times
-    disconnect(m_Dome, nullptr, this, nullptr);
-
-    connect(m_Dome, &ISD::Dome::Connected, this, &Ekos::Observatory::startupDome);
-    connect(m_Dome, &ISD::Dome::Disconnected, this, &Ekos::Observatory::shutdownDome);
-
-    connect(m_Dome, &ISD::Dome::newStatus, this, &Ekos::Observatory::setDomeStatus);
-    connect(m_Dome, &ISD::Dome::newParkStatus, this, &Ekos::Observatory::setDomeParkStatus);
-    connect(m_Dome, &ISD::Dome::newShutterStatus, this, &Ekos::Observatory::setShutterStatus);
-    connect(m_Dome, &ISD::Dome::positionChanged, this, &Ekos::Observatory::domeAzimuthChanged);
-    connect(m_Dome, &ISD::Dome::newAutoSyncStatus, this, &Ekos::Observatory::showAutoSync);
+    // Connected once, for whichever dome is current. Connecting them each time a dome connects made every click send
+    // its command again for each connection.
 
     // motion controls
-    connect(motionMoveAbsButton, &QCheckBox::clicked, [this]()
+    connect(motionMoveAbsButton, &QPushButton::clicked, this, [this]()
     {
-        m_Dome->setPosition(absoluteMotionSB->value());
+        m_Process->setDomePosition(absoluteMotionSB->value());
     });
-
-    connect(motionMoveRelButton, &QCheckBox::clicked, [this]()
+    connect(motionMoveRelButton, &QPushButton::clicked, this, [this]()
     {
-        m_Dome->setRelativePosition(relativeMotionSB->value());
+        m_Process->setDomeRelativePosition(relativeMotionSB->value());
     });
 
     // abort button
-    connect(motionAbortButton, &QPushButton::clicked, m_Dome, &ISD::Dome::abort);
+    connect(motionAbortButton, &QPushButton::clicked, m_Process, &ObservatoryProcess::abortDome);
 
     // dome motion buttons
-    connect(motionCWButton, &QPushButton::clicked, [ = ](bool checked)
+    connect(motionCWButton, &QPushButton::clicked, this, [this](bool checked)
     {
-        m_Dome->moveDome(ISD::Dome::DOME_CW, checked ? ISD::Dome::MOTION_START : ISD::Dome::MOTION_STOP);
+        m_Process->moveDome(ISD::Dome::DOME_CW, checked ? ISD::Dome::MOTION_START : ISD::Dome::MOTION_STOP);
     });
-    connect(motionCCWButton, &QPushButton::clicked, [ = ](bool checked)
+    connect(motionCCWButton, &QPushButton::clicked, this, [this](bool checked)
     {
-        m_Dome->moveDome(ISD::Dome::DOME_CCW, checked ? ISD::Dome::MOTION_START : ISD::Dome::MOTION_STOP);
+        m_Process->moveDome(ISD::Dome::DOME_CCW, checked ? ISD::Dome::MOTION_START : ISD::Dome::MOTION_STOP);
     });
 
     // Park/Unpark buttons
-    if (m_Dome->canPark())
-    {
-        connect(domePark, &QPushButton::clicked, m_Dome, &ISD::Dome::park);
-        connect(domeUnpark, &QPushButton::clicked, m_Dome, &ISD::Dome::unpark);
-    }
+    connect(domePark, &QPushButton::clicked, m_Process, &ObservatoryProcess::parkDome);
+    connect(domeUnpark, &QPushButton::clicked, m_Process, &ObservatoryProcess::unparkDome);
 
     // Slaving buttons (only if not rolloff)
-    if (!m_Dome->isRolloffRoof())
+    connect(slavingEnableButton, &QPushButton::clicked, this, [this]()
     {
-        connect(slavingEnableButton, &QPushButton::clicked, this, [this]()
-        {
-            enableAutoSync(true);
-        });
-        connect(slavingDisableButton, &QPushButton::clicked, this, [this]()
-        {
-            enableAutoSync(false);
-        });
-    }
+        if (m_Process->setAutoSync(true))
+            showAutoSync(true);
+    });
+    connect(slavingDisableButton, &QPushButton::clicked, this, [this]()
+    {
+        if (m_Process->setAutoSync(false))
+            showAutoSync(false);
+    });
 
     // Shutter buttons (only if has shutter)
-    if (m_Dome->hasShutter())
-    {
-        connect(shutterOpen, &QPushButton::clicked, m_Dome, &ISD::Dome::openShutter);
-        connect(shutterClosed, &QPushButton::clicked, m_Dome, &ISD::Dome::closeShutter);
-    }
+    connect(shutterOpen, &QPushButton::clicked, m_Process, &ObservatoryProcess::openShutter);
+    connect(shutterClosed, &QPushButton::clicked, m_Process, &ObservatoryProcess::closeShutter);
 }
 
 void Observatory::setDomeStatus(ISD::Dome::Status status)
 {
-    qCDebug(KSTARS_EKOS_OBSERVATORY) << "Setting dome status to " << status;
-
     switch (status)
     {
         case ISD::Dome::DOME_ERROR:
-            appendLogText(i18n("%1 error. See INDI log for details.",
-                               m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
             motionCWButton->setChecked(false);
             motionCCWButton->setChecked(false);
             break;
@@ -318,8 +262,6 @@ void Observatory::setDomeStatus(ISD::Dome::Status status)
             motionCWButton->setEnabled(true);
             motionCCWButton->setChecked(false);
             motionCCWButton->setEnabled(true);
-
-            appendLogText(i18n("%1 is idle.", m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
             break;
 
         case ISD::Dome::DOME_MOVING_CW:
@@ -327,15 +269,10 @@ void Observatory::setDomeStatus(ISD::Dome::Status status)
             motionCWButton->setEnabled(false);
             motionCCWButton->setChecked(false);
             motionCCWButton->setEnabled(true);
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
             {
                 domeAzimuthPosition->setText(i18n("Opening"));
                 toggleButtons(domeUnpark, i18n("Unparking"), domePark, i18n("Park"));
-                appendLogText(i18n("Rolloff roof opening..."));
-            }
-            else
-            {
-                appendLogText(i18n("Dome is moving clockwise..."));
             }
             break;
 
@@ -344,66 +281,55 @@ void Observatory::setDomeStatus(ISD::Dome::Status status)
             motionCWButton->setEnabled(true);
             motionCCWButton->setChecked(true);
             motionCCWButton->setEnabled(false);
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
             {
                 domeAzimuthPosition->setText(i18n("Closing"));
                 toggleButtons(domePark, i18n("Parking"), domeUnpark, i18n("Unpark"));
-                appendLogText(i18n("Rolloff roof is closing..."));
-            }
-            else
-            {
-                appendLogText(i18n("Dome is moving counter clockwise..."));
             }
             break;
 
         case ISD::Dome::DOME_PARKED:
             setDomeParkStatus(ISD::PARK_PARKED);
-
-            appendLogText(i18n("%1 is parked.", m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
             break;
 
         case ISD::Dome::DOME_PARKING:
             toggleButtons(domePark, i18n("Parking"), domeUnpark, i18n("Unpark"));
             motionCWButton->setEnabled(true);
 
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
                 domeAzimuthPosition->setText(i18n("Closing"));
             else
                 enableMotionControl(false);
 
             motionCWButton->setChecked(false);
             motionCCWButton->setChecked(true);
-
-            appendLogText(i18n("%1 is parking...", m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
             break;
 
         case ISD::Dome::DOME_UNPARKING:
             toggleButtons(domeUnpark, i18n("Unparking"), domePark, i18n("Park"));
             motionCCWButton->setEnabled(true);
 
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
                 domeAzimuthPosition->setText(i18n("Opening"));
             else
                 enableMotionControl(false);
 
             motionCWButton->setChecked(true);
             motionCCWButton->setChecked(false);
-
-            appendLogText(i18n("%1 is unparking...", m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
             break;
 
         case ISD::Dome::DOME_TRACKING:
+            // The motion has ended: a checked button would send a stop on its next click
             enableMotionControl(true);
             motionCWButton->setEnabled(true);
-            motionCCWButton->setChecked(true);
-            appendLogText(i18n("%1 is tracking.", m_Dome->isRolloffRoof() ? i18n("Rolloff roof") : i18n("Dome")));
+            motionCWButton->setChecked(false);
+            motionCCWButton->setChecked(false);
             break;
     }
 }
 
 void Observatory::setDomeParkStatus(ISD::ParkStatus status)
 {
-    qCDebug(KSTARS_EKOS_OBSERVATORY) << "Setting dome park status to " << status;
     switch (status)
     {
         case ISD::PARK_UNPARKED:
@@ -413,7 +339,7 @@ void Observatory::setDomeParkStatus(ISD::ParkStatus status)
             motionCWButton->setEnabled(true);
             motionCCWButton->setChecked(false);
 
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
                 domeAzimuthPosition->setText(i18nc("Rolloff roof state", "Open"));
             else
                 enableMotionControl(true);
@@ -426,10 +352,23 @@ void Observatory::setDomeParkStatus(ISD::ParkStatus status)
             motionCCWButton->setChecked(false);
             motionCCWButton->setEnabled(false);
 
-            if (m_Dome->isRolloffRoof())
+            if (dome()->isRolloffRoof())
                 domeAzimuthPosition->setText(i18n("Closed"));
             else
                 enableMotionControl(false);
+            break;
+
+        case ISD::PARK_ERROR:
+            // Parking or unparking failed: offer both again. ISD::Dome does not say which one failed.
+            activateButton(domePark, i18n("Park"));
+            activateButton(domeUnpark, i18n("Unpark"));
+            motionCWButton->setChecked(false);
+            motionCCWButton->setChecked(false);
+
+            if (dome()->isRolloffRoof())
+                // the roof may have stopped part-way
+                domeAzimuthPosition->setText(i18nc("Rolloff roof state", "Unknown"));
+            enableMotionControl(true);
             break;
 
         default:
@@ -440,29 +379,23 @@ void Observatory::setDomeParkStatus(ISD::ParkStatus status)
 
 void Observatory::setShutterStatus(ISD::Dome::ShutterStatus status)
 {
-    qCDebug(KSTARS_EKOS_OBSERVATORY) << "Setting shutter status to " << status;
-
     switch (status)
     {
         case ISD::Dome::SHUTTER_OPEN:
             buttonPressed(shutterOpen, i18n("Opened"));
             activateButton(shutterClosed, i18n("Close"));
-            appendLogText(i18n("Shutter is open."));
             break;
 
         case ISD::Dome::SHUTTER_OPENING:
             toggleButtons(shutterOpen, i18n("Opening"), shutterClosed, i18n("Close"));
-            appendLogText(i18n("Shutter is opening..."));
             break;
 
         case ISD::Dome::SHUTTER_CLOSED:
             buttonPressed(shutterClosed, i18n("Closed"));
             activateButton(shutterOpen, i18nc("Shutter action", "Open"));
-            appendLogText(i18n("Shutter is closed."));
             break;
         case ISD::Dome::SHUTTER_CLOSING:
             toggleButtons(shutterClosed, i18n("Closing"), shutterOpen, i18nc("Shutter action", "Open"));
-            appendLogText(i18n("Shutter is closing..."));
             break;
         default:
             break;
@@ -479,68 +412,9 @@ void Observatory::enableWeather(bool enable)
     sensorGraphs->setVisible(enable);
 }
 
-void Observatory::clearSensorDataHistory()
-{
-    std::map<QString, QVector<QCPGraphData>*>::iterator it;
-
-    for (it = sensorGraphData.begin(); it != sensorGraphData.end(); ++it)
-    {
-        QVector<QCPGraphData>* graphDataVector = it->second;
-        if (graphDataVector->size() > 0)
-        {
-            // we keep only the last one
-            QCPGraphData last = graphDataVector->last();
-            graphDataVector->clear();
-            QDateTime when = QDateTime();
-            when.setSecsSinceEpoch(static_cast<uint>(last.key));
-            updateSensorGraph(it->first, when, last.value);
-        }
-    }
-
-    // force an update to the current graph
-    if (!selectedSensorID.isEmpty())
-        selectedSensorChanged(selectedSensorID);
-}
-
 bool Observatory::addWeatherSource(ISD::Weather *device)
 {
-    // No duplicates
-    if (m_WeatherSources.contains(device))
-        return false;
-
-    // Disconnect all
-    for (auto &oneWeatherSource : m_WeatherSources)
-        oneWeatherSource->disconnect(this);
-
-    m_WeatherSources.append(device);
-    QString deviceName = device->getDeviceName();
-
-    // Prevent populating the QComboBox list from setting the default
-    weatherSourceCombo->blockSignals(true);
-    // If first in list, init weather
-    if (weatherSourceCombo->count() == 0)
-    {
-        weatherSourceCombo->addItem(deviceName);
-        weatherSourceCombo->setCurrentText(deviceName);
-        setWeatherSource(deviceName);
-    }
-    else
-        // If default set currentText explicitly and init weather
-        if (deviceName == Options::defaultObservatoryWeatherSource())
-        {
-            weatherSourceCombo->addItem(deviceName);
-            weatherSourceCombo->setCurrentText(deviceName);
-            setWeatherSource(deviceName);
-        }
-        else
-            // If just another source (not first and not default) don't set as current
-            if ((weatherSourceCombo->count() > 0) && !(deviceName == Options::defaultObservatoryWeatherSource()))
-            {
-                weatherSourceCombo->addItem(deviceName);
-            }
-    weatherSourceCombo->blockSignals(false);
-
-    return true;
+    return m_Process->addWeatherSource(device);
 }
 
 void Observatory::enableMotionControl(bool enabled)
@@ -548,7 +422,7 @@ void Observatory::enableMotionControl(bool enabled)
     MotionBox->setEnabled(enabled);
 
     // absolute motion controls
-    if (m_Dome->canAbsoluteMove())
+    if (dome()->canAbsoluteMove())
     {
         motionMoveAbsButton->setEnabled(enabled);
         absoluteMotionSB->setEnabled(enabled);
@@ -560,7 +434,7 @@ void Observatory::enableMotionControl(bool enabled)
     }
 
     // relative motion controls
-    if (m_Dome->canRelativeMove())
+    if (dome()->canRelativeMove())
     {
         motionMoveRelButton->setEnabled(enabled);
         relativeMotionSB->setEnabled(enabled);
@@ -576,7 +450,7 @@ void Observatory::enableMotionControl(bool enabled)
     }
 
     // special case for rolloff roofs
-    if (m_Dome->isRolloffRoof())
+    if (dome()->isRolloffRoof())
     {
         motionCWButton->setText(i18nc("Rolloff roof action", "Open"));
         motionCWButton->setToolTip(QString());
@@ -591,17 +465,6 @@ void Observatory::enableMotionControl(bool enabled)
     }
 }
 
-void Observatory::enableAutoSync(bool enabled)
-{
-    if (m_Dome == nullptr)
-        showAutoSync(false);
-    else
-    {
-        m_Dome->setAutoSync(enabled);
-        showAutoSync(enabled);
-    }
-}
-
 void Observatory::showAutoSync(bool enabled)
 {
     slavingEnableButton->setChecked(enabled);
@@ -610,20 +473,39 @@ void Observatory::showAutoSync(bool enabled)
 
 void Observatory::initWeather()
 {
-    enableWeather(true);
-    weatherBox->setEnabled(true);
+    {
+        QSignalBlocker blocker(weatherSourceCombo);
+        weatherSourceCombo->setCurrentText(m_Process->weatherSource()->getDeviceName());
+    }
 
-    connect(m_WeatherSource, &ISD::Weather::newStatus, this, &Ekos::Observatory::setWeatherStatus);
-    connect(m_WeatherSource, &ISD::Weather::newData, this, &Ekos::Observatory::newWeatherData);
-    connect(m_WeatherSource, &ISD::Weather::newData, this, &Ekos::Observatory::updateSensorData);
-    connect(m_WeatherSource, &ISD::Weather::Disconnected, this, &Ekos::Observatory::shutdownWeather);
+    // Must delete all the Buttons and Line-edits
+    for (auto &oneWidget : sensorDataWidgets)
+    {
+        auto pair = oneWidget.second;
+        sensorDataBoxLayout->removeWidget(pair->first);
+        sensorDataBoxLayout->removeWidget(pair->second);
+        pair->first->deleteLater();
+        pair->second->deleteLater();
+        delete pair;
+    }
+    sensorDataWidgets.clear();
+
+    // The process forgot the readings of the previous source
+    selectedSensorID.clear();
+    sensorGraphs->graph()->data()->clear();
+    sensorGraphs->replot();
 
     autoscaleValuesCB->setChecked(autoScaleValues());
-    weatherWarningBox->setChecked(getWarningActionsActive());
-    weatherAlertBox->setChecked(getAlertActionsActive());
-    setWeatherStatus(m_WeatherSource->status());
-    setWarningActions(getWarningActions());
-    setAlertActions(getAlertActions());
+    weatherWarningBox->setChecked(m_Process->warningActionsActive());
+    weatherAlertBox->setChecked(m_Process->alertActionsActive());
+    startupWeather();
+    setWarningActions(m_Process->warningActions());
+    setAlertActions(m_Process->alertActions());
+}
+
+void Observatory::startupWeather()
+{
+    enableWeather(true);
     initWeatherActions(true);
     weatherStatusTimer.start(1000);
 }
@@ -631,7 +513,6 @@ void Observatory::initWeather()
 void Observatory::shutdownWeather()
 {
     weatherStatusTimer.stop();
-    setWeatherStatus(ISD::Weather::WEATHER_IDLE);
     enableWeather(false);
     // disable the UI controls for weather actions
     initWeatherActions(false);
@@ -639,7 +520,7 @@ void Observatory::shutdownWeather()
 
 void Observatory::initWeatherActions(bool enabled)
 {
-    if (enabled && m_Dome != nullptr && m_Dome->isConnected())
+    if (enabled && dome() != nullptr && dome()->isConnected())
     {
         // make the entire box visible
         weatherActionsBox->setVisible(true);
@@ -650,7 +531,7 @@ void Observatory::initWeatherActions(bool enabled)
         weatherWarningDomeCB->setEnabled(true);
 
         // only domes with shutters need shutter action controls
-        if (m_Dome->hasShutter())
+        if (dome()->hasShutter())
         {
             weatherAlertShutterCB->setEnabled(true);
             weatherWarningShutterCB->setEnabled(true);
@@ -669,48 +550,31 @@ void Observatory::initWeatherActions(bool enabled)
 }
 
 
-void Observatory::updateSensorGraph(const QString &sensor_label, QDateTime now, double value)
+void Observatory::showSensorReading(const QString &id)
 {
-    // we assume that labels are unique and use the full label as identifier
-    QString id = sensor_label;
-
-    // lazy instantiation of the sensor data storage
-    if (sensorGraphData[id] == nullptr)
-    {
-        sensorGraphData[id] = new QVector<QCPGraphData>();
-        sensorRanges[id] = value > 0 ? 1 : (value < 0 ? -1 : 0);
-    }
-
-    // store the data
-    sensorGraphData[id]->append(QCPGraphData(static_cast<double>(now.toSecsSinceEpoch()), value));
-
     // add data for the graphs we display
-    if (selectedSensorID == id)
-    {
-        // display first point in scattered style
-        if (sensorGraphData[id]->size() == 1)
-            sensorGraphs->graph()->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssCircle, QPen(Qt::black, 0), QBrush(Qt::green),
-                                                   5));
-        else
-            sensorGraphs->graph()->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssNone));
+    if (selectedSensorID != id)
+        return;
 
-        // display data point
-        sensorGraphs->graph()->addData(sensorGraphData[id]->last().key, sensorGraphData[id]->last().value);
+    const QVector<SensorReading> history = m_Process->sensorHistory(id);
 
-        // determine where the x axis is relatively to the value ranges
-        if ((sensorRanges[id] > 0 && value < 0) || (sensorRanges[id] < 0 && value > 0))
-            sensorRanges[id] = 0;
+    // display first point in scattered style
+    if (history.size() == 1)
+        sensorGraphs->graph()->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssCircle, QPen(Qt::black, 0), QBrush(Qt::green),
+                                               5));
+    else
+        sensorGraphs->graph()->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssNone));
 
-        refreshSensorGraph();
-    }
+    // display data point
+    sensorGraphs->graph()->addData(static_cast<double>(history.last().time), history.last().value);
+
+    refreshSensorGraph();
 }
 
 void Observatory::updateSensorData(const QJsonArray &data)
 {
     if (data.empty())
         return;
-
-    QDateTime now = KStarsData::Instance()->lt();
 
     for (const auto &oneEntry : std::as_const(data))
     {
@@ -740,8 +604,8 @@ void Observatory::updateSensorData(const QJsonArray &data)
             sensorDataBoxLayout->addWidget(labelWidget, sensorDataBoxLayout->rowCount(), 0);
             sensorDataBoxLayout->addWidget(valueWidget, sensorDataBoxLayout->rowCount() - 1, 1);
 
-            // initial graph selection
-            if (!selectedSensorID.isEmpty() && id.indexOf('(') > 0 && id.indexOf('(') < id.indexOf(')'))
+            // initial graph selection: the first sensor with a unit, until one is clicked
+            if (selectedSensorID.isEmpty() && id.indexOf('(') > 0 && id.indexOf('(') < id.indexOf(')'))
             {
                 selectedSensorID = id;
                 labelWidget->setChecked(true);
@@ -755,8 +619,8 @@ void Observatory::updateSensorData(const QJsonArray &data)
             sensorDataWidgets[id]->second->setText(QString().setNum(value, 'f', 2));
         }
 
-        // store sensor data unit if necessary
-        updateSensorGraph(label, now, value);
+        // the process has stored the reading
+        showSensorReading(label);
     }
 }
 
@@ -789,9 +653,10 @@ void Observatory::refreshSensorGraph()
     // restrict the y-Axis to the values range
     if (autoScaleValues() == false)
     {
-        if (sensorRanges[selectedSensorID] > 0)
+        const SensorRange range = m_Process->sensorRange(selectedSensorID);
+        if (range == SensorRange::AboveZero)
             sensorGraphs->yAxis->setRangeLower(0);
-        else if (sensorRanges[selectedSensorID] < 0)
+        else if (range == SensorRange::BelowZero)
             sensorGraphs->yAxis->setRangeUpper(0);
     }
 
@@ -800,14 +665,12 @@ void Observatory::refreshSensorGraph()
 
 void Observatory::selectedSensorChanged(QString id)
 {
-    QVector<QCPGraphData> *data = sensorGraphData[id];
-
-    if (data != nullptr)
+    if (m_Process->hasSensorHistory(id))
     {
         // copy the graph data to the graph container
         QCPGraphDataContainer *container = new QCPGraphDataContainer();
-        for (QVector<QCPGraphData>::iterator it = data->begin(); it != data->end(); ++it)
-            container->add(QCPGraphData(it->key, it->value));
+        for (const auto &oneReading : m_Process->sensorHistory(id))
+            container->add(QCPGraphData(static_cast<double>(oneReading.time), oneReading.value));
 
         sensorGraphs->graph()->setData(QSharedPointer<QCPGraphDataContainer>(container));
         selectedSensorID = id;
@@ -815,45 +678,26 @@ void Observatory::selectedSensorChanged(QString id)
     }
 }
 
-void Observatory::setWeatherStatus(ISD::Weather::Status status)
+void Observatory::showWeatherStatus(ISD::Weather::Status status)
 {
     QString label;
-    if (status != m_WeatherStatus)
+    switch (status)
     {
-        switch (status)
-        {
-            case ISD::Weather::WEATHER_OK:
-                label = "security-high";
-                appendLogText(i18n("Weather is OK"));
-                warningTimer.stop();
-                alertTimer.stop();
-                break;
-            case ISD::Weather::WEATHER_WARNING:
-                label = "security-medium";
-                appendLogText(i18n("Weather Warning"));
-                alertTimer.stop();
-                startWarningTimer();
-                break;
-            case ISD::Weather::WEATHER_ALERT:
-                label = "security-low";
-                appendLogText(i18n("Weather Alert"));
-                warningTimer.stop();
-                startAlertTimer();
-                break;
-            default:
-                label = QString();
-                break;
-        }
-
-        weatherStatusLabel->setPixmap(QIcon::fromTheme(label).pixmap(QSize(28, 28)));
-        m_WeatherStatus = status;
-        Q_EMIT newStatus(m_WeatherStatus);
+        case ISD::Weather::WEATHER_OK:
+            label = "security-high";
+            break;
+        case ISD::Weather::WEATHER_WARNING:
+            label = "security-medium";
+            break;
+        case ISD::Weather::WEATHER_ALERT:
+            label = "security-low";
+            break;
+        default:
+            label = QString();
+            break;
     }
 
-    // update weather sensor data
-    if (m_WeatherSource)
-        updateSensorData(m_WeatherSource->data());
-
+    weatherStatusLabel->setPixmap(QIcon::fromTheme(label).pixmap(QSize(28, 28)));
 }
 
 void Observatory::initSensorGraphs()
@@ -951,58 +795,30 @@ void Observatory::domeAzimuthChanged(double position)
 
 void Observatory::setWarningActions(WeatherActions actions)
 {
-    if (m_Dome != nullptr)
+    if (dome() != nullptr)
         weatherWarningDomeCB->setChecked(actions.parkDome);
     else
         weatherWarningDomeCB->setChecked(actions.parkDome);
 
-    if (m_Dome != nullptr && m_Dome->hasShutter())
+    if (dome() != nullptr && dome()->hasShutter())
         weatherWarningShutterCB->setChecked(actions.closeShutter);
     else
         weatherWarningShutterCB->setChecked(actions.closeShutter);
 
     weatherWarningDelaySB->setValue(static_cast<int>(actions.delay));
 
-    if (m_WeatherSource)
-    {
-        m_WarningActions = actions;
-        Options::setWeatherWarningCloseDome(actions.parkDome);
-        Options::setWeatherWarningCloseShutter(actions.closeShutter);
-        Options::setWeatherWarningDelay(actions.delay);
-        if (!warningTimer.isActive())
-            warningTimer.setInterval(static_cast<int>(actions.delay * 1000));
-
-        if (m_WeatherSource->status() == ISD::Weather::WEATHER_WARNING)
-            startWarningTimer();
-    }
+    m_Process->setWarningActions(actions);
 }
 
 void Observatory::setAlertActions(WeatherActions actions)
 {
-    if (m_Dome != nullptr)
-        weatherAlertDomeCB->setChecked(actions.parkDome);
-    else
-        weatherAlertDomeCB->setChecked(false);
-
-    if (m_Dome != nullptr && m_Dome->hasShutter())
-        weatherAlertShutterCB->setChecked(actions.closeShutter);
-    else
-        weatherAlertShutterCB->setChecked(false);
+    // Show the saved actions even if the dome is not known yet: any later change saves what the boxes show
+    weatherAlertDomeCB->setChecked(actions.parkDome);
+    weatherAlertShutterCB->setChecked(actions.closeShutter);
 
     weatherAlertDelaySB->setValue(static_cast<int>(actions.delay));
 
-    if (m_WeatherSource)
-    {
-        m_AlertActions = actions;
-        Options::setWeatherAlertCloseDome(actions.parkDome);
-        Options::setWeatherAlertCloseShutter(actions.closeShutter);
-        Options::setWeatherAlertDelay(actions.delay);
-        if (!alertTimer.isActive())
-            alertTimer.setInterval(static_cast<int>(actions.delay * 1000));
-
-        if (m_WeatherSource->status() == ISD::Weather::WEATHER_ALERT)
-            startAlertTimer();
-    }
+    m_Process->setAlertActions(actions);
 }
 
 void Observatory::toggleButtons(QPushButton *buttonPressed, QString titlePressed, QPushButton *buttonCounterpart,
@@ -1043,57 +859,9 @@ void Observatory::statusControlSettingsChanged()
 }
 
 
-void Observatory::appendLogText(const QString &text)
-{
-    m_LogText.insert(0, i18nc("log entry; %1 is the date, %2 is the text", "%1 %2",
-                              KStarsData::Instance()->lt().toString("yyyy-MM-ddThh:mm:ss"), text));
-
-    qCInfo(KSTARS_EKOS_OBSERVATORY) << text;
-
-    Q_EMIT newLog(text);
-}
-
 void Observatory::clearLog()
 {
-    m_LogText.clear();
-    Q_EMIT newLog(QString());
-}
-
-void Observatory::setWarningActionsActive(bool active)
-{
-    warningActionsActive = active;
-    Options::setWarningActionsActive(active);
-
-    // stop warning actions if deactivated
-    if (!active && warningTimer.isActive())
-        warningTimer.stop();
-    // start warning timer if activated
-    else if (m_WeatherSource->status() == ISD::Weather::WEATHER_WARNING)
-        startWarningTimer();
-}
-
-void Observatory::startWarningTimer()
-{
-    if (warningActionsActive && (m_WarningActions.parkDome || m_WarningActions.closeShutter || m_WarningActions.stopScheduler))
-    {
-        if (!warningTimer.isActive())
-            warningTimer.start();
-    }
-    else if (warningTimer.isActive())
-        warningTimer.stop();
-}
-
-void Observatory::setAlertActionsActive(bool active)
-{
-    alertActionsActive = active;
-    Options::setAlertActionsActive(active);
-
-    // stop alert actions if deactivated
-    if (!active && alertTimer.isActive())
-        alertTimer.stop();
-    // start alert timer if activated
-    else if (m_WeatherSource->status() == ISD::Weather::WEATHER_ALERT)
-        startAlertTimer();
+    m_Process->clearLog();
 }
 
 void Observatory::setAutoScaleValues(bool value)
@@ -1102,133 +870,37 @@ void Observatory::setAutoScaleValues(bool value)
     Options::setWeatherAutoScaleValues(value);
 }
 
-void Observatory::startAlertTimer()
-{
-    if (alertActionsActive && (m_AlertActions.parkDome || m_AlertActions.closeShutter || m_AlertActions.stopScheduler))
-    {
-        if (!alertTimer.isActive())
-            alertTimer.start();
-    }
-    else if (alertTimer.isActive())
-        alertTimer.stop();
-}
-
 QString Observatory::getWarningActionsStatus()
 {
-    if (warningTimer.isActive())
-    {
-        int remaining = warningTimer.remainingTime() / 1000;
+    const int remaining = m_Process->warningCountdown();
+    if (remaining >= 0)
         return i18np("%1 second remaining", "%1 seconds remaining", remaining);
-    }
 
     return i18n("Status: inactive");
 }
 
 QString Observatory::getAlertActionsStatus()
 {
-    if (alertTimer.isActive())
-    {
-        int remaining = alertTimer.remainingTime() / 1000;
+    const int remaining = m_Process->alertCountdown();
+    if (remaining >= 0)
         return i18np("%1 second remaining", "%1 seconds remaining", remaining);
-    }
 
     return i18n("Status: inactive");
 }
 
-void Observatory::execute(WeatherActions actions)
-{
-    if (!m_Dome)
-        return;
-
-    if (m_Dome->hasShutter() && actions.closeShutter)
-        m_Dome->closeShutter();
-    if (actions.parkDome)
-        m_Dome->park();
-}
-
-
-void Observatory::setStatusControl(ObservatoryStatusControl control)
-{
-    m_StatusControl = control;
-    Options::setObservatoryStatusUseDome(control.useDome);
-    Options::setObservatoryStatusUseShutter(control.useShutter);
-    Options::setObservatoryStatusUseWeather(control.useWeather);
-}
-
 void Observatory::removeDevice(const QSharedPointer<ISD::GenericDevice> &deviceRemoved)
 {
-    auto name = deviceRemoved->getDeviceName();
-
-    // Check in Dome
-
-    if (m_Dome && m_Dome->getDeviceName() == name)
-    {
-        m_Dome->disconnect(this);
-        m_Dome = nullptr;
-        shutdownDome();
-    }
-
-    if (m_WeatherSource && m_WeatherSource->getDeviceName() == name)
-    {
-        m_WeatherSource->disconnect(this);
-        m_WeatherSource = nullptr;
-        shutdownWeather();
-    }
-
-    // Check in Weather Sources.
-    for (auto &oneSource : m_WeatherSources)
-    {
-        if (oneSource->getDeviceName() == name)
-        {
-            m_WeatherSources.removeAll(oneSource);
-            weatherSourceCombo->removeItem(weatherSourceCombo->findText(name));
-        }
-    }
+    m_Process->removeDevice(deviceRemoved);
 }
 
 void Observatory::setWeatherSource(const QString &name)
 {
-    // If requested name is in the comboBox list use it
-    if (weatherSourceCombo->findText(name) >= 0)
-    {
-        for (auto &oneWeatherSource : m_WeatherSources)
-        {
-            if (oneWeatherSource->getDeviceName() == name)
-            {
-                // Same source, ignore and return
-                if (m_WeatherSource == oneWeatherSource)
-                    return;
-
-                if (m_WeatherSource)
-                    m_WeatherSource->disconnect(this);
-
-                m_WeatherSource = oneWeatherSource;
-
-                // Must delete all the Buttons and Line-edits
-                for (auto &oneWidget : sensorDataWidgets)
-                {
-                    auto pair = oneWidget.second;
-                    sensorDataBoxLayout->removeWidget(pair->first);
-                    sensorDataBoxLayout->removeWidget(pair->second);
-                    pair->first->deleteLater();
-                    pair->second->deleteLater();
-                }
-                sensorDataWidgets.clear();
-                initWeather();
-                return;
-            }
-        }
-    }
-
-    // make invisible, since not implemented yet
-    weatherWarningSchedulerCB->setVisible(false);
-    weatherAlertSchedulerCB->setVisible(false);
+    m_Process->setWeatherSource(name);
 }
 
 void Observatory::setWeatherDefaultSource()
 {
-    Options::setDefaultObservatoryWeatherSource(weatherSourceCombo->currentText());
-    setWeatherSource(weatherSourceCombo->currentText());
+    m_Process->setDefaultWeatherSource(weatherSourceCombo->currentText());
 }
 
 }

@@ -8,7 +8,12 @@
 
 #include "indicommon.h"
 
+#include <QHash>
 #include <QObject>
+#include <QPair>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QStringList>
 #include <QVariantMap>
 #include <QJsonObject>
 
@@ -53,6 +58,22 @@ class DriverInfo : public QObject
         ~DriverInfo() override;
 
         QSharedPointer<DriverInfo> clone(bool resetClone = true);
+
+        /**
+         * @brief missingDrivers Find the drivers of an equipment profile that none of the given devices runs.
+         *
+         * A profile stores its drivers by label. A driver started by KStars is renamed to its label, but
+         * a driver started elsewhere, e.g. by the INDI Web Manager, reports its own name, which may differ
+         * from the label (label "Toupcam", name "Touptek"). A device therefore matches a label if its driver
+         * name is the label, or if its driver name or executable matches the driver with that label.
+         * @param labels driver labels as stored in the profile
+         * @param knownDrivers driver database by label, used to look up the name and executable of a label
+         * @param devices driver name (first) and driver executable (second) that each device reports
+         * @return the labels that no device runs
+         */
+        static QStringList missingDrivers(const QStringList &labels,
+                                          const QHash<QString, QSharedPointer<DriverInfo>> &knownDrivers,
+                                          const QList<QPair<QString, QString>> &devices);
 
         QJsonObject toJson() const
         {
@@ -146,23 +167,11 @@ class DriverInfo : public QObject
             return driverSource;
         }
 
-        void setServerManager(ServerManager *newServerManager)
-        {
-            serverManager = newServerManager;
-        }
-        ServerManager *getServerManager() const
-        {
-            return serverManager;
-        }
+        void setServerManager(ServerManager *newServerManager);
+        ServerManager *getServerManager() const;
 
-        void setClientManager(ClientManager *newClientManager)
-        {
-            clientManager = newClientManager;
-        }
-        ClientManager *getClientManager() const
-        {
-            return clientManager;
-        }
+        void setClientManager(ClientManager *newClientManager);
+        ClientManager *getClientManager() const;
 
         void setUserPort(int inUserPort)
         {
@@ -236,10 +245,10 @@ class DriverInfo : public QObject
         //void setBaseDevice(INDI::BaseDevice *idv) { baseDevice = idv;}
         //INDI::BaseDevice* getBaseDevice() { return baseDevice; }
 
-        void addDevice(DeviceInfo *idv);
-        void removeDevice(DeviceInfo *idv);
-        DeviceInfo *getDevice(const QString &deviceName) const;
-        QList<DeviceInfo *> getDevices() const
+        void addDevice(const QSharedPointer<DeviceInfo> &idv);
+        void removeDevice(const QSharedPointer<DeviceInfo> &idv);
+        QSharedPointer<DeviceInfo> getDevice(const QString &deviceName) const;
+        QList<QSharedPointer<DeviceInfo>> getDevices() const
         {
             return devices;
         }
@@ -288,12 +297,12 @@ class DriverInfo : public QObject
         /// How did we read the driver information? From XML file? From 3rd party file? ..etc.
         DriverSource driverSource { PRIMARY_XML };
         /// Who is managing this device?
-        ServerManager *serverManager { nullptr };
+        QPointer<ServerManager> serverManager;
         /// Any GUI client handling this device?
-        ClientManager *clientManager { nullptr };
+        QPointer<ClientManager> clientManager;
         /// Any additional properties in key, value pairs
         QVariantMap auxInfo;
-        QList<DeviceInfo *> devices;
+        QList<QSharedPointer<DeviceInfo>> devices;
         QJsonObject m_StartupShutdownRule;
 
     Q_SIGNALS:

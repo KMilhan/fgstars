@@ -8,6 +8,7 @@
 
 #include "media.h"
 #include "commands.h"
+#include "ekosliveclient.h"
 #include "skymapcomposite.h"
 #include "fitsviewer/fitsview.h"
 #include "fitsviewer/fitsdata.h"
@@ -90,10 +91,18 @@ void Media::onDisconnected()
 
     qCInfo(KSTARS_EKOS) << "Disconnected from Message Websocket server at" << node->url().toDisplayString();
 
+    // Reset blob state for the NodeManager that owns this node
+    for (auto &nodeManager : m_NodeManagers)
+    {
+        if (nodeManager->media() == node)
+        {
+            m_BlobState[nodeManager.get()] = true;
+            break;
+        }
+    }
+
     if (isConnected() == false)
     {
-        m_sendBlobs = true;
-
         for (const QString &oneFile : temporaryFiles)
             QFile::remove(oneFile);
         temporaryFiles.clear();
@@ -139,7 +148,25 @@ void Media::onTextReceived(const QString &message)
     else if (command == commands[ALIGN_SET_FILE_EXTENSION])
         extension = payload["ext"].toString();
     else if (command == commands[SET_BLOBS])
-        m_sendBlobs = msgObj["payload"].toBool();
+    {
+        // Identify which NodeManager sent this command so we only toggle
+        // blob state for that specific manager, not both (online + offline).
+        auto node = qobject_cast<Node*>(sender());
+        if (node)
+        {
+            for (auto &nodeManager : m_NodeManagers)
+            {
+                if (nodeManager->media() == node)
+                {
+                    bool newState = msgObj["payload"].toBool();
+                    m_BlobState[nodeManager.get()] = newState;
+                    qCInfo(KSTARS_EKOS) << "Media: SET_BLOBS" << newState
+                                        << "for NodeManager with URL" << nodeManager->property("serviceURL").toUrl().toDisplayString();
+                    break;
+                }
+            }
+        }
+    }
     // Get a list of object based on criteria
     else if (command == commands[ASTRO_GET_OBJECTS_IMAGE])
     {
@@ -300,7 +327,7 @@ void Media::sendDarkLibraryData(const QSharedPointer<FITSData> &data)
 ///////////////////////////////////////////////////////////////////////////////////////////
 void Media::sendData(const QSharedPointer<FITSData> &data, const QString &uuid)
 {
-    if (m_sendBlobs == false || isConnected() == false)
+    if (anyBlobsEnabled() == false || isConnected() == false)
         return;
 
     StretchParams params;
@@ -314,7 +341,7 @@ void Media::sendData(const QSharedPointer<FITSData> &data, const QString &uuid)
 ///////////////////////////////////////////////////////////////////////////////////////////
 void Media::sendFile(const QString &filename, const QString &uuid)
 {
-    if (m_sendBlobs == false || isConnected() == false)
+    if (anyBlobsEnabled() == false || isConnected() == false)
         return;
 
     QSharedPointer<FITSData> data(new FITSData());
@@ -331,7 +358,7 @@ void Media::sendFile(const QString &filename, const QString &uuid)
 ///////////////////////////////////////////////////////////////////////////////////////////
 void Media::sendView(const QSharedPointer<FITSView> &view, const QString &uuid)
 {
-    if (m_sendBlobs == false || isConnected() == false)
+    if (anyBlobsEnabled() == false || isConnected() == false)
         return;
 
     upload(view, uuid);
@@ -543,6 +570,72 @@ void Media::upload(const QSharedPointer<FITSData> &data, const QImage &image, co
 ///////////////////////////////////////////////////////////////////////////////////////////
 ///
 ///////////////////////////////////////////////////////////////////////////////////////////
+void Media::uploadPreview(const QByteArray &jpegBytes, const QString &uuid, const QJsonObject &extraMetadata)
+{
+    if (jpegBytes.isEmpty())
+        return;
+
+    QJsonObject metadata = extraMetadata;
+    metadata["uuid"] = uuid;
+    metadata["ext"] = QStringLiteral("jpg");
+
+    QByteArray packet;
+    QBuffer buffer(&packet);
+    buffer.open(QIODevice::WriteOnly);
+
+    QByteArray meta = QJsonDocument(metadata).toJson(QJsonDocument::Compact);
+    meta = meta.leftJustified(METADATA_PACKET, 0);
+    buffer.write(meta);
+    buffer.write(jpegBytes);
+    buffer.close();
+
+    Q_EMIT newImage(packet, uuid);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////
+///
+///////////////////////////////////////////////////////////////////////////////////////////
+bool Media::sendLiveStackImage(const QImage &image, const QJsonObject &metadata)
+{
+    if (image.isNull() || m_NodeManagers.size() <= Client::Online)
+        return false;
+
+    // Online server only, and only when someone there can see the image.
+    const auto &online = m_NodeManagers[Client::Online];
+    Node *node = online->media();
+    if (!node || !node->isConnected() || !node->clientState() || m_BlobState.value(online.get(), true) == false)
+        return false;
+
+    QJsonObject header = metadata;
+    header["uuid"] = QStringLiteral("+LS");
+    header["ext"] = QStringLiteral("jpg");
+    const QByteArray meta = QJsonDocument(header).toJson(QJsonDocument::Compact);
+    // A longer header would run into the image bytes and the server could not parse it.
+    if (meta.size() > METADATA_PACKET)
+    {
+        qCWarning(KSTARS_EKOS) << "Media: live stack image metadata is" << meta.size() << "bytes, over the"
+                               << METADATA_PACKET << "byte limit. Not sending it.";
+        return false;
+    }
+
+    QByteArray packet;
+    QBuffer buffer(&packet);
+    buffer.open(QIODevice::WriteOnly);
+    buffer.write(meta.leftJustified(METADATA_PACKET, 0));
+
+    const QImage scaled = image.width() > HB_IMAGE_WIDTH ?
+                          image.scaledToWidth(HB_IMAGE_WIDTH, Qt::SmoothTransformation) : image;
+    if (!scaled.save(&buffer, "jpg", HB_IMAGE_QUALITY))
+        return false;
+    buffer.close();
+
+    node->sendBinaryMessage(packet);
+    return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////
+///
+///////////////////////////////////////////////////////////////////////////////////////////
 void Media::sendUpdatedFrame(const QSharedPointer<FITSView> &view)
 {
     if (isConnected() == false)
@@ -645,9 +738,7 @@ void Media::sendUpdatedFrame(const QSharedPointer<FITSView> &view)
 ///////////////////////////////////////////////////////////////////////////////////////////
 void Media::sendVideoFrame(const QSharedPointer<QImage> &frame)
 {
-    if (isConnected() == false ||
-            m_sendBlobs == false ||
-            !frame)
+    if (isConnected() == false || anyBlobsEnabled() == false || !frame)
         return;
 
     int32_t width = HB_VIDEO_WIDTH;
@@ -680,6 +771,9 @@ void Media::sendVideoFrame(const QSharedPointer<QImage> &frame)
 
     for (auto &nodeManager : m_NodeManagers)
     {
+        // Skip NodeManagers whose blob sending is explicitly disabled
+        if (m_BlobState.value(nodeManager.get(), true) == false)
+            continue;
         nodeManager->media()->sendBinaryMessage(image);
     }
 }
@@ -732,6 +826,9 @@ void Media::uploadImage(const QByteArray &image, const QString &uuid)
 
     for (auto &nodeManager : m_NodeManagers)
     {
+        // Skip NodeManagers whose blob sending is explicitly disabled
+        if (m_BlobState.value(nodeManager.get(), true) == false)
+            continue;
         nodeManager->media()->sendBinaryMessage(image, shouldBypassClientStateCheck);
     }
 }
@@ -743,7 +840,7 @@ void Media::processNewBLOB(IBLOB * bp)
 
 void Media::sendModuleFrame(const QSharedPointer<FITSView> &view)
 {
-    if (m_sendBlobs == false)
+    if (anyBlobsEnabled() == false)
         return;
 
     if (qobject_cast<Ekos::Align * >(sender()) == m_Manager->alignModule())
@@ -754,5 +851,19 @@ void Media::sendModuleFrame(const QSharedPointer<FITSView> &view)
         sendView(view, "+G");
     else if (qobject_cast<Ekos::DarkLibrary * >(sender()) == Ekos::DarkLibrary::Instance())
         sendView(view, "+D");
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////
+///
+///////////////////////////////////////////////////////////////////////////////////////////
+bool Media::anyBlobsEnabled() const
+{
+    // Default to true (send blobs) if no entry exists for a NodeManager
+    for (auto &nodeManager : m_NodeManagers)
+    {
+        if (m_BlobState.value(nodeManager.get(), true))
+            return true;
+    }
+    return false;
 }
 }

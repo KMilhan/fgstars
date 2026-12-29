@@ -63,7 +63,8 @@ extern void restore_ui_test_message_handler();
                 KTELL_END(); \
             } \
             qDebug("Tests are done."); \
-            app->quit(); \
+            /* not quit(): that closes the windows first and is cancelled if one refuses */ \
+            QCoreApplication::exit(); \
         }); \
         execute_tests(); \
         restore_ui_test_message_handler(); \
@@ -108,7 +109,8 @@ extern void restore_ui_test_message_handler();
                 KTELL_END(); \
             } \
             qDebug("Tests are done."); \
-            app->quit(); }); \
+            /* not quit(): that closes the windows first and is cancelled if one refuses */ \
+            QCoreApplication::exit(); }); \
         execute_tests(); \
         restore_ui_test_message_handler(); \
         KTEST_END(); \
