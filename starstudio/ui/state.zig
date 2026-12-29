@@ -34,6 +34,47 @@ pub const SelectedTarget = struct {
     decText: []const u8 = "",
 };
 
+pub const AlignmentState = struct {
+    state: []const u8 = "idle",
+    summary: []const u8 = "Ready to center target",
+    solverMode: []const u8 = "",
+    hasSolution: bool = false,
+    solvedRaDeg: f64 = 0.0,
+    solvedDecDeg: f64 = 0.0,
+    solvedRaText: []const u8 = "",
+    solvedDecText: []const u8 = "",
+    pixelScaleArcsec: f64 = 0.0,
+    orientationDeg: f64 = 0.0,
+    errorArcsec: f64 = 0.0,
+    extractedStars: i64 = 0,
+    iteration: i64 = 0,
+};
+
+pub const SequenceState = struct {
+    state: []const u8 = "idle",
+    targetFrames: i64 = 4,
+    completedFrames: i64 = 0,
+    exposureSeconds: f64 = 1.0,
+    gain: i64 = 25,
+    filterSlot: i64 = 1,
+    ditherEvery: i64 = 2,
+    statusText: []const u8 = "Ready to start sequence",
+    nextTransition: []const u8 = "",
+};
+
+pub const GuidingState = struct {
+    active: bool = false,
+    state: []const u8 = "idle",
+    rmsRaArcsec: f64 = 0.0,
+    rmsDecArcsec: f64 = 0.0,
+    rmsTotalArcsec: f64 = 0.0,
+    lastDriftDxPx: f64 = 0.0,
+    lastDriftDyPx: f64 = 0.0,
+    lastDriftArcsec: f64 = 0.0,
+    sampleCount: i64 = 0,
+    statusText: []const u8 = "Guiding off",
+};
+
 pub const CaptureState = struct {
     state: []const u8 = "waiting-for-camera",
     previewAllowed: bool = false,
@@ -61,6 +102,9 @@ pub const ReviewFrame = struct {
     detectedStars: i64 = 0,
     estimatedHfrPx: f64 = 0.0,
     medianAdu: f64 = 0.0,
+    driftDxPx: f64 = 0.0,
+    driftDyPx: f64 = 0.0,
+    driftArcsec: f64 = 0.0,
     driftSummary: []const u8 = "",
     triage: []const u8 = "none",
 };
@@ -69,6 +113,9 @@ pub const ReviewState = struct {
     selectedIndex: i64 = -1,
     followLatest: bool = true,
     unseenLatestCount: i64 = 0,
+    goodCount: i64 = 0,
+    badCount: i64 = 0,
+    unmarkedCount: i64 = 0,
     frames: []const ReviewFrame = &.{},
 };
 
@@ -81,9 +128,13 @@ pub const SessionState = struct {
     totalDeviceCount: i64 = 0,
     mountParked: bool = false,
     focuserPosition: i64 = 50000,
+    filterSlot: i64 = 1,
     bannerText: []const u8 = "",
     devices: []const DeviceState = &.{},
     selectedTarget: ?SelectedTarget = null,
+    alignment: AlignmentState = .{},
+    sequence: SequenceState = .{},
+    guiding: GuidingState = .{},
     capture: CaptureState = .{},
     review: ReviewState = .{},
 

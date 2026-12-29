@@ -43,6 +43,7 @@ const AppContext = struct {
     toast_overlay: ?*adw.AdwToastOverlay = null,
     split_view: ?*adw.AdwOverlaySplitView = null,
     window_title: ?*adw.AdwWindowTitle = null,
+    primary_menu_btn: ?*adw.GtkMenuButton = null,
     sidebar_toggle: ?*adw.GtkToggleButton = null,
     find_target_btn: ?*adw.GtkButton = null,
     capture_btn: ?*adw.GtkButton = null,
@@ -57,11 +58,16 @@ const AppContext = struct {
     frame_triage_badge: ?*adw.GtkLabel = null,
     wait_pill_box: ?*adw.GtkBox = null,
     wait_pill_label: ?*adw.GtkLabel = null,
+    zoom_osd_box: ?*adw.GtkBox = null,
+    zoom_out_btn: ?*adw.GtkButton = null,
+    zoom_fit_btn: ?*adw.GtkButton = null,
+    zoom_in_btn: ?*adw.GtkButton = null,
 
     prev_btn: ?*adw.GtkButton = null,
     next_btn: ?*adw.GtkButton = null,
     frame_counter_label: ?*adw.GtkLabel = null,
-    unseen_badge_label: ?*adw.GtkLabel = null,
+    triage_tally_label: ?*adw.GtkLabel = null,
+    unseen_jump_btn: ?*adw.GtkButton = null,
     mark_good_btn: ?*adw.GtkToggleButton = null,
     mark_bad_btn: ?*adw.GtkToggleButton = null,
     follow_switch: ?*adw.GtkSwitch = null,
@@ -69,8 +75,16 @@ const AppContext = struct {
     connect_all_btn: ?*adw.GtkButton = null,
     target_row: ?*adw.AdwActionRow = null,
     slew_target_btn: ?*adw.GtkButton = null,
+    center_target_btn: ?*adw.GtkButton = null,
+    alignment_row: ?*adw.AdwActionRow = null,
+    solve_plate_btn: ?*adw.GtkButton = null,
     exposure_spin: ?*adw.AdwSpinRow = null,
     gain_spin: ?*adw.AdwSpinRow = null,
+    sequence_row: ?*adw.AdwExpanderRow = null,
+    sequence_toggle_btn: ?*adw.GtkButton = null,
+    sequence_frames_row: ?*adw.AdwSpinRow = null,
+    sequence_dither_row: ?*adw.AdwSpinRow = null,
+    sequence_pause_btn: ?*adw.GtkButton = null,
     capture_status_row: ?*adw.AdwActionRow = null,
 
     camera_row: ?*adw.AdwExpanderRow = null,
@@ -90,7 +104,12 @@ const AppContext = struct {
 
     wheel_row: ?*adw.AdwExpanderRow = null,
     wheel_switch: ?*adw.GtkSwitch = null,
+    wheel_slot_row: ?*adw.AdwSpinRow = null,
     wheel_diag_row: ?*adw.AdwActionRow = null,
+
+    guiding_row: ?*adw.AdwExpanderRow = null,
+    guiding_switch: ?*adw.GtkSwitch = null,
+    guiding_diag_row: ?*adw.AdwActionRow = null,
 
     site_row: ?*adw.AdwExpanderRow = null,
     site_switch: ?*adw.GtkSwitch = null,
@@ -103,6 +122,9 @@ const AppContext = struct {
 
     latest_state: ?std.json.Parsed(state.SessionState) = null,
     displayed_preview_path: []u8 = &.{},
+    image_width: i32 = 0,
+    image_height: i32 = 0,
+    zoom_level: f64 = 0.0, // 0.0 = Fit, >0.0 = manual magnification factor
     syncing_ui: bool = false,
     glib_warning_count: usize = 0,
     automation_stage: u8 = 0,
@@ -226,6 +248,30 @@ fn setExpanderSubtitle(allocator: std.mem.Allocator, row: ?*adw.AdwExpanderRow, 
     adw.adw_expander_row_set_subtitle(r, z.ptr);
 }
 
+fn applyZoomToPicture(ctx: *AppContext) void {
+    const pic = ctx.preview_picture orelse return;
+    if (ctx.zoom_level <= 0.0 or ctx.image_width <= 0 or ctx.image_height <= 0) {
+        adw.gtk_widget_set_size_request(asWidget(pic), -1, -1);
+        adw.gtk_picture_set_content_fit(pic, adw.GTK_CONTENT_FIT_CONTAIN);
+        if (ctx.zoom_fit_btn) |b| adw.gtk_button_set_label(b, "Fit");
+    } else {
+        const w: i32 = @intFromFloat(@as(f64, @floatFromInt(ctx.image_width)) * ctx.zoom_level);
+        const h: i32 = @intFromFloat(@as(f64, @floatFromInt(ctx.image_height)) * ctx.zoom_level);
+        adw.gtk_widget_set_size_request(asWidget(pic), w, h);
+        adw.gtk_picture_set_content_fit(pic, adw.GTK_CONTENT_FIT_FILL);
+        if (ctx.zoom_fit_btn) |b| {
+            const pct: i32 = @intFromFloat(@round(ctx.zoom_level * 100.0));
+            if (std.fmt.allocPrint(ctx.allocator, "{d}%", .{pct})) |lbl| {
+                defer ctx.allocator.free(lbl);
+                if (toZ(ctx.allocator, lbl)) |z| {
+                    defer ctx.allocator.free(z);
+                    adw.gtk_button_set_label(b, z.ptr);
+                } else |_| {}
+            } else |_| {}
+        }
+    }
+}
+
 fn syncDeviceWidget(
     ctx: *AppContext,
     dev_opt: ?state.DeviceState,
@@ -288,6 +334,9 @@ fn applyStateToUi(ctx: *AppContext) void {
         if (ctx.window_title) |wt| adw.adw_window_title_set_subtitle(wt, "No target selected");
     }
 
+    // Alignment & solver row
+    setActionRowSubtitle(ctx.allocator, ctx.alignment_row, s.alignment.summary);
+
     // Banner (blocking / session uncertainty)
     if (ctx.status_banner) |banner| {
         if (s.bannerText.len > 0) {
@@ -302,15 +351,16 @@ fn applyStateToUi(ctx: *AppContext) void {
     }
 
     // Capture button & status
-    const running = std.mem.eql(u8, s.capture.state, "running");
+    const seq_running = std.mem.eql(u8, s.sequence.state, "running") or std.mem.eql(u8, s.sequence.state, "paused");
+    const running = std.mem.eql(u8, s.capture.state, "running") or seq_running;
     if (ctx.capture_btn) |btn| {
-        adw.gtk_widget_set_sensitive(@ptrCast(btn), if (s.capture.previewAllowed or running) 1 else 0);
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (s.capture.previewAllowed or running) 1 else 0);
         if (running) {
-            adw.gtk_widget_remove_css_class(@ptrCast(btn), "suggested-action");
-            adw.gtk_widget_add_css_class(@ptrCast(btn), "destructive-action");
+            adw.gtk_widget_remove_css_class(asWidget(btn), "suggested-action");
+            adw.gtk_widget_add_css_class(asWidget(btn), "destructive-action");
         } else {
-            adw.gtk_widget_remove_css_class(@ptrCast(btn), "destructive-action");
-            adw.gtk_widget_add_css_class(@ptrCast(btn), "suggested-action");
+            adw.gtk_widget_remove_css_class(asWidget(btn), "destructive-action");
+            adw.gtk_widget_add_css_class(asWidget(btn), "suggested-action");
         }
     }
     if (ctx.capture_btn_content) |content| {
@@ -319,10 +369,27 @@ fn applyStateToUi(ctx: *AppContext) void {
     }
     setActionRowSubtitle(ctx.allocator, ctx.capture_status_row, s.capture.statusText);
 
-    // Wait pill (does not cover or reset selected frame)
+    // Sequence row controls
+    setExpanderSubtitle(ctx.allocator, ctx.sequence_row, s.sequence.statusText);
+    if (ctx.sequence_toggle_btn) |btn| {
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (s.capture.previewAllowed or seq_running) 1 else 0);
+        adw.gtk_button_set_label(btn, if (seq_running) "Stop" else "Start");
+        if (seq_running) {
+            adw.gtk_widget_add_css_class(asWidget(btn), "destructive-action");
+        } else {
+            adw.gtk_widget_remove_css_class(asWidget(btn), "destructive-action");
+        }
+    }
+    if (ctx.sequence_pause_btn) |btn| {
+        const is_paused = std.mem.eql(u8, s.sequence.state, "paused");
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (seq_running) 1 else 0);
+        adw.gtk_button_set_label(btn, if (is_paused) "Resume" else "Pause");
+    }
+
+    // Wait pill (never covers or resets selected frame)
     if (ctx.wait_pill_box) |box| {
         const show_wait = s.capture.waitReason.len > 0;
-        adw.gtk_widget_set_visible(@ptrCast(box), if (show_wait) 1 else 0);
+        adw.gtk_widget_set_visible(asWidget(box), if (show_wait) 1 else 0);
         if (show_wait) {
             if (ctx.wait_pill_label) |lbl| {
                 if (toZ(ctx.allocator, s.capture.waitReason)) |z| {
@@ -340,25 +407,30 @@ fn applyStateToUi(ctx: *AppContext) void {
     syncDeviceWidget(ctx, mount_dev, ctx.mount_row, ctx.mount_switch, ctx.mount_diag_row);
     syncDeviceWidget(ctx, s.findDevice("focuser"), ctx.focuser_row, ctx.focuser_switch, null);
     syncDeviceWidget(ctx, s.findDevice("filter-wheel"), ctx.wheel_row, ctx.wheel_switch, ctx.wheel_diag_row);
+    syncDeviceWidget(ctx, s.findDevice("guiding"), ctx.guiding_row, ctx.guiding_switch, ctx.guiding_diag_row);
     syncDeviceWidget(ctx, s.findDevice("site"), ctx.site_row, ctx.site_switch, ctx.site_diag_row);
 
     const mount_connected = if (mount_dev) |m| std.mem.eql(u8, m.connectionState, "connected") else false;
+    const has_target = s.selectedTarget != null;
     if (ctx.slew_target_btn) |btn| {
-        adw.gtk_widget_set_sensitive(@ptrCast(btn), if (mount_connected and s.selectedTarget != null) 1 else 0);
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (mount_connected and has_target) 1 else 0);
+    }
+    if (ctx.center_target_btn) |btn| {
+        const align_busy = std.mem.eql(u8, s.alignment.state, "slewing") or
+            std.mem.eql(u8, s.alignment.state, "capturing") or
+            std.mem.eql(u8, s.alignment.state, "solving") or
+            std.mem.eql(u8, s.alignment.state, "syncing");
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (mount_connected and s.capture.previewAllowed and has_target and !align_busy) 1 else 0);
+    }
+    if (ctx.solve_plate_btn) |btn| {
+        adw.gtk_widget_set_sensitive(asWidget(btn), if (s.review.frames.len > 0) 1 else 0);
     }
 
-    if (ctx.camera_cooler_row) |row| {
-        adw.adw_switch_row_set_active(row, if (s.capture.coolerEnabled) 1 else 0);
-    }
-    if (ctx.camera_temp_row) |row| {
-        adw.adw_spin_row_set_value(row, s.capture.targetTempC);
-    }
-    if (ctx.mount_park_row) |row| {
-        adw.adw_switch_row_set_active(row, if (s.mountParked) 1 else 0);
-    }
-    if (ctx.focuser_pos_row) |row| {
-        adw.adw_spin_row_set_value(row, @floatFromInt(s.focuserPosition));
-    }
+    if (ctx.camera_cooler_row) |row| adw.adw_switch_row_set_active(row, if (s.capture.coolerEnabled) 1 else 0);
+    if (ctx.camera_temp_row) |row| adw.adw_spin_row_set_value(row, s.capture.targetTempC);
+    if (ctx.mount_park_row) |row| adw.adw_switch_row_set_active(row, if (s.mountParked) 1 else 0);
+    if (ctx.focuser_pos_row) |row| adw.adw_spin_row_set_value(row, @floatFromInt(s.focuserPosition));
+    if (ctx.wheel_slot_row) |row| adw.adw_spin_row_set_value(row, @floatFromInt(s.filterSlot));
 
     if (ctx.connect_all_btn) |btn| {
         adw.gtk_button_set_label(btn, if (s.connectedDeviceCount > 0) "Disconnect" else "Connect");
@@ -369,6 +441,10 @@ fn applyStateToUi(ctx: *AppContext) void {
     const selected_opt = s.selectedFrame();
     if (selected_opt) |frame| {
         if (ctx.canvas_stack) |stack| adw.gtk_stack_set_visible_child_name(stack, "image");
+        if (ctx.zoom_osd_box) |zbox| adw.gtk_widget_set_visible(asWidget(zbox), 1);
+        ctx.image_width = @intCast(frame.width);
+        ctx.image_height = @intCast(frame.height);
+
         if (!std.mem.eql(u8, ctx.displayed_preview_path, frame.previewPath)) {
             if (toZ(ctx.allocator, frame.previewPath)) |zpath| {
                 defer ctx.allocator.free(zpath);
@@ -379,13 +455,14 @@ fn applyStateToUi(ctx: *AppContext) void {
                     adw.g_object_unref(tex);
                     if (ctx.displayed_preview_path.len > 0) ctx.allocator.free(ctx.displayed_preview_path);
                     ctx.displayed_preview_path = ctx.allocator.dupe(u8, frame.previewPath) catch &.{};
+                    applyZoomToPicture(ctx);
                 } else if (gerr != null) {
                     adw.g_error_free(gerr);
                 }
             } else |_| {}
         }
 
-        if (ctx.frame_hud_box) |box| adw.gtk_widget_set_visible(@ptrCast(box), 1);
+        if (ctx.frame_hud_box) |box| adw.gtk_widget_set_visible(asWidget(box), 1);
         const hud_txt = std.fmt.allocPrint(
             ctx.allocator,
             "{s} · {d:.1} s · {s}",
@@ -423,42 +500,58 @@ fn applyStateToUi(ctx: *AppContext) void {
             } else |_| {}
         }
 
-        if (ctx.prev_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), if (idx > 0) 1 else 0);
-        if (ctx.next_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), if (idx + 1 < @as(i64, @intCast(frame_count))) 1 else 0);
+        if (ctx.triage_tally_label) |tally| {
+            if (s.review.goodCount > 0 or s.review.badCount > 0) {
+                if (std.fmt.allocPrint(ctx.allocator, "{d} good · {d} bad", .{ s.review.goodCount, s.review.badCount })) |txt| {
+                    defer ctx.allocator.free(txt);
+                    if (toZ(ctx.allocator, txt)) |z| {
+                        defer ctx.allocator.free(z);
+                        adw.gtk_label_set_text(tally, z.ptr);
+                    } else |_| {}
+                } else |_| {}
+                adw.gtk_widget_set_visible(asWidget(tally), 1);
+            } else {
+                adw.gtk_widget_set_visible(asWidget(tally), 0);
+            }
+        }
+
+        if (ctx.prev_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), if (idx > 0) 1 else 0);
+        if (ctx.next_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), if (idx + 1 < @as(i64, @intCast(frame_count))) 1 else 0);
         if (ctx.mark_good_btn) |b| {
-            adw.gtk_widget_set_sensitive(@ptrCast(b), 1);
+            adw.gtk_widget_set_sensitive(asWidget(b), 1);
             adw.gtk_toggle_button_set_active(b, if (std.mem.eql(u8, frame.triage, "good")) 1 else 0);
         }
         if (ctx.mark_bad_btn) |b| {
-            adw.gtk_widget_set_sensitive(@ptrCast(b), 1);
+            adw.gtk_widget_set_sensitive(asWidget(b), 1);
             adw.gtk_toggle_button_set_active(b, if (std.mem.eql(u8, frame.triage, "bad")) 1 else 0);
         }
     } else {
         if (ctx.canvas_stack) |stack| adw.gtk_stack_set_visible_child_name(stack, "empty");
-        if (ctx.frame_hud_box) |box| adw.gtk_widget_set_visible(@ptrCast(box), 0);
+        if (ctx.zoom_osd_box) |zbox| adw.gtk_widget_set_visible(asWidget(zbox), 0);
+        if (ctx.frame_hud_box) |box| adw.gtk_widget_set_visible(asWidget(box), 0);
+        if (ctx.triage_tally_label) |tally| adw.gtk_widget_set_visible(asWidget(tally), 0);
         if (ctx.frame_counter_label) |lbl| adw.gtk_label_set_text(lbl, "No frames captured");
-        if (ctx.prev_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), 0);
-        if (ctx.next_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), 0);
-        if (ctx.mark_good_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), 0);
-        if (ctx.mark_bad_btn) |b| adw.gtk_widget_set_sensitive(@ptrCast(b), 0);
+        if (ctx.prev_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), 0);
+        if (ctx.next_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), 0);
+        if (ctx.mark_good_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), 0);
+        if (ctx.mark_bad_btn) |b| adw.gtk_widget_set_sensitive(asWidget(b), 0);
     }
 
     if (ctx.follow_switch) |sw| {
         adw.gtk_switch_set_active(sw, if (s.review.followLatest) 1 else 0);
     }
-    if (ctx.unseen_badge_label) |badge| {
+    if (ctx.unseen_jump_btn) |btn| {
         if (s.review.unseenLatestCount > 0) {
-            const msg = std.fmt.allocPrint(ctx.allocator, "+{d} new", .{s.review.unseenLatestCount}) catch null;
-            if (msg) |m| {
+            if (std.fmt.allocPrint(ctx.allocator, "+{d} new", .{s.review.unseenLatestCount})) |m| {
                 defer ctx.allocator.free(m);
                 if (toZ(ctx.allocator, m)) |z| {
                     defer ctx.allocator.free(z);
-                    adw.gtk_label_set_text(badge, z.ptr);
+                    adw.gtk_button_set_label(btn, z.ptr);
                 } else |_| {}
-            }
-            adw.gtk_widget_set_visible(asWidget(badge), 1);
+            } else |_| {}
+            adw.gtk_widget_set_visible(asWidget(btn), 1);
         } else {
-            adw.gtk_widget_set_visible(asWidget(badge), 0);
+            adw.gtk_widget_set_visible(asWidget(btn), 0);
         }
     }
 }
@@ -527,6 +620,16 @@ fn selectCatalogIndex(idx: usize) void {
     }
 }
 
+fn openTargetFinder(ctx: *AppContext) void {
+    const dlg = ctx.target_dialog orelse return;
+    const win = ctx.window orelse return;
+    ctx.client.sendCatalogSearch("");
+    adw.adw_dialog_present(dlg, asWidget(win));
+    if (ctx.target_search_entry) |entry| {
+        _ = adw.gtk_widget_grab_focus(asWidget(entry));
+    }
+}
+
 fn onCatalogItemSelected(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
     const raw = @intFromPtr(user_data);
     if (raw > 0) selectCatalogIndex(raw - 1);
@@ -539,37 +642,25 @@ fn onCatalogRowActivated(_: *adw.AdwActionRow, user_data: adw.gpointer) callconv
 
 fn onFindTargetClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
-    const dlg = ctx.target_dialog orelse return;
-    const win = ctx.window orelse return;
-    ctx.client.sendCatalogSearch("");
-    adw.adw_dialog_present(dlg, @ptrCast(win));
-    if (ctx.target_search_entry) |entry| {
-        _ = adw.gtk_widget_grab_focus(asWidget(entry));
-    }
+    openTargetFinder(ctx);
 }
 
 fn onSearchChanged(entry: *adw.GtkSearchEntry, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     const raw = adw.gtk_editable_get_text(@ptrCast(entry));
-    const slice = std.mem.span(raw);
-    ctx.client.sendCatalogSearch(slice);
+    ctx.client.sendCatalogSearch(std.mem.span(raw));
 }
 
 fn onSidebarToggled(btn: *adw.GtkToggleButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     const sv = ctx.split_view orelse return;
-    const active = adw.gtk_toggle_button_get_active(btn);
-    adw.adw_overlay_split_view_set_show_sidebar(sv, active);
+    adw.adw_overlay_split_view_set_show_sidebar(sv, adw.gtk_toggle_button_get_active(btn));
 }
 
 fn onConnectAllClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     const has_connected = if (ctx.latest_state) |s| s.value.connectedDeviceCount > 0 else false;
-    if (has_connected) {
-        _ = ctx.client.sendRawRequest("devices.disconnect", "{\"role\":\"all\"}");
-    } else {
-        _ = ctx.client.sendRawRequest("devices.connect", "{\"role\":\"all\"}");
-    }
+    _ = ctx.client.sendRawRequest(if (has_connected) "devices.disconnect" else "devices.connect", "{\"role\":\"all\"}");
 }
 
 fn onEmptyConnectClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
@@ -608,6 +699,13 @@ fn onWheelSwitch(_: *adw.GtkSwitch, active: adw.gboolean, user_data: adw.gpointe
     return 0;
 }
 
+fn onGuidingSwitch(_: *adw.GtkSwitch, active: adw.gboolean, user_data: adw.gpointer) callconv(.c) adw.gboolean {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return 0));
+    if (ctx.syncing_ui) return 0;
+    _ = ctx.client.sendRawRequest(if (active != 0) "guiding.start" else "guiding.stop", "{}");
+    return 0;
+}
+
 fn onSiteSwitch(_: *adw.GtkSwitch, active: adw.gboolean, user_data: adw.gpointer) callconv(.c) adw.gboolean {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return 0));
     sendDeviceSwitch(ctx, "site", active != 0);
@@ -618,8 +716,7 @@ fn onCameraCoolerChanged(row: *adw.AdwSwitchRow, _: *adw.GParamSpec, user_data: 
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     if (ctx.syncing_ui) return;
     const enabled = adw.adw_switch_row_get_active(row) != 0;
-    const params = if (enabled) "{\"coolerEnabled\":true}" else "{\"coolerEnabled\":false}";
-    _ = ctx.client.sendRawRequest("devices.setCamera", params);
+    _ = ctx.client.sendRawRequest("devices.setCamera", if (enabled) "{\"coolerEnabled\":true}" else "{\"coolerEnabled\":false}");
 }
 
 fn onCameraTempChanged(row: *adw.AdwSpinRow, _: *adw.GParamSpec, user_data: adw.gpointer) callconv(.c) void {
@@ -635,8 +732,7 @@ fn onMountParkChanged(row: *adw.AdwSwitchRow, _: *adw.GParamSpec, user_data: adw
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     if (ctx.syncing_ui) return;
     const parked = adw.adw_switch_row_get_active(row) != 0;
-    const params = if (parked) "{\"parked\":true}" else "{\"parked\":false}";
-    _ = ctx.client.sendRawRequest("mount.setParked", params);
+    _ = ctx.client.sendRawRequest("mount.setParked", if (parked) "{\"parked\":true}" else "{\"parked\":false}");
 }
 
 fn onFocuserPosChanged(row: *adw.AdwSpinRow, _: *adw.GParamSpec, user_data: adw.gpointer) callconv(.c) void {
@@ -648,9 +744,23 @@ fn onFocuserPosChanged(row: *adw.AdwSpinRow, _: *adw.GParamSpec, user_data: adw.
     _ = ctx.client.sendRawRequest("devices.setFocuser", params);
 }
 
+fn onWheelSlotChanged(row: *adw.AdwSpinRow, _: *adw.GParamSpec, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    if (ctx.syncing_ui) return;
+    const slot: i64 = @intFromFloat(adw.adw_spin_row_get_value(row));
+    const params = std.fmt.allocPrint(ctx.allocator, "{{\"slot\":{d}}}", .{slot}) catch return;
+    defer ctx.allocator.free(params);
+    _ = ctx.client.sendRawRequest("devices.setFilterWheel", params);
+}
+
 fn onCapturePreviewClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
-    const is_running = if (ctx.latest_state) |s| std.mem.eql(u8, s.value.capture.state, "running") else false;
+    const is_running = if (ctx.latest_state) |s|
+        std.mem.eql(u8, s.value.capture.state, "running") or
+            std.mem.eql(u8, s.value.sequence.state, "running") or
+            std.mem.eql(u8, s.value.sequence.state, "paused")
+    else
+        false;
     if (is_running) {
         _ = ctx.client.sendRawRequest("capture.abort", "{}");
         return;
@@ -665,6 +775,49 @@ fn onCapturePreviewClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(
 fn onSlewTargetClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     _ = ctx.client.sendRawRequest("mount.slew", "{}");
+}
+
+fn onCenterTargetClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    const exp = if (ctx.exposure_spin) |sp| adw.adw_spin_row_get_value(sp) else 1.0;
+    const params = std.fmt.allocPrint(ctx.allocator, "{{\"exposureSeconds\":{d:.2},\"toleranceArcsec\":45.0}}", .{exp}) catch return;
+    defer ctx.allocator.free(params);
+    _ = ctx.client.sendRawRequest("mount.center", params);
+}
+
+fn onSolvePlateClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    _ = ctx.client.sendRawRequest("solver.solve", "{}");
+}
+
+fn onSequenceToggleClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    const seq_running = if (ctx.latest_state) |s|
+        std.mem.eql(u8, s.value.sequence.state, "running") or std.mem.eql(u8, s.value.sequence.state, "paused")
+    else
+        false;
+    if (seq_running) {
+        _ = ctx.client.sendRawRequest("sequence.stop", "{}");
+        return;
+    }
+    const frames: i64 = if (ctx.sequence_frames_row) |sp| @intFromFloat(adw.adw_spin_row_get_value(sp)) else 4;
+    const dither: i64 = if (ctx.sequence_dither_row) |sp| @intFromFloat(adw.adw_spin_row_get_value(sp)) else 2;
+    const exp = if (ctx.exposure_spin) |sp| adw.adw_spin_row_get_value(sp) else 1.0;
+    const gain: i64 = if (ctx.gain_spin) |sp| @intFromFloat(adw.adw_spin_row_get_value(sp)) else 25;
+    const slot: i64 = if (ctx.wheel_slot_row) |sp| @intFromFloat(adw.adw_spin_row_get_value(sp)) else 1;
+    const params = std.fmt.allocPrint(
+        ctx.allocator,
+        "{{\"frameCount\":{d},\"exposureSeconds\":{d:.2},\"gain\":{d},\"filterSlot\":{d},\"ditherEvery\":{d}}}",
+        .{ frames, exp, gain, slot, dither },
+    ) catch return;
+    defer ctx.allocator.free(params);
+    _ = ctx.client.sendRawRequest("sequence.start", params);
+}
+
+fn onSequencePauseClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    const is_paused = if (ctx.latest_state) |s| std.mem.eql(u8, s.value.sequence.state, "paused") else false;
+    _ = ctx.client.sendRawRequest(if (is_paused) "sequence.resume" else "sequence.pause", "{}");
 }
 
 fn onBannerDismissed(banner: *adw.AdwBanner, _: adw.gpointer) callconv(.c) void {
@@ -691,11 +844,15 @@ fn onNextFrameClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) v
     stepFrame(ctx, 1);
 }
 
+fn onUnseenJumpClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    _ = ctx.client.sendRawRequest("review.setFollowLatest", "{\"followLatest\":true}");
+}
+
 fn onFollowLatestChanged(_: *adw.GtkSwitch, active: adw.gboolean, user_data: adw.gpointer) callconv(.c) adw.gboolean {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return 0));
     if (ctx.syncing_ui) return 0;
-    const params = if (active != 0) "{\"followLatest\":true}" else "{\"followLatest\":false}";
-    _ = ctx.client.sendRawRequest("review.setFollowLatest", params);
+    _ = ctx.client.sendRawRequest("review.setFollowLatest", if (active != 0) "{\"followLatest\":true}" else "{\"followLatest\":false}");
     return 0;
 }
 
@@ -714,25 +871,78 @@ fn sendTriage(ctx: *AppContext, triage: []const u8) void {
 fn onMarkGoodToggled(btn: *adw.GtkToggleButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     if (ctx.syncing_ui) return;
-    const active = adw.gtk_toggle_button_get_active(btn) != 0;
-    sendTriage(ctx, if (active) "good" else "none");
+    sendTriage(ctx, if (adw.gtk_toggle_button_get_active(btn) != 0) "good" else "none");
 }
 
 fn onMarkBadToggled(btn: *adw.GtkToggleButton, user_data: adw.gpointer) callconv(.c) void {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
     if (ctx.syncing_ui) return;
-    const active = adw.gtk_toggle_button_get_active(btn) != 0;
-    sendTriage(ctx, if (active) "bad" else "none");
+    sendTriage(ctx, if (adw.gtk_toggle_button_get_active(btn) != 0) "bad" else "none");
+}
+
+fn adjustZoom(ctx: *AppContext, delta: f64) void {
+    if (ctx.zoom_level <= 0.0) {
+        ctx.zoom_level = if (delta > 0) 1.0 else 0.0;
+    } else {
+        ctx.zoom_level = std.math.clamp(ctx.zoom_level + delta, 0.5, 3.0);
+        if (delta < 0 and ctx.zoom_level <= 0.55) ctx.zoom_level = 0.0;
+    }
+    applyZoomToPicture(ctx);
+}
+
+fn onZoomOutClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    adjustZoom(ctx, -0.5);
+}
+
+fn onZoomFitClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    ctx.zoom_level = if (ctx.zoom_level <= 0.0) 1.0 else 0.0;
+    applyZoomToPicture(ctx);
+}
+
+fn onZoomInClicked(_: *adw.GtkButton, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    adjustZoom(ctx, 0.5);
+}
+
+fn onShortcutsAction(_: *adw.GSimpleAction, _: ?*adw.GVariant, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    const win = ctx.window orelse return;
+    const dlg = adw.adw_alert_dialog_new(
+        "Keyboard Shortcuts",
+        "Ctrl+F — Find Target\nLeft / Right — Previous / Next Frame\nG / B — Mark Frame Good / Bad (non-destructive)\n+ / - / 0 — Zoom In / Zoom Out / Fit Window\nF9 — Toggle Session Inspector",
+    );
+    adw.adw_alert_dialog_add_response(@ptrCast(dlg), "close", "Close");
+    adw.adw_dialog_present(dlg, asWidget(win));
+}
+
+fn onAboutAction(_: *adw.GSimpleAction, _: ?*adw.GVariant, user_data: adw.gpointer) callconv(.c) void {
+    const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return));
+    const win = ctx.window orelse return;
+    const dlg = adw.adw_about_dialog_new();
+    adw.adw_about_dialog_set_application_name(@ptrCast(dlg), "Star Studio");
+    adw.adw_about_dialog_set_version(@ptrCast(dlg), "0.2.0");
+    adw.adw_about_dialog_set_comments(
+        @ptrCast(dlg),
+        "Calm, image-first astrophotography workspace powered by GTK 4, Libadwaita, INDI, CFITSIO, and StellarSolver.",
+    );
+    adw.adw_dialog_present(dlg, asWidget(win));
 }
 
 fn onCanvasKeyPressed(
     _: *adw.GtkEventControllerKey,
     keyval: adw.guint,
     _: adw.guint,
-    _: adw.GdkModifierType,
+    mods: adw.GdkModifierType,
     user_data: adw.gpointer,
 ) callconv(.c) adw.gboolean {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return 0));
+    const ctrl = (mods & adw.GDK_CONTROL_MASK) != 0;
+    if (ctrl and (keyval == adw.GDK_KEY_f or keyval == adw.GDK_KEY_F)) {
+        openTargetFinder(ctx);
+        return 1;
+    }
     switch (keyval) {
         adw.GDK_KEY_Left => {
             stepFrame(ctx, -1);
@@ -750,6 +960,25 @@ fn onCanvasKeyPressed(
             sendTriage(ctx, "bad");
             return 1;
         },
+        adw.GDK_KEY_plus, adw.GDK_KEY_equal => {
+            adjustZoom(ctx, 0.5);
+            return 1;
+        },
+        adw.GDK_KEY_minus => {
+            adjustZoom(ctx, -0.5);
+            return 1;
+        },
+        adw.GDK_KEY_0 => {
+            ctx.zoom_level = 0.0;
+            applyZoomToPicture(ctx);
+            return 1;
+        },
+        adw.GDK_KEY_F9 => {
+            if (ctx.sidebar_toggle) |tb| {
+                adw.gtk_toggle_button_set_active(tb, if (adw.gtk_toggle_button_get_active(tb) != 0) 0 else 1);
+            }
+            return 1;
+        },
         else => return 0,
     }
 }
@@ -762,7 +991,6 @@ fn auditWidgetTree(root: *adw.GtkWidget, widget: *adw.GtkWidget, out: *GeometryA
         out.checked_widgets += 1;
         const right = bounds.origin.x + bounds.size.width;
         const root_w: f32 = @floatFromInt(out.window_width);
-        // Allow 2px rounding margin; flag horizontal overflow outside the window.
         if (bounds.size.width > 0 and right > root_w + 2.0) {
             out.clipped_widgets += 1;
         }
@@ -777,7 +1005,7 @@ fn auditWidgetTree(root: *adw.GtkWidget, widget: *adw.GtkWidget, out: *GeometryA
 
 fn runGeometryAudit(ctx: *AppContext) GeometryAudit {
     var audit = GeometryAudit{};
-    const win: *adw.GtkWidget = @ptrCast(ctx.window orelse return audit);
+    const win: *adw.GtkWidget = asWidget(ctx.window orelse return audit);
     audit.window_width = adw.gtk_widget_get_width(win);
     audit.window_height = adw.gtk_widget_get_height(win);
     if (ctx.canvas_overlay) |ov| {
@@ -790,7 +1018,7 @@ fn runGeometryAudit(ctx: *AppContext) GeometryAudit {
 
 fn captureWindowPng(ctx: *AppContext, filename: []const u8) bool {
     const dir = ctx.cli.screenshot_dir orelse return false;
-    const win: *adw.GtkWidget = @ptrCast(ctx.window orelse return false);
+    const win: *adw.GtkWidget = asWidget(ctx.window orelse return false);
     const native = adw.gtk_widget_get_native(win) orelse return false;
     const renderer = adw.gtk_native_get_renderer(native) orelse return false;
 
@@ -827,7 +1055,6 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
     const ctx: *AppContext = @ptrCast(@alignCast(user_data orelse return 0));
     ctx.automation_ticks += 1;
 
-    // Wait until window has real layout dimensions.
     const audit = runGeometryAudit(ctx);
     if (audit.window_width < 400 or audit.window_height < 300) {
         if (ctx.automation_ticks > 60) {
@@ -840,25 +1067,28 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
 
     switch (ctx.automation_stage) {
         0 => {
-            // Stage 0: Capture clean initial empty shell screenshot, then connect equipment & search Orion.
+            // Stage 0: Capture clean initial empty shell, connect all equipment, and search Andromeda (M 31).
             _ = captureWindowPng(ctx, "01-initial-empty-shell.png");
             if (ctx.target_search_entry) |entry| {
-                adw.gtk_editable_set_text(@ptrCast(entry), "Orion");
+                adw.gtk_editable_set_text(@ptrCast(entry), "Andromeda");
             }
-            ctx.client.sendCatalogSearch("Orion");
+            ctx.client.sendCatalogSearch("Andromeda");
             _ = ctx.client.sendRawRequest("devices.connect", "{\"role\":\"all\"}");
             ctx.automation_stage = 1;
             ctx.automation_ticks = 0;
             return 1;
         },
         1 => {
-            // Stage 1: Wait for catalog search + camera capture-ready.
+            // Stage 1: Wait for catalog search + all simulators connected.
             const has_cat = if (ctx.catalog_parsed) |c| c.value.items.len > 0 else false;
-            const cam_ready = if (ctx.latest_state) |s| s.value.capture.previewAllowed else false;
-            if ((has_cat and cam_ready) or ctx.automation_ticks >= 40) {
+            const ready = if (ctx.latest_state) |s|
+                s.value.capture.previewAllowed and s.value.connectedDeviceCount >= 5
+            else
+                false;
+            if ((has_cat and ready) or ctx.automation_ticks >= 50) {
                 if (has_cat) {
                     if (ctx.target_dialog) |dlg| {
-                        adw.adw_dialog_present(dlg, @ptrCast(ctx.window.?));
+                        adw.adw_dialog_present(dlg, asWidget(ctx.window.?));
                     }
                 }
                 ctx.automation_stage = 2;
@@ -867,45 +1097,54 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
             return 1;
         },
         2 => {
-            // Stage 2: Capture Target Finder dialog screenshot, select M 42, slew, and capture real preview frame #1.
+            // Stage 2: Capture Target Finder dialog, select M 31, and run real closed-loop mount.center.
             if (ctx.automation_ticks < 3) return 1;
             _ = captureWindowPng(ctx, "02-target-finder-dialog.png");
             selectCatalogIndex(0);
-            _ = ctx.client.sendRawRequest("mount.slew", "{}");
-            _ = ctx.client.sendRawRequest("capture.preview", "{\"exposureSeconds\":1.0,\"gain\":25}");
+            _ = ctx.client.sendRawRequest("mount.center", "{\"exposureSeconds\":0.6,\"toleranceArcsec\":60.0}");
             ctx.automation_stage = 3;
             ctx.automation_ticks = 0;
             return 1;
         },
         3 => {
-            // Stage 3: Wait for real FITS->PNG frame #1 to arrive & render cleanly, then capture screenshot and trigger frame #2.
-            const n = if (ctx.latest_state) |s| s.value.review.frames.len else 0;
-            if (n >= 1 and ctx.displayed_preview_path.len > 0) {
+            // Stage 3: Wait for mount.center to finish slewing, capturing, SEP-solving, and centering.
+            const centered = if (ctx.latest_state) |s|
+                std.mem.eql(u8, s.value.alignment.state, "centered") and
+                    s.value.review.frames.len >= 1 and
+                    ctx.displayed_preview_path.len > 0
+            else
+                false;
+            const failed = if (ctx.latest_state) |s|
+                std.mem.eql(u8, s.value.alignment.state, "failed")
+            else
+                false;
+            if (centered or failed or ctx.automation_ticks >= 120) {
                 ctx.automation_stage = 4;
-                ctx.automation_ticks = 0;
-            } else if (ctx.automation_ticks >= 80) {
-                ctx.automation_stage = 7;
                 ctx.automation_ticks = 0;
             }
             return 1;
         },
         4 => {
+            // Stage 4: Capture centered starfield preview, then start a 3-frame sequence with dither.
             if (ctx.automation_ticks < 2) return 1;
-            _ = captureWindowPng(ctx, "03-live-preview-follow-on.png");
-            _ = ctx.client.sendRawRequest("capture.preview", "{\"exposureSeconds\":1.0,\"gain\":25}");
+            _ = captureWindowPng(ctx, "03-centered-live-preview.png");
+            _ = ctx.client.sendRawRequest(
+                "sequence.start",
+                "{\"frameCount\":3,\"exposureSeconds\":0.4,\"gain\":25,\"ditherEvery\":2}",
+            );
             ctx.automation_stage = 5;
             ctx.automation_ticks = 0;
             return 1;
         },
         5 => {
-            // Stage 5: Wait for frame #2, then step back to frame #1 (Follow Latest turns off).
+            // Stage 5: Once frame #2 arrives, step back to frame #1 while sequence keeps capturing.
             const n = if (ctx.latest_state) |s| s.value.review.frames.len else 0;
             if (n >= 2) {
                 stepFrame(ctx, -1);
                 ctx.automation_stage = 6;
                 ctx.automation_ticks = 0;
-            } else if (ctx.automation_ticks >= 80) {
-                ctx.automation_stage = 7;
+            } else if (ctx.automation_ticks >= 90) {
+                ctx.automation_stage = 8;
                 ctx.automation_ticks = 0;
             }
             return 1;
@@ -917,19 +1156,37 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
                 sendTriage(ctx, "bad");
                 ctx.automation_stage = 7;
                 ctx.automation_ticks = 0;
-            } else if (ctx.automation_ticks >= 20) {
-                ctx.automation_stage = 7;
+            } else if (ctx.automation_ticks >= 25) {
+                ctx.automation_stage = 8;
                 ctx.automation_ticks = 0;
             }
             return 1;
         },
-        else => {
-            const is_bad = if (ctx.latest_state) |s|
-                if (s.value.selectedFrame()) |f| std.mem.eql(u8, f.triage, "bad") else false
+        7 => {
+            // Stage 7: Wait for sequence completion (frames >= 4, unseenLatestCount >= 1) while staying on frame #1!
+            const seq_done = if (ctx.latest_state) |s|
+                std.mem.eql(u8, s.value.sequence.state, "completed")
             else
                 false;
-            if ((!is_bad and ctx.automation_ticks < 15) or ctx.automation_ticks < 3) return 1;
-            _ = captureWindowPng(ctx, "04-frame-review-history-bad.png");
+            if (seq_done or ctx.automation_ticks >= 110) {
+                ctx.automation_stage = 8;
+                ctx.automation_ticks = 0;
+            }
+            return 1;
+        },
+        8 => {
+            // Stage 8: Capture history review + Bad badge + unseen "+N new" pill, then expand diagnostics.
+            if (ctx.automation_ticks < 2) return 1;
+            _ = captureWindowPng(ctx, "04-sequence-review-history-bad.png");
+            if (ctx.camera_row) |r| adw.adw_expander_row_set_expanded(r, 1);
+            if (ctx.guiding_row) |r| adw.adw_expander_row_set_expanded(r, 1);
+            ctx.automation_stage = 9;
+            ctx.automation_ticks = 0;
+            return 1;
+        },
+        else => {
+            if (ctx.automation_ticks < 2) return 1;
+            _ = captureWindowPng(ctx, "05-equipment-diagnostics-expanded.png");
 
             const final_audit = runGeometryAudit(ctx);
             const win_area: f64 = @floatFromInt(final_audit.window_width * final_audit.window_height);
@@ -946,19 +1203,27 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
             else
                 "none";
             const follow_latest = if (ctx.latest_state) |s| s.value.review.followLatest else true;
+            const unseen_n = if (ctx.latest_state) |s| s.value.review.unseenLatestCount else 0;
+            const centered_ok = if (ctx.latest_state) |s| std.mem.eql(u8, s.value.alignment.state, "centered") else false;
+            const seq_completed = if (ctx.latest_state) |s| std.mem.eql(u8, s.value.sequence.state, "completed") else false;
+            const guiding_rms = if (ctx.latest_state) |s| s.value.guiding.rmsTotalArcsec else 0.0;
 
             const passed = final_audit.clipped_widgets == 0 and
                 ratio >= 0.60 and
                 ctx.glib_warning_count == 0 and
                 catalog_n > 0 and
-                frames_n >= 2 and
+                centered_ok and
+                seq_completed and
+                frames_n >= 4 and
                 detected_stars > 0 and
                 std.mem.eql(u8, selected_triage, "bad") and
-                !follow_latest;
+                !follow_latest and
+                unseen_n >= 1 and
+                guiding_rms > 0.0;
 
             const out_line = std.fmt.allocPrint(
                 ctx.allocator,
-                "{{\"status\":\"{s}\",\"windowWidth\":{d},\"windowHeight\":{d},\"canvasWidth\":{d},\"canvasHeight\":{d},\"canvasAreaRatio\":{d:.3},\"checkedWidgets\":{d},\"clippedWidgets\":{d},\"glibWarnings\":{d},\"catalogResults\":{d},\"capturedFrames\":{d},\"detectedStars\":{d},\"selectedTriage\":\"{s}\",\"followLatest\":{s}}}\n",
+                "{{\"status\":\"{s}\",\"windowWidth\":{d},\"windowHeight\":{d},\"canvasWidth\":{d},\"canvasHeight\":{d},\"canvasAreaRatio\":{d:.3},\"checkedWidgets\":{d},\"clippedWidgets\":{d},\"glibWarnings\":{d},\"catalogResults\":{d},\"capturedFrames\":{d},\"detectedStars\":{d},\"selectedTriage\":\"{s}\",\"followLatest\":{s},\"unseenLatestCount\":{d},\"alignmentCentered\":{s},\"sequenceCompleted\":{s},\"guidingRmsArcsec\":{d:.2}}}\n",
                 .{
                     if (passed) "pass" else "fail",
                     final_audit.window_width,
@@ -974,6 +1239,10 @@ fn onAutomationTick(user_data: adw.gpointer) callconv(.c) adw.gboolean {
                     detected_stars,
                     selected_triage,
                     if (follow_latest) "true" else "false",
+                    unseen_n,
+                    if (centered_ok) "true" else "false",
+                    if (seq_completed) "true" else "false",
+                    guiding_rms,
                 },
             ) catch "";
             defer if (out_line.len > 0) ctx.allocator.free(out_line);
@@ -1012,6 +1281,7 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     ctx.toast_overlay = builderObj(adw.AdwToastOverlay, builder, "toast_overlay");
     ctx.split_view = builderObj(adw.AdwOverlaySplitView, builder, "split_view");
     ctx.window_title = builderObj(adw.AdwWindowTitle, builder, "window_title");
+    ctx.primary_menu_btn = builderObj(adw.GtkMenuButton, builder, "primary_menu_button");
     ctx.sidebar_toggle = builderObj(adw.GtkToggleButton, builder, "sidebar_toggle_button");
     ctx.find_target_btn = builderObj(adw.GtkButton, builder, "find_target_button");
     ctx.capture_btn = builderObj(adw.GtkButton, builder, "capture_preview_button");
@@ -1026,11 +1296,16 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     ctx.frame_triage_badge = builderObj(adw.GtkLabel, builder, "frame_triage_badge");
     ctx.wait_pill_box = builderObj(adw.GtkBox, builder, "wait_pill_box");
     ctx.wait_pill_label = builderObj(adw.GtkLabel, builder, "wait_pill_label");
+    ctx.zoom_osd_box = builderObj(adw.GtkBox, builder, "zoom_osd_box");
+    ctx.zoom_out_btn = builderObj(adw.GtkButton, builder, "zoom_out_button");
+    ctx.zoom_fit_btn = builderObj(adw.GtkButton, builder, "zoom_fit_button");
+    ctx.zoom_in_btn = builderObj(adw.GtkButton, builder, "zoom_in_button");
 
     ctx.prev_btn = builderObj(adw.GtkButton, builder, "prev_frame_button");
     ctx.next_btn = builderObj(adw.GtkButton, builder, "next_frame_button");
     ctx.frame_counter_label = builderObj(adw.GtkLabel, builder, "frame_counter_label");
-    ctx.unseen_badge_label = builderObj(adw.GtkLabel, builder, "unseen_badge_label");
+    ctx.triage_tally_label = builderObj(adw.GtkLabel, builder, "triage_tally_label");
+    ctx.unseen_jump_btn = builderObj(adw.GtkButton, builder, "unseen_jump_button");
     ctx.mark_good_btn = builderObj(adw.GtkToggleButton, builder, "mark_good_button");
     ctx.mark_bad_btn = builderObj(adw.GtkToggleButton, builder, "mark_bad_button");
     ctx.follow_switch = builderObj(adw.GtkSwitch, builder, "follow_latest_switch");
@@ -1038,8 +1313,16 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     ctx.connect_all_btn = builderObj(adw.GtkButton, builder, "connect_all_button");
     ctx.target_row = builderObj(adw.AdwActionRow, builder, "target_row");
     ctx.slew_target_btn = builderObj(adw.GtkButton, builder, "slew_target_button");
+    ctx.center_target_btn = builderObj(adw.GtkButton, builder, "center_target_button");
+    ctx.alignment_row = builderObj(adw.AdwActionRow, builder, "alignment_row");
+    ctx.solve_plate_btn = builderObj(adw.GtkButton, builder, "solve_plate_button");
     ctx.exposure_spin = builderObj(adw.AdwSpinRow, builder, "exposure_spin_row");
     ctx.gain_spin = builderObj(adw.AdwSpinRow, builder, "gain_spin_row");
+    ctx.sequence_row = builderObj(adw.AdwExpanderRow, builder, "sequence_row");
+    ctx.sequence_toggle_btn = builderObj(adw.GtkButton, builder, "sequence_toggle_button");
+    ctx.sequence_frames_row = builderObj(adw.AdwSpinRow, builder, "sequence_frames_row");
+    ctx.sequence_dither_row = builderObj(adw.AdwSpinRow, builder, "sequence_dither_row");
+    ctx.sequence_pause_btn = builderObj(adw.GtkButton, builder, "sequence_pause_button");
     ctx.capture_status_row = builderObj(adw.AdwActionRow, builder, "capture_status_row");
 
     ctx.camera_row = builderObj(adw.AdwExpanderRow, builder, "camera_row");
@@ -1059,7 +1342,12 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
 
     ctx.wheel_row = builderObj(adw.AdwExpanderRow, builder, "wheel_row");
     ctx.wheel_switch = builderObj(adw.GtkSwitch, builder, "wheel_switch");
+    ctx.wheel_slot_row = builderObj(adw.AdwSpinRow, builder, "wheel_slot_row");
     ctx.wheel_diag_row = builderObj(adw.AdwActionRow, builder, "wheel_diag_row");
+
+    ctx.guiding_row = builderObj(adw.AdwExpanderRow, builder, "guiding_row");
+    ctx.guiding_switch = builderObj(adw.GtkSwitch, builder, "guiding_switch");
+    ctx.guiding_diag_row = builderObj(adw.AdwActionRow, builder, "guiding_diag_row");
 
     ctx.site_row = builderObj(adw.AdwExpanderRow, builder, "site_row");
     ctx.site_switch = builderObj(adw.GtkSwitch, builder, "site_switch");
@@ -1070,6 +1358,24 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     ctx.target_search_entry = builderObj(adw.GtkSearchEntry, dlg_builder, "target_search_entry");
     ctx.target_results_list = builderObj(adw.GtkListBox, dlg_builder, "target_results_list");
 
+    // Primary menu (Keyboard Shortcuts & About Star Studio)
+    if (adw.g_simple_action_new("shortcuts", null)) |act| {
+        connectSignal(act, "activate", &onShortcutsAction, ctx);
+        adw.g_action_map_add_action(@ptrCast(app), @ptrCast(act));
+        adw.g_object_unref(act);
+    }
+    if (adw.g_simple_action_new("about", null)) |act| {
+        connectSignal(act, "activate", &onAboutAction, ctx);
+        adw.g_action_map_add_action(@ptrCast(app), @ptrCast(act));
+        adw.g_object_unref(act);
+    }
+    if (adw.g_menu_new()) |menu| {
+        adw.g_menu_append(menu, "Keyboard Shortcuts", "app.shortcuts");
+        adw.g_menu_append(menu, "About Star Studio", "app.about");
+        adw.gtk_menu_button_set_menu_model(ctx.primary_menu_btn.?, @ptrCast(@alignCast(menu)));
+        adw.g_object_unref(menu);
+    }
+
     connectSignal(ctx.find_target_btn.?, "clicked", &onFindTargetClicked, ctx);
     connectSignal(ctx.sidebar_toggle.?, "toggled", &onSidebarToggled, ctx);
     connectSignal(ctx.capture_btn.?, "clicked", &onCapturePreviewClicked, ctx);
@@ -1077,6 +1383,14 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     connectSignal(ctx.empty_connect_btn.?, "clicked", &onEmptyConnectClicked, ctx);
     connectSignal(ctx.connect_all_btn.?, "clicked", &onConnectAllClicked, ctx);
     connectSignal(ctx.slew_target_btn.?, "clicked", &onSlewTargetClicked, ctx);
+    connectSignal(ctx.center_target_btn.?, "clicked", &onCenterTargetClicked, ctx);
+    connectSignal(ctx.solve_plate_btn.?, "clicked", &onSolvePlateClicked, ctx);
+    connectSignal(ctx.sequence_toggle_btn.?, "clicked", &onSequenceToggleClicked, ctx);
+    connectSignal(ctx.sequence_pause_btn.?, "clicked", &onSequencePauseClicked, ctx);
+
+    connectSignal(ctx.zoom_out_btn.?, "clicked", &onZoomOutClicked, ctx);
+    connectSignal(ctx.zoom_fit_btn.?, "clicked", &onZoomFitClicked, ctx);
+    connectSignal(ctx.zoom_in_btn.?, "clicked", &onZoomInClicked, ctx);
 
     connectSignal(ctx.camera_switch.?, "state-set", &onCameraSwitch, ctx);
     connectSignal(ctx.camera_cooler_row.?, "notify::active", &onCameraCoolerChanged, ctx);
@@ -1086,10 +1400,13 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
     connectSignal(ctx.focuser_switch.?, "state-set", &onFocuserSwitch, ctx);
     connectSignal(ctx.focuser_pos_row.?, "notify::value", &onFocuserPosChanged, ctx);
     connectSignal(ctx.wheel_switch.?, "state-set", &onWheelSwitch, ctx);
+    connectSignal(ctx.wheel_slot_row.?, "notify::value", &onWheelSlotChanged, ctx);
+    connectSignal(ctx.guiding_switch.?, "state-set", &onGuidingSwitch, ctx);
     connectSignal(ctx.site_switch.?, "state-set", &onSiteSwitch, ctx);
 
     connectSignal(ctx.prev_btn.?, "clicked", &onPrevFrameClicked, ctx);
     connectSignal(ctx.next_btn.?, "clicked", &onNextFrameClicked, ctx);
+    connectSignal(ctx.unseen_jump_btn.?, "clicked", &onUnseenJumpClicked, ctx);
     connectSignal(ctx.follow_switch.?, "state-set", &onFollowLatestChanged, ctx);
     connectSignal(ctx.mark_good_btn.?, "toggled", &onMarkGoodToggled, ctx);
     connectSignal(ctx.mark_bad_btn.?, "toggled", &onMarkBadToggled, ctx);
@@ -1097,7 +1414,7 @@ fn onActivate(app: *adw.GtkApplication, user_data: adw.gpointer) callconv(.c) vo
 
     const key_ctrl = adw.gtk_event_controller_key_new();
     connectSignal(key_ctrl, "key-pressed", &onCanvasKeyPressed, ctx);
-    adw.gtk_widget_add_controller(@ptrCast(ctx.window.?), key_ctrl);
+    adw.gtk_widget_add_controller(asWidget(ctx.window.?), key_ctrl);
 
     const daemon_path = ctx.cli.daemon_path orelse "zig-out/bin/starstudio-daemon";
     if (!ctx.client.start(daemon_path, ctx.cli.data_dir, ctx.cli.indi_bin_dir, &onDaemonMessage, ctx)) {
@@ -1135,7 +1452,6 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    // Default daemon lookup beside the starstudio executable.
     if (cli.daemon_path == null) {
         if (exe_arg) |exe| {
             if (std.fs.path.dirname(exe)) |dir| {

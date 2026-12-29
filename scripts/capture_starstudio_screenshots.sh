@@ -94,8 +94,9 @@ fi
 required_pngs=(
     "01-initial-empty-shell.png"
     "02-target-finder-dialog.png"
-    "03-live-preview-follow-on.png"
-    "04-frame-review-history-bad.png"
+    "03-centered-live-preview.png"
+    "04-sequence-review-history-bad.png"
+    "05-equipment-diagnostics-expanded.png"
 )
 
 for png in "${required_pngs[@]}"; do

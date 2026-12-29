@@ -24,8 +24,9 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 REQUIRED_PNGS = [
     "01-initial-empty-shell.png",
     "02-target-finder-dialog.png",
-    "03-live-preview-follow-on.png",
-    "04-frame-review-history-bad.png",
+    "03-centered-live-preview.png",
+    "04-sequence-review-history-bad.png",
+    "05-equipment-diagnostics-expanded.png",
 ]
 
 
@@ -89,7 +90,7 @@ def main() -> int:
         "non_headless_screenshots",
         15,
         len(missing_or_invalid) == 0,
-        "All 4 live compositor screenshots are valid non-empty PNG files."
+        "All 5 live compositor screenshots are valid non-empty PNG files."
         if not missing_or_invalid
         else f"Missing or invalid screenshots: {', '.join(missing_or_invalid)}",
     )
@@ -150,27 +151,31 @@ def main() -> int:
         f"Structured GLib/GTK/Adwaita warning count = {glib_warnings}.",
     )
 
-    # 6. Real OpenNGC catalog + live INDI FITS capture + CFITSIO star detection.
+    # 6. Real OpenNGC catalog + mount.center plate solve + sequence + guiding telemetry.
     catalog_n = int(metrics.get("catalogResults", 0))
     captured_n = int(metrics.get("capturedFrames", 0))
     stars_n = int(metrics.get("detectedStars", 0))
+    centered_ok = metrics.get("alignmentCentered", False) is True
+    seq_ok = metrics.get("sequenceCompleted", False) is True
+    guiding_rms = float(metrics.get("guidingRmsArcsec", 0.0))
     score += add_check(
         checks,
-        "real_catalog_and_fits_capture",
+        "real_catalog_center_sequence_guiding",
         15,
-        catalog_n >= 1 and captured_n >= 2 and stars_n >= 1,
-        f"catalogResults={catalog_n}, capturedFrames={captured_n}, detectedStars={stars_n}.",
+        catalog_n >= 1 and centered_ok and seq_ok and captured_n >= 4 and stars_n >= 1 and guiding_rms > 0.0,
+        f"catalog={catalog_n}, centered={centered_ok}, sequenceCompleted={seq_ok}, frames={captured_n}, stars={stars_n}, guidingRMS={guiding_rms:.2f}\".",
     )
 
-    # 7. Frame review history inspection pauses Follow Latest and applies non-destructive Bad mark.
+    # 7. Frame review history inspection pauses Follow Latest, tracks unseen arrivals, and applies non-destructive Bad mark.
     triage = str(metrics.get("selectedTriage", ""))
     follow_latest = metrics.get("followLatest", True)
+    unseen_n = int(metrics.get("unseenLatestCount", 0))
     score += add_check(
         checks,
         "frame_review_and_triage",
         10,
-        triage == "bad" and follow_latest is False,
-        f"selectedTriage={triage!r}, followLatest={follow_latest}.",
+        triage == "bad" and follow_latest is False and unseen_n >= 1,
+        f"selectedTriage={triage!r}, followLatest={follow_latest}, unseenLatestCount={unseen_n}.",
     )
 
     # 8. User-task language & progressive disclosure without raw INDI/GPSD/PHD2 jargon.
